@@ -29,6 +29,7 @@ import { mine, tracker } from './mine.ts';
 import { monLabel } from './constants.ts';
 import { RELEASED, VERSION } from './version.js';
 import { itemAt } from './sure.ts';
+import { seenEl } from './seen.ts';
 import type { Boot, Services } from './services.ts';
 import type { Company } from './types.ts';
 import type { createTour } from './tour.ts';
@@ -51,7 +52,7 @@ const shell: Shell = {
 };
 /** What services.ts made; there before the page is drawn. */
 let made: Services;
-const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: render, nothing, monthLabel: (i) => monLabel(itemAt(P.months, i)), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)) });
+const views = createViews({ select: (id) => select(id), isWatched: (id) => !!mine.watch[id], selected: () => S.sel, more: render, nothing, monthLabel: (i) => monLabel(itemAt(P.months, i)), evidence: (c) => evidenceShort(companyEvidence(c, P.asOf)), seen: seenEl });
 
 /** boot.ts: shows the page. */
 export async function start(boot: Boot) {

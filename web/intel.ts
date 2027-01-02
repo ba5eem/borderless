@@ -28,6 +28,8 @@ export interface IntelContext {
   tracker: Tracker;
   profile: () => SomeProfile | null | undefined;
   select: (id: string) => void;
+  /** The mark of a company opened today (seen.ts). */
+  seen?: (id: string) => Kid;
   rerender: () => void;
   /** How public data is asked for: past the browser's own copy while the owner is signed in (#485). */
   keptOrNot?: () => RequestInit;

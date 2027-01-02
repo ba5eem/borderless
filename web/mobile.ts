@@ -38,6 +38,7 @@ import { prepareBlock } from './prepare.ts';
 import { projectBlock, projectKey } from './project.ts';
 import { RELEASED, VERSION } from './version.js';
 import { SORTS as LIST_SORTS } from './listing.ts';
+import { markSeen, seenEl, seenLabel, seenSign } from './seen.ts';
 import { startDrawing, useShell } from './shell.ts';
 import { startupEl, startupLine, STARTUP_LABEL } from './startup.ts';
 import { summaryControl } from './summary.ts';
@@ -308,8 +309,8 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
         p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, monLetter(ym))), h('span', { class: 'op', title: scored ? METRICS[effort.shown(S.sort)].name : undefined }, scored ? { difficulty: 'DIFF', competition: 'COMP', review: 'HUMAN', match: 'MATCH', time: 'MIN', worth: 'SCORE' }[effort.shown(S.sort)] : 'OPEN'));
       const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
       const row = (c: Company) => { const none = nothing(c), x = scored ? effort.cell(c, S.sort) : null; return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, 'data-co-open': '', onclick: () => openCompany(c.id),
-        'aria-label': `${c.name}, ${STATUS[c.status ?? '']?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${x ? `. ${x.tip}` : ''}${none ? `. ${none}` : ''}` },
-        h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
+        'aria-label': seenLabel(c.id, `${c.name}, ${STATUS[c.status ?? '']?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${x ? `. ${x.tip}` : ''}${none ? `. ${none}` : ''}`) },
+        h('span', { class: 'nm' }, seenEl(c.id), h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
         p.months.map((ym, i) => { const n = c.monthTotals?.[i]; return n === undefined ? h('span', { class: 'hc unk' }) : h('span', { class: 'hc r' + bucket(n) + (ym < tm ? ' partial' : '') }); }),
         x ? h('span', { class: 'open' + (x.value === null ? ' q' : ''), title: x.tip }, x.value === null ? null : h('i', { class: `ef-dot g${x.good}` }), x.text) : h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?')); };
       let shown = 0;
@@ -328,7 +329,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
         hiddenList(tracker, (id) => companyName(id), () => update()), // the way back (#522)
         h('div', { class: 'mxfoot' }, moreBtn,
           h('div', { class: 'ramp' }, 'Roles posted per month ', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('i', { class: 'r' + i })), ' 0 → 65+'),
-          h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board'),
+          h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board · ', seenSign(), ' opened today'),
           h('div', { class: 'ramp' }, h('span', { class: 'cg s-ok k-high' }), ' sourced · ', h('span', { class: 'cg' }), ' unproven · ', h('span', { class: 'cg s-reg' }), ' regional · ', h('span', { class: 'warnmk' }, '▲'), ' ATS warning'),
           h('p', { class: 'hint', style: { margin: 0 } }, 'Grey row: open roles, but none to list for you with your Where choice.'),
           h('p', { class: 'hint', style: { margin: 0 } }, `Open in grey: read off a careers page, no history. Months before ${monLabel(tm)} count only roles still open when tracking began.`)), foot()] as unknown[]).flat(Infinity).filter(Boolean) as Node[]);
@@ -725,7 +726,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     }
     if (!TABS.some(([k]) => k === hash) && companyOf(hash)) {
       if (!cur) render(false);
-      if (profId !== hash) { tracker.viewCompany(hash); profId = hash; ownWhere.clear(); Object.assign(PS, { roleCat: wantCat ?? S.fCat, age: null, lim: 25, showClosed: false }); wantCat = null; renderProfile(); profEl.scrollTop = 0; }
+      if (profId !== hash) { tracker.viewCompany(hash); markSeen(); profId = hash; ownWhere.clear(); Object.assign(PS, { roleCat: wantCat ?? S.fCat, age: null, lim: 25, showClosed: false }); wantCat = null; renderProfile(); profEl.scrollTop = 0; }
       const first = !profEl.classList.contains('open');
       if (first) profBack = holdFocus();
       profEl.classList.add('open'); document.documentElement.style.overflow = 'hidden';

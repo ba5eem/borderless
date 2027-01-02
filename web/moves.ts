@@ -37,7 +37,9 @@ export function showCompany(id: string | null) { S.sel = id; S.roleLim = ROLES_F
 export const noteAddress = () => history.replaceState(history.state, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
 export function select(id: string, { push = true } = {}) {
   chat.leave(); // it was asked for from Chat
-  if (S.sel !== id) { asideEl.scrollTop = 0; tracker.viewCompany(id); }
+  // The company the page opened on by itself is one you looked at once you press it (#569).
+  if (S.sel !== id || !tracker.viewedToday(id)) tracker.viewCompany(id);
+  if (S.sel !== id) asideEl.scrollTop = 0;
   const outside = !jobsView() && !filtered().some((c) => c.id === id);
   if (outside && id !== place.pinned) {
     if (place.pinned === null) place.back = { id: S.sel, scroll: mainEl.scrollTop };

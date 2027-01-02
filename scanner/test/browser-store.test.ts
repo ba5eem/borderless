@@ -233,8 +233,12 @@ test('an employer called "constructor" is hidden, limited and counted only when 
   plain();
   await t.load();
   plain(); // and as the store gives it back
+  assert.equal(t.viewedToday(id), false);
   t.viewCompany(id);
   assert.equal(t.data.usage!.cos[id].n, 1);
+  assert.equal(t.viewedToday(id), true);
+  t.data.usage!.cos[id].at = new Date(Date.now() - 864e5).toISOString();
+  assert.equal(t.viewedToday(id), false, 'yesterday is over (#569)');
   t.setAway(id, true); t.setLimit(id, { max: 2, days: 30 });
   await t.flush();
   const again = createTracker();

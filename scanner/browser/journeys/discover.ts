@@ -677,3 +677,65 @@ journey('hover tips: off is off in a narrow window too (#565)', async () => {
   await until(async () => await op.count() === 1, 'its title back once the pointer left');
   clean(problems);
 });
+
+const eyes = (page: Page) => page.locator('[data-seen].on').evaluateAll((l) => [...new Set(l.map((x) => (x as HTMLElement).dataset.seen))].sort());
+journey('companies opened today have an eye, in every list and tab, until the next day (#569)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  const row = page.locator('tr[data-co="globex"]'), name = row.locator('.rn .t');
+  await row.waitFor();
+  await atRest(page);
+  assert.deepEqual(await eyes(page), [], 'the one the page opened on by itself is not one you looked at');
+  const other = await context.newPage();
+  await other.goto(page.url().split('#')[0]);
+  await other.locator('tr[data-co="globex"]').waitFor();
+  await atRest(other);
+  const was = await row.boundingBox(), nameWas = await name.boundingBox();
+  await pick(page, 'Globex Anywhere');
+  await row.getByRole('img', { name: 'Opened today' }).waitFor();
+  await atRest(page);
+  assert.deepEqual([await row.boundingBox(), await name.boundingBox()], [was, nameWas], 'nothing moved');
+  assert.deepEqual(await eyes(page), ['globex']);
+  await until(async () => String(await eyes(other)) === 'globex', 'the other tab says so too');
+  if (shots) await page.screenshot({ path: path.join(shots, 'seen-matrix.png') });
+  // The one that is open already counts once you press it.
+  const openNow = await other.evaluate(() => decodeURIComponent(location.hash.slice(1)));
+  if (openNow !== 'globex') { await other.locator(`tr[data-co="${openNow}"] .rn`).click(); await until(async () => (await eyes(page)).includes(openNow), 'pressed there, seen here'); }
+  const all = await eyes(page);
+  for (const view of ['Ranking', 'Cards', 'Look ahead']) {
+    await page.locator('.nav').getByRole('button', { name: view, exact: true }).click();
+    if (view === 'Look ahead') await page.getByRole('group', { name: 'Month to look ahead to' }).getByRole('button', { name: 'Dec 27' }).click();
+    await page.locator('[data-seen].on').first().waitFor();
+    assert.deepEqual(await eyes(page), all, view);
+    if (shots) await page.screenshot({ path: path.join(shots, `seen-${view}.png`) });
+  }
+  await usable(page, problems, 'Look ahead with a company seen');
+  await page.goBack();
+  await page.goBack();
+  await page.goBack();
+  await row.getByRole('img', { name: 'Opened today' }).waitFor();
+  await page.reload();
+  await row.getByRole('img', { name: 'Opened today' }).waitFor();
+  // The next day there may be a new role: the page that stayed open says nothing about yesterday.
+  await context.clock.setFixedTime(new Date(await page.evaluate(() => Date.now()) + 864e5));
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await until(async () => (await eyes(page)).length === 0, 'gone the next day');
+  clean(problems);
+});
+
+journey('companies opened today on a phone: marked when you come back to the list (#569)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, width: 390, height: 844 });
+  const row = page.locator('.mxr[data-co="globex"]');
+  await row.waitFor();
+  await atRest(page);
+  assert.deepEqual(await eyes(page), []);
+  const was = await row.locator('.t').boundingBox();
+  await row.click();
+  await page.getByRole('dialog', { name: 'Company profile' }).waitFor();
+  await page.goBack();
+  await until(async () => String(await eyes(page)) === 'globex', 'marked');
+  assert.match(await row.getAttribute('aria-label') ?? '', /, opened today$/);
+  await until(async () => JSON.stringify(await row.locator('.t').boundingBox()) === JSON.stringify(was), 'the name is where it was');
+  if (shots) await page.screenshot({ path: path.join(shots, 'seen-phone.png') });
+  await usable(page, problems, 'the phone list with a company seen');
+  clean(problems);
+});

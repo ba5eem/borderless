@@ -30,6 +30,7 @@ import { openResearch, ownerTools } from './research-host.ts';
 import { PLATFORM } from './jobui.ts';
 import { have, layout, need } from './parts.ts';
 import { pastedPosting, postingWords } from './kept-postings.ts';
+import { seenEl, watchSeen } from './seen.ts';
 import { setReportsAllowed } from './report-button.ts';
 import { shouldOffer } from './setup-start.ts';
 import { startBaby } from './baby-host.ts';
@@ -94,7 +95,7 @@ export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {
   }), render);
   /** Look ahead (#262): over the employers the filters show, open roles now or not. */
   const ahead = createAhead({ companies: () => C, pulse: () => P, pool: () => filtered({ hiring: false }), select: openCompany,
-    watched: (id) => !!mine.watch[id], toggleWatch: (id) => { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save({ now: true }); }, rerender: render });
+    watched: (id) => !!mine.watch[id], toggleWatch: (id) => { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save({ now: true }); }, seen: seenEl, rerender: render });
   const quickSetup = async () => (await import('./setup.ts')).createSetup({ companies: () => C, profile: () => ai.profile, updateProfile: (p) => ai.updateProfile(p), mine, save, set: shell.set, select: openCompany, startTour: tour && (() => { void tour.start(); }), openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
   let oneSetup: ReturnType<typeof quickSetup> | null = null;
   const getSetup = () => (oneSetup ??= quickSetup().catch((err) => { oneSetup = null; throw err; }));
@@ -143,7 +144,7 @@ export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {
 
   /** Watchlist, Compare, Trends, Skills and the panel's evidence and consistency (intel.ts). */
   function startIntel() {
-    const x = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai.profile, select: openCompany, rerender: render, keptOrNot,
+    const x = createIntel({ companies: () => C, pulse: () => P, mine, save, details, loadDetail, tracker, profile: () => ai.profile, select: openCompany, seen: seenEl, rerender: render, keptOrNot,
       careerView: (redraw) => Promise.all([import('./career-ui.ts'), import('./career.ts'), import('./disc-store.ts'), insightsStore()]).then(([m, { career }, { disc }, insights]) => m.createCareerView({ career, disc, insights, drafts, choose: () => chooser.open(), docs, tracker, getKey: claudeKey, addSpend, openKey: () => ai.openSettings('key'), postingOf: postingWords, rerender: redraw,
         side: { companyName, openApps: (tab) => apps.open(tab), openRoles } })) });
     // A shared comparison link carries public company ids only (#159); it opens Compare.
@@ -188,6 +189,7 @@ export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {
     ready: (view: string) => inTime(Promise.all([load(view), S.q.trim() && !shell.phone ? opps.load() : null])),
     /** Right after startDrawing(): what covers the page from the start. */
     opened() {
+      watchSeen();
       startBaby(handoff?.baby);
       if (beginsInChat) chat.enter({ push: false });
     },
