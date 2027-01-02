@@ -31,7 +31,7 @@ const line = (msg: object) => JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n';
 test('the command gives up on an answer without end, says so, and goes on', async () => {
   const cut: number[] = [];
   await against((msg, res) => {
-    if (msg.id === 4) return fine(msg, res);
+    if (msg.id === 4) { fine(msg, res); return; }
     // 1: JSON that never ends. 2: a stream with no line end. 3: a stream of lines with no event end.
     res.writeHead(200, { 'content-type': msg.id === 1 ? 'application/json' : 'text/event-stream' });
     res.on('close', () => cut.push(Number(msg.id)));
