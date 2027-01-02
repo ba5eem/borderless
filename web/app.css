@@ -277,6 +277,13 @@ dialog.posting .desc { white-space: pre-wrap; font-size: 13px; line-height: 1.5;
 .arow { display: flex; gap: 4px 10px; align-items: center; flex-wrap: wrap; padding: 5px 0; border-bottom: 1px solid var(--line3); font-size: 12.5px; }
 .arow > .m { font-size: 11.5px; color: var(--mut); }
 .arow .acts { margin-left: auto; display: flex; gap: 6px; }
+/* What a button is doing and what came of it, beside it (#570). In a row of a list it has a line of its own. */
+.osay { font-size: 12.5px; color: var(--fg2); overflow-wrap: anywhere; } .osay:empty { display: none; } .arow > .osay { flex-basis: 100%; }
+.osay.done, .olive.done { color: var(--green2); } .osay.failed, .olive.failed { color: var(--red2); }
+.osay:is(.busy, .done, .failed)::before { margin-right: 5px; } .osay.busy::before { content: '…'; } .osay.done::before { content: '✓'; } .osay.failed::before { content: '✕'; }
+.olive { flex: 1; min-width: 0; margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.owner-dlg { overflow-anchor: none; } .owner-dlg .row .osay, .owner-dlg form > .osay { flex: 1 1 200px; }
+[data-press][aria-disabled=true] { opacity: .55; cursor: default; }
 .arow .co, aside .owner .co { border: 0; background: none; padding: 0; color: var(--blue); font-size: 12.5px; }
 .arow .co:hover { text-decoration: underline; }
 .otools { margin-top: 8px; }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { openApp, loadPlaywright, RETURNING } from '../harness.ts';
-import { fx, app, signedIn, clean, shots, journey, until, more, pick, aside } from '../journey.ts';
+import { fx, app, signedIn, clean, shots, journey, until, more, pick, aside, atRest, accessible } from '../journey.ts';
 import type { Box, Locator } from '../harness.ts';
 
 // Chrome writes this when a page that has switched the camera off asks to share its tab. Sharing works all the same.
@@ -352,7 +352,7 @@ journey('Admin keeps what is being typed while a scan runs (#493)', async () => 
   // A refusal leaves it too.
   await d.getByLabel('Confidence').first().selectOption('high');
   await d.getByRole('button', { name: 'Save correction' }).first().click();
-  await d.getByText(/High confidence needs/).waitFor();
+  await d.locator('.osay', { hasText: /High confidence needs/ }).waitFor();
   assert.equal(await d.getByLabel('Quote').first().inputValue(), 'work from anywhere');
   // The end of the work shows, with the form still there.
   running = false;
@@ -376,5 +376,109 @@ journey('a picture for an issue leaves out what is folded away', async () => {
     return [a, await redraw(rect)];
   });
   assert.equal(folded, empty);
+  clean(problems);
+});
+
+journey('Admin: a button says at once that it works and then what came of it, where you pressed it (#570)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  const boards = Array.from({ length: 30 }, (_, i) => ({ platform: 'lever', token: `t${i}`, last_status: 'error', consecutive_errors: 99 - i, consecutive_empty: 0, error: 'HTTP 404', companies: [i === 20 ? 'globex' : i === 21 ? 'northwind' : 'initrode'] }));
+  // The server's side is played here: how far the check is, and how long an answer takes.
+  const at = '2026-12-16T10:00:00Z';
+  let checks: Record<string, object> = {}, attention = boards, asked = 0, answer!: () => void, held = new Promise<void>((ok) => { answer = ok; });
+  await context.route('**/api/admin/overview', async (route) => { const r = await route.fetch(); return route.fulfill({ response: r, json: { ...await r.json(), attention, checks } }); });
+  await context.route('**/api/admin/companies/*/recheck', async (route) => {
+    asked++;
+    if (route.request().url().includes('northwind')) return route.fulfill({ status: 409, json: { error: 'Already checking this company' } });
+    await held;
+    checks = { globex: { state: 'checking', at } };
+    return route.fulfill({ status: 202, json: { id: 'globex', checking: true } });
+  });
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Owner' }), row = d.locator('.arow', { hasText: 'lever/t20 ' }), button = row.getByRole('button', { name: 'Re-check board' });
+  await button.waitFor();
+  await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await atRest(page);
+  const y = async () => Math.round((await button.boundingBox())!.y), was = await y();
+  assert.ok(await d.evaluate((el) => el.scrollTop) > 300, 'far down a long dialog');
+  await button.click();
+  await row.getByText('Asking for a re-check of Globex Anywhere…').waitFor();
+  assert.equal(await button.getAttribute('aria-disabled'), 'true');
+  await button.evaluate((el: HTMLElement) => el.click());
+  assert.equal(asked, 1, 'pressed once');
+  answer();
+  await row.getByText('Looking for Globex Anywhere’s job board on its site…').waitFor();
+  assert.ok(await button.evaluate((el) => el === document.activeElement), 'the keyboard is where it was');
+  checks = { globex: { state: 'scanning', at, boards: [{ platform: 'ashby', token: 'globex' }] } };
+  await row.getByText('Found ashby/globex. Reading its roles…').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'admin-recheck.png') });
+  // Done, and the board is no longer on the list: its row stays to say so.
+  checks = { globex: { state: 'done', at, boards: [{ platform: 'ashby', token: 'globex' }], scan: { state: 'read', seen: 12, errors: 0 } } };
+  attention = boards.filter((b) => b.token !== 't20');
+  await row.getByText('Found ashby/globex. 12 roles read.').waitFor();
+  await row.getByText('no longer needs attention').waitFor();
+  assert.ok(Math.abs(await y() - was) <= 2, `nothing jumped: ${was} to ${await y()}`);
+  assert.equal(await button.getAttribute('aria-disabled'), null);
+  // Refused: the reason is beside the button too.
+  const other = d.locator('.arow', { hasText: 'lever/t21 ' });
+  await other.getByRole('button', { name: 'Re-check board' }).click();
+  await other.getByText('Already checking this company').waitFor();
+  // No answer at all.
+  held = Promise.resolve();
+  await context.route('**/api/admin/companies/initrode/recheck', (route) => route.abort('failed'));
+  const third = d.locator('.arow', { hasText: 'lever/t22 ' });
+  await third.getByRole('button', { name: 'Re-check board' }).click();
+  await third.getByText(/^The server did not answer/).waitFor();
+  clean(problems, { errors: [/status of 409/, /ERR_FAILED/] });
+});
+
+journey('Admin: adding a company says so by the button, slow or refused, and keeps what was typed (#570)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  let checks: Record<string, object> = {}, answer!: () => void, sent = 0;
+  const held = new Promise<void>((ok) => { answer = ok; });
+  await context.route('**/api/admin/overview', async (route) => { const r = await route.fetch(); return route.fulfill({ response: r, json: { ...await r.json(), checks } }); });
+  await context.route('**/api/admin/companies', async (route) => {
+    if (!sent++) return route.fulfill({ status: 409, json: { error: 'A company with the id "growe" already exists' } });
+    await held;
+    checks = { growe: { state: 'checking', at: '2026-12-16T10:00:00Z' } };
+    return route.fulfill({ status: 201, json: { id: 'growe', checking: true } });
+  });
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Owner' }), form = d.locator('form', { has: page.locator('#a-name') }), go = form.getByRole('button', { name: 'Add and find its job board' });
+  await d.locator('#a-name').fill('Growe');
+  await d.locator('#a-site').fill('https://growe.example');
+  await go.click();
+  await form.getByText(/already exists/).waitFor();
+  assert.equal(await d.locator('#a-name').inputValue(), 'Growe');
+  await go.click();
+  await form.getByText('Adding Growe…').waitFor();
+  await go.evaluate((el: HTMLElement) => el.click());
+  answer();
+  await form.getByText('Added Growe. Looking for Growe’s job board on its site…').waitFor();
+  assert.equal(sent, 2);
+  assert.equal(await d.locator('#a-name').inputValue(), '', 'ready for the next one');
+  checks = { growe: { state: 'done', at: '2026-12-16T10:00:00Z', boards: [], page: null, why: 'page https://growe.example: HTTP 403' } };
+  await form.getByText('Added Growe. No job board or careers page found: page https://growe.example: HTTP 403.').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'admin-add.png') });
+  clean(problems, { errors: [/status of 409/] });
+  await accessible(page, 'Admin with an answer');
+});
+
+journey('Admin: what came of a button whose row is gone is said at the top, which stays in view (#570)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  await more(page).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  const d = page.getByRole('dialog', { name: 'Owner' });
+  await d.locator('summary', { hasText: 'Worldwide evidence' }).first().click();
+  await d.getByRole('button', { name: 'Defer', exact: true }).first().click();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'Defer', exact: true }).click();
+  const top = d.locator('.olive');
+  await top.filter({ hasText: /^Deferred .+ for 14 days\.$/ }).waitFor();
+  await until(async () => !(await top.getAttribute('class'))!.includes('vh'), 'seen, not only heard');
+  if (shots) await page.screenshot({ path: path.join(shots, 'admin-top.png') });
   clean(problems);
 });

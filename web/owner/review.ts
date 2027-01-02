@@ -6,6 +6,7 @@
 
 import { h, fmtDay, num, ext } from '../dom.ts';
 import { promptInput } from '../ask.ts';
+import type { Act, ActOptions, Outcome } from '../admin.ts';
 import type { Attrs, Kid } from '../dom.ts';
 import type { Day, IsoTime } from '../types.ts';
 
@@ -46,11 +47,17 @@ export interface ReviewQueue {
     opened90: number; resolved90: number; recovered90: number;
   };
 }
-interface ActOptions { reload?: boolean }
 /** What the section needs of the admin dialog (admin.ts). */
 export interface ReviewContext {
   api: (method: string, path: string, body?: unknown) => Promise<unknown>;
-  act: (fn: () => Promise<unknown>, done?: string, opts?: ActOptions) => Promise<unknown>;
+  act: Act;
+  /** The button of an action, and what it says beside it, by the key of the action. */
+  press: (key: string, label: string, onclick: (() => unknown) | null, attrs?: Attrs) => HTMLElement;
+  says: (key: string) => HTMLElement;
+  /** Follows the work on a company's job board. */
+  board: (id: string, name: string) => () => Outcome;
+  /** The queue as it was read last. */
+  queue: () => ReviewQueue | null | undefined;
   selectCompany: (id: string) => void;
   close: () => void;
   field: (id: string, label: string, input: HTMLElement, hint?: string) => HTMLElement;
@@ -78,24 +85,33 @@ const day = (d: string | null | undefined) => (d ? fmtDay(String(d)) : 'never');
 
 /**
  * The Review section of the admin dialog.
- * ctx: { api, act, companyName, selectCompany, close, field, STATUS_TEXT, CONF_TEXT }
+ * ctx: see ReviewContext
  */
 export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
-  const { api, act, selectCompany, close, field } = ctx;
-  const post = (path: string, body: object = {}, done?: string, opts?: ActOptions) => act(() => api('POST', path, body), done, opts);
-  const item = (key: string, action: string, body: object, done: string, opts: ActOptions = { reload: false }) => post(`/api/admin/review/${action}`, { key, ...body }, done, opts);
+  const { api, act, press, says, selectCompany, close, field } = ctx;
+  type Opts = ActOptions<unknown>;
+  // One key for all actions of an item: while one is under way the others wait, and each says how it goes in the same place.
+  const post = (key: string, path: string, body: object, opts: Opts) => act(key, () => api('POST', path, body), opts);
+  const item = (key: string, action: string, body: object, done: string, opts: Opts = {}) => post(key, `/api/admin/review/${action}`, { key, ...body }, { done, reload: false, ...opts });
   const btn = (label: string, onclick: () => unknown, attrs: Attrs = {}) => h('button', { class: 'jb', type: 'button', onclick, ...attrs }, label);
-  const deferBtn = (i: ReviewItem) => btn('Defer', async () => {
+  /** How a check that was asked for again goes: of a board, a link, or an employer that waits here. */
+  const following = (i: ReviewItem) => (): Outcome => {
+    const Q = ctx.queue(), busy: Outcome = { state: 'busy', text: `Checking ${i.title} again…` };
+    if (i.kind === 'culture') return !Q || Q.culture?.job ? busy : !Q.culture?.last || Q.culture.last.error ? { state: 'failed', text: `The check failed${Q.culture?.last?.error ? `: ${Q.culture.last.error}` : '.'}` } : Q.culture.last.broken ? { state: 'failed', text: 'The link still does not open.' } : { state: 'done', text: `The link of ${i.title} opens again.` };
+    const now = Q?.groups.flatMap((g) => g.items).find((x) => x.key === i.key);
+    return !Q || now?.cause === 'Being checked' ? busy : now ? { state: now.canApprove ? 'done' : 'failed', text: `Checked: ${now.cause}.` } : { state: 'done', text: `${i.title} is no longer in the queue.` };
+  };
+  const deferBtn = (i: ReviewItem) => press(i.key, 'Defer', async () => {
     const d = await promptInput(`Put “${i.title}” off for how many days?`, { value: '14', type: 'number', required: true, yes: 'Defer' });
     if (d === null) return;
-    item(i.key, 'defer', { days: Number(d) }, `Deferred for ${d} days.`);
+    item(i.key, 'defer', { days: Number(d) }, `Deferred ${i.title} for ${d} days.`, { wait: 'Deferring…' });
   });
-  const resolveBtn = (i: ReviewItem, label = 'Mark verified', resolution = 'verified') => btn(label, async () => {
+  const resolveBtn = (i: ReviewItem, label = 'Mark verified', resolution = 'verified') => press(i.key, label, async () => {
     const note = await promptInput(`${label}: ${i.title}`, { label: 'A note for the record (optional)', yes: label });
     if (note === null) return;
-    item(i.key, 'resolve', { resolution, note }, `Recorded: ${RESOLUTION[resolution]}.`);
+    item(i.key, 'resolve', { resolution, note }, `Recorded ${i.title}: ${RESOLUTION[resolution]}.`, { wait: 'Saving…' });
   });
-  const recheckBtn = (i: ReviewItem, label = 'Check again') => btn(label, () => item(i.key, 'recheck', {}, `Checking ${i.title} again…`));
+  const recheckBtn = (i: ReviewItem, label = 'Check again') => press(i.key, label, () => item(i.key, 'recheck', {}, '', { wait: `Checking ${i.title} again…`, follow: () => ((i.kind === 'board' || i.kind === 'page') && i.companyId ? ctx.board(i.companyId, i.company?.name ?? i.title) : following(i)) }));
   const co = (c: CompanyRef | null) => { const id = c?.id; return id ? h('button', { class: 'co', type: 'button', onclick: () => { close(); selectCompany(id); } }, c?.name ?? id) : h('strong', null, c?.name ?? ''); };
 
   function evidenceForm(i: ReviewItem) {
@@ -108,18 +124,18 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
       note: h('input', { class: 'inp', id: `${id}-n` }),
     };
     return h('details', { class: 'otools' }, h('summary', null, 'Correct'),
-      h('form', { onsubmit: (e: SubmitEvent) => { e.preventDefault(); item(i.key, 'correct', { status: f.status.value, confidence: f.conf.value, evidence_url: f.ev.value, quote: f.quote.value, note: f.note.value }, `Corrected ${i.title}. The old evidence is kept with the record.`, { reload: true }); } },
+      h('form', { onsubmit: (e: SubmitEvent) => { e.preventDefault(); item(i.key, 'correct', { status: f.status.value, confidence: f.conf.value, evidence_url: f.ev.value, quote: f.quote.value, note: f.note.value }, `Corrected ${i.title}. The old evidence is kept with the record.`, { reload: true, wait: 'Saving…' }); } },
         h('div', { class: 'two' }, field(`${id}-s`, 'Status', f.status), field(`${id}-c`, 'Confidence', f.conf)),
         field(`${id}-e`, 'Evidence URL', f.ev), field(`${id}-q`, 'Quote', f.quote), field(`${id}-n`, 'Note', f.note),
-        h('button', { class: 'sg on', type: 'submit' }, 'Save correction')));
+        press(i.key, 'Save correction', null, { class: 'sg on' })));
   }
 
   function cultureForm(i: ReviewItem) {
     const id = i.key.replace(/[^a-z0-9]/gi, '-');
     const input = h('input', { class: 'inp', id: `${id}-u`, type: 'url', placeholder: 'https:// (empty removes the link)' });
     return h('details', { class: 'otools' }, h('summary', null, 'Correct'),
-      h('form', { onsubmit: (e: SubmitEvent) => { e.preventDefault(); item(i.key, 'correct', { culture: input.value.trim() }, input.value.trim() ? 'Culture link replaced.' : 'Culture link removed.', { reload: true }); } },
-        field(`${id}-u`, 'Culture page', input), h('button', { class: 'sg on', type: 'submit' }, 'Save link')));
+      h('form', { onsubmit: (e: SubmitEvent) => { e.preventDefault(); item(i.key, 'correct', { culture: input.value.trim() }, input.value.trim() ? 'Culture link replaced.' : 'Culture link removed.', { reload: true, wait: 'Saving…' }); } },
+        field(`${id}-u`, 'Culture page', input), press(i.key, 'Save link', null, { class: 'sg on' })));
   }
 
   function actions(i: ReviewItem): Kid[] {
@@ -127,12 +143,12 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
     switch (i.kind) {
       case 'employer': return [
         // Only an employer confirmed on its own site can be approved.
-        i.canApprove ? btn('Approve', () => post(`/api/admin/candidates/${id}/approve`, {}, `Approved ${i.title}. It is on the list now and its board is being read.`), { title: 'Put it on the public list' }) : null,
-        btn('Reject', async () => { const why = await promptInput(`Reject ${i.title}?`, { detail: 'It stays private and is not queued again.', label: 'Reason', required: true, yes: 'Reject' }); if (!why) return; post(`/api/admin/candidates/${id}/reject`, { reason: why }, `Rejected ${i.title}.`, { reload: false }); }),
+        i.canApprove ? press(i.key, 'Approve', () => post(i.key, `/api/admin/candidates/${id}/approve`, {}, { wait: 'Approving…', done: `Approved ${i.title}. It is on the list now and its board is being read.` }), { title: 'Put it on the public list' }) : null,
+        press(i.key, 'Reject', async () => { const why = await promptInput(`Reject ${i.title}?`, { detail: 'It stays private and is not queued again.', label: 'Reason', required: true, yes: 'Reject' }); if (!why) return; post(i.key, `/api/admin/candidates/${id}/reject`, { reason: why }, { wait: 'Rejecting…', done: `Rejected ${i.title}.`, reload: false }); }),
         recheckBtn(i)];
       case 'import': return [
-        btn('Keep', () => post(`/api/admin/companies/${id}/confirm-import`, {}, `${i.title} reviewed. From now on it is left out while it has no job board or careers page, like any company.`)),
-        btn('Remove', async () => { const why = await promptInput(`Remove ${i.title}?`, { detail: 'Its history is kept and you can restore it.', label: 'Reason (optional)', yes: 'Remove' }); if (why === null) return; post(`/api/admin/companies/${id}/remove`, { reason: why }, `Removed ${i.title}.`); })];
+        press(i.key, 'Keep', () => post(i.key, `/api/admin/companies/${id}/confirm-import`, {}, { wait: 'Saving…', done: `${i.title} reviewed. From now on it is left out while it has no job board or careers page, like any company.` })),
+        press(i.key, 'Remove', async () => { const why = await promptInput(`Remove ${i.title}?`, { detail: 'Its history is kept and you can restore it.', label: 'Reason (optional)', yes: 'Remove' }); if (why === null) return; post(i.key, `/api/admin/companies/${id}/remove`, { reason: why }, { wait: 'Removing…', done: `Removed ${i.title}.` }); })];
       case 'evidence': return [evidenceForm(i), resolveBtn(i), deferBtn(i)];
       case 'board': case 'page': return [recheckBtn(i, 'Re-check board'), resolveBtn(i, 'Leave as is', 'wont_fix'), deferBtn(i)];
       case 'culture': return [cultureForm(i), recheckBtn(i), deferBtn(i)];
@@ -143,7 +159,7 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
 
   function row(i: ReviewItem) {
     const also = (i.companies ?? []).slice(1);
-    return h('div', { class: 'arow rv' },
+    return h('div', { class: 'arow rv', 'data-scope': i.key },
       i.company?.id ? co(i.company) : h('strong', null, i.title),
       i.company?.id && i.title !== i.company.name ? h('span', null, i.title) : null,
       also.length ? h('span', { class: 'mut' }, `also ${also.map((c) => c.name).join(', ')}`) : null,
@@ -152,7 +168,7 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
       ...(i.sources ?? []).map((s) => ext(s.url, s.label)),
       i.issue ? ext(i.issue.url, `Issue #${i.issue.number}`) : null,
       h('span', { class: 'm' }, `in queue since ${day(i.openedAt)}${i.note ? ` · ${i.note}` : ''}`),
-      h('span', { class: 'acts' }, actions(i)));
+      h('span', { class: 'acts' }, actions(i)), says(i.key));
   }
 
   function group(g: ReviewGroup) {
@@ -177,17 +193,18 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
       m.oldest ? ` · oldest open since ${day(m.oldest.openedAt)} (${m.oldest.title})` : '',
       ` · last 90 days: ${num(m.resolved90)} of ${num(m.opened90)} resolved (${pct(m.resolved90, m.opened90)}%), ${num(m.recovered90)} recovered by themselves`),
     h('div', { class: 'row' },
-      btn(cj ? `Checking culture links… ${cj.done}/${cj.total}` : 'Check culture links', () => post('/api/admin/review/culture-check', {}, 'Checking every culture link…', { reload: false }), { disabled: !!cj }),
+      press('culture', cj ? `Checking culture links… ${cj.done}/${cj.total}` : 'Check culture links', () => post('culture', '/api/admin/review/culture-check', {}, { wait: 'Starting…', reload: false,
+        follow: () => () => { const c = ctx.queue()?.culture; return !c || c.job ? { state: 'busy', text: 'Opening every culture link…' } : c.last?.error ? { state: 'failed', text: c.last.error } : { state: 'done', text: 'Done.' }; } }), cj ? { 'aria-disabled': 'true' } : {}), says('culture'),
       cl ? h('span', { class: 'mut hint' }, `Last check: ${cl.broken} of ${cl.total} failed${cl.error ? ` (${cl.error})` : ''}.`) : null),
     R.groups.length ? kinds.map((k) => R.groups.filter((g) => g.kind === k).map(group)) : h('p', { class: 'mut' }, 'Nothing waiting.'),
     R.deferred.length ? h('details', null, h('summary', null, `Deferred · ${R.deferred.length}`),
-      h('div', { class: 'alist' }, R.deferred.map((i) => h('div', { class: 'arow' }, i.company?.id ? co(i.company) : h('strong', null, i.title),
+      h('div', { class: 'alist' }, R.deferred.map((i) => h('div', { class: 'arow', 'data-scope': i.key }, i.company?.id ? co(i.company) : h('strong', null, i.title),
         h('span', { class: 'mut' }, `${KIND[i.kind]}: ${i.cause}`), h('span', { class: 'm' }, `until ${day(i.deferUntil)}${i.note ? ` · ${i.note}` : ''}`),
-        h('span', { class: 'acts' }, btn('Bring back', () => item(i.key, 'reopen', {}, 'Back in the queue.'))))))) : null,
+        h('span', { class: 'acts' }, press(i.key, 'Bring back', () => item(i.key, 'reopen', {}, `${i.title} is back in the queue.`, { wait: 'Bringing it back…' }))), says(i.key))))) : null,
     R.rejected.length ? h('details', null, h('summary', null, `Rejected research finds · ${R.rejected.length}`),
-      h('div', { class: 'alist' }, R.rejected.map((c) => h('div', { class: 'arow' }, h('strong', null, c.name), ext(c.website, c.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')),
+      h('div', { class: 'alist' }, R.rejected.map((c) => h('div', { class: 'arow', 'data-scope': c.id }, h('strong', null, c.name), ext(c.website, c.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')),
         h('span', { class: 'mut' }, c.reason), h('span', { class: 'm' }, day(c.decided_at)),
-        h('span', { class: 'acts' }, btn('Reopen', () => post(`/api/admin/candidates/${encodeURIComponent(c.id)}/reopen`, {}, `${c.name} is back in the queue and being checked.`, { reload: false }))))))) : null,
+        h('span', { class: 'acts' }, press(`reopen:${c.id}`, 'Reopen', () => post(`reopen:${c.id}`, `/api/admin/candidates/${encodeURIComponent(c.id)}/reopen`, {}, { wait: 'Reopening…', done: `${c.name} is back in the queue and being checked.`, reload: false }))), says(`reopen:${c.id}`))))) : null,
     R.recent.length ? h('details', null, h('summary', null, 'Recently resolved'),
       h('div', { class: 'alist' }, R.recent.map((r) => h('div', { class: 'arow' }, h('span', null, r.key.replace(/^[a-z]+:/, '')), h('span', { class: 'mut' }, `${KIND[r.kind] ?? r.kind}: ${RESOLUTION[r.resolution ?? ''] ?? r.resolution ?? ''}`),
         r.note ? h('span', { class: 'mut' }, r.note) : null,

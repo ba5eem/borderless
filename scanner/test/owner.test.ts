@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { connect, migrate, tx } from '../src/db.ts';
 import { syncCatalog } from '../src/sync.ts';
-import { applyBoardScan } from '../src/scan.ts';
+import { applyBoardScan, ScanBusy } from '../src/scan.ts';
 import { applyEdits, withOwnerCheck, loadEdits } from '../src/catalog.ts';
 import crypto from 'node:crypto';
 import net from 'node:net';
@@ -22,6 +22,8 @@ import { createAdmin, newCompanyRecord, slug, cleanLabel, BadInput } from '../sr
 import type { Admin } from '../src/admin.ts';
 import type { BoardEntry, Pool, SeedCompany, JobBoards } from '../src/types.ts';
 import { idle, part, until, wrong } from './make.ts';
+import { checkOutcome } from '../../web/admin.ts';
+import type { BoardCheck } from '../../web/admin.ts';
 import type { Pulse } from '../../web/types.ts';
 
 // ---------- unit ----------
@@ -647,4 +649,39 @@ test('a re-check is refused while the same company is still scanning', { skip },
   release();
   await first.done;
   assert.equal(first.state.state, 'done');
+});
+
+test('a check says what came of reading the roles, and why nothing was found (#570)', { skip }, async () => {
+  const end = async (o: { boards?: boolean; scan?: () => Promise<unknown> }) => {
+    const a = createAdmin(db, {
+      seed: () => seed, sync: async () => {}, log: () => {}, jobBoards: () => ({}), overrides: () => ({}),
+      discover: async (c) => ({ boards: o.boards === false ? [] : [{ platform: 'ashby', token: c.id, foundVia: 'jobs_url', evidence: null, jobs: 1 }], page: null, guesses: [], errors: o.boards === false ? ['page https://x.test: HTTP 403'] : [] }),
+      scan: o.scan ?? (async () => ({ seen: 5, board_errors: 1, page_errors: 0 })),
+    });
+    const r = await a.recheck('acme');
+    await r.done;
+    return r.state;
+  };
+  const { rows: [before] } = await db.query(`SELECT discovery FROM company_edits WHERE company_id = 'acme'`);
+  try {
+    await db.query(`UPDATE company_edits SET discovery = NULL WHERE company_id = 'acme'`);
+    assert.equal((await end({ boards: false })).why, 'page https://x.test: HTTP 403');
+    assert.deepEqual((await end({})).scan, { state: 'read', seen: 5, errors: 1 });
+    assert.deepEqual((await end({ scan: async () => { throw new ScanBusy(); } })).scan, { state: 'waiting' });
+    assert.deepEqual((await end({ scan: async () => { throw new Error('no space'); } })).scan, { state: 'failed', error: 'no space' });
+  } finally {
+    await (before ? db.query(`UPDATE company_edits SET discovery = $1 WHERE company_id = 'acme'`, [before.discovery && JSON.stringify(before.discovery)]) : db.query(`DELETE FROM company_edits WHERE company_id = 'acme'`));
+  }
+});
+
+test('what a re-check has come to, in words (#570)', () => {
+  const at = '2026-12-16T10:00:00Z', say = (c: Partial<BoardCheck>) => checkOutcome('Acme', { state: 'done', at, ...c }), boards = [{ platform: 'ashby', token: 'acme' }];
+  assert.deepEqual(say({ state: 'checking' }), { state: 'busy', text: 'Looking for Acme’s job board on its site…' });
+  assert.deepEqual(say({ boards, scan: { state: 'read', seen: 1, errors: 0 } }), { state: 'done', text: 'Found ashby/acme. 1 role read.' });
+  assert.match(say({ boards, scan: { state: 'waiting' } }).text, /Another scan is running/);
+  assert.deepEqual(say({ boards, scan: { state: 'read', seen: 0, errors: 1 } }).state, 'failed');
+  assert.deepEqual(say({ boards: [], why: 'HTTP 403' }), { state: 'failed', text: 'No job board or careers page found: HTTP 403.' });
+  assert.match(say({ boards: [], page: {} }).text, /^No job board found; its careers page is read instead\./);
+  assert.deepEqual(say({ state: 'failed', error: 'boom' }), { state: 'failed', text: 'The check failed: boom' });
+  assert.equal(checkOutcome('Acme', null).state, 'failed');
 });
