@@ -1276,7 +1276,7 @@ function createDesktopNav() {
       item('⚙ Preferences', 'Your skills and stack, your level, the roles you want and where you can be hired. No key needed.', () => prefs.open()),
       item('✦ AI (optional)', 'Optional: add your own Claude, OpenAI, Gemini, OpenRouter or Ollama key so it reads postings for where they can be done from and scores them against you. Also what it cost.', () => ai!.openSettings()),
       item('⇅ Your data', 'Export everything to one file, import it again, or erase everything. All of it is kept in this browser only.', () => ai!.openData()),
-      item('🎙 Hands-free', 'Use Borderless with your voice: everything you can press gets a number, and you say the number or the name. Works with any dictation app.', handsFree),
+      item('🎙 Hands-free', 'Use Borderless with your voice: each job gets a number, and you say “save job 3”, a number or the name on a button. Works with any dictation app.', handsFree),
       item('☕ Take a break', 'Articles by the employers here, and seven small games. Best scores stay in this browser.', () => arcade.open()),
       item('▤ Analytics', 'How you use Borderless, what you look at, your applications and prep time. Kept in this browser only.', () => stats!.open()),
       themes!.button, layout!.button,

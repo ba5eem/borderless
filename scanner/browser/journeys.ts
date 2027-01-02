@@ -3853,27 +3853,108 @@ journey('a project to show them: a plan without AI, and one from the posting wit
   clean(problems);
 });
 
+/** The number drawn for a control or a job, by its name. */
+const numberFor = (page: Page, name: string) => page.locator('.hf-marks b').evaluateAll((els) => els.map((e) => [e.dataset.name!, e.textContent!] as const)).then((all) => (all.find(([x]) => x === name) ?? all.find(([x]) => x.startsWith(name)))?.[1]);
+/** As a dictation app does it: the words arrive at once, and no Enter. */
+const speaker = (page: Page) => { const box = page.getByRole('textbox', { name: 'Say or type a command' }); return async (text: string) => { await box.evaluate((el) => el.focus()); await page.keyboard.insertText(text); await until(async () => (await box.inputValue()) === '', `“${text}” taken`); }; };
+/** Numbers that lie on a text or on something to press, in the phone's shadow root too. */
+const covered = (page: Page) => page.evaluate(() => {
+  const marks = [...document.querySelectorAll<HTMLElement>('.hf-marks b')].map((b) => ({ n: `${b.textContent} (${b.dataset.name})`, r: b.getBoundingClientRect() })), bad: string[] = [];
+  const top = (x: number, y: number) => { let e = document.elementFromPoint(x, y); while (e?.shadowRoot?.elementFromPoint(x, y) && e.shadowRoot.elementFromPoint(x, y) !== e) e = e.shadowRoot.elementFromPoint(x, y); return e; };
+  for (const { n, r } of marks) for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) {
+    const x = r.left + r.width * fx, y = r.top + r.height * fy, e = top(x, y);
+    if (e?.closest('a, button, input, select, textarea, summary')) bad.push(`${n} on ${e.textContent!.trim().slice(0, 30)}`);
+    for (const t of e?.childNodes ?? []) if (t.nodeType === 3 && t.textContent!.trim()) { const g = document.createRange(); g.selectNodeContents(t); if ([...g.getClientRects()].some((c) => x > c.left && x < c.right && y > c.top && y < c.bottom)) bad.push(`${n} on “${t.textContent!.trim().slice(0, 30)}”`); }
+  }
+  return [...new Set(bad)];
+});
+
+journey('hands-free: one number for each job, its buttons when you choose it, and the rest when you ask (#500)', async () => {
+  const { page, problems } = await app({ width: 1920, height: 1100, kv: RETURNING });
+  await pick(page, 'Northwind');
+  const jobs = aside(page).locator('.job'), told = page.locator('.hf-say'), marks = page.locator('.hf-marks b'), speak = speaker(page);
+  await jobs.first().waitFor();
+  await more(page).click();
+  await page.getByRole('button', { name: '🎙 Hands-free' }).click();
+  // Only the jobs, from one, beside them.
+  const title = async (i: number) => (await jobs.nth(i).locator('.jt a').innerText()).trim();
+  const [one, two] = [await title(0), await title(1)];
+  await until(async () => (await numberFor(page, one)) === '1' && (await numberFor(page, two)) === '2', 'a number for each job');
+  assert.equal(await page.locator('.hf-marks b:not(.hf-job)').count(), 0, 'nothing else has one');
+  assert.deepEqual(await covered(page), []);
+  // What to do and with which one, in one go. The numbers stay although the list is drawn again.
+  await speak('Save job 2.');
+  await jobs.nth(1).getByRole('button', { name: '★ Saved' }).waitFor();
+  await told.getByText('Job 2: Pressed “☆ Save”.').waitFor();
+  await page.locator('.hf-heard', { hasText: '“Save job 2.”' }).waitFor();
+  await page.locator('.hf-pick').waitFor();
+  await until(async () => (await numberFor(page, two)) === '2', 'the same number');
+  await speak('save job two');
+  await told.getByText('Job 2 is saved already.').waitFor();
+  await speak('save job 40');
+  await told.getByText('There is no job 40 on the screen.').waitFor();
+  // Chosen: its own buttons from one, and no others.
+  await speak('two');
+  await told.getByText(/^Job 2, /).waitFor();
+  await until(async () => (await numberFor(page, 'Mark applied')) && !(await page.locator('.hf-job').count()), 'its buttons');
+  assert.equal(await numberFor(page, two), '1', 'from one');
+  assert.equal(await page.locator('.hf-pick').count(), 1);
+  assert.deepEqual(await covered(page), []);
+  const prep = await numberFor(page, '⏱ Prep');
+  await speak(`${await numberFor(page, '★ Saved')}`);
+  await jobs.nth(1).getByRole('button', { name: '☆ Save' }).waitFor();
+  await until(async () => (await numberFor(page, '☆ Save')) && (await numberFor(page, '⏱ Prep')) === prep, 'its buttons keep their numbers');
+  await speak('mark applied');
+  await jobs.nth(1).getByRole('button', { name: 'Applied ✓' }).waitFor();
+  await speak('go back');
+  await told.getByText('Back to the jobs.').waitFor();
+  await until(async () => (await numberFor(page, one)) === '1' && !(await page.locator('.hf-pick').count()), 'the jobs again');
+  await aside(page).getByRole('heading', { name: 'Northwind Remote' }).waitFor(); // and the page did not go back
+  // Everything else, when asked for; then hidden and shown.
+  await speak('show actions');
+  await until(async () => (await marks.count()) > 25, 'everything');
+  assert.equal(await numberFor(page, one), '1', 'the jobs keep theirs');
+  assert.deepEqual(await covered(page), []);
+  if (shots) await page.screenshot({ path: path.join(shots, 'hands-actions.png') });
+  await accessible(page, 'hands-free with actions');
+  await speak('hide actions');
+  await until(async () => (await marks.count()) > 0 && !(await page.locator('.hf-marks b:not(.hf-job)').count()), 'only the jobs');
+  assert.equal(await page.locator('[data-hf-room]').count(), 0, 'the page is as it was');
+  await speak('hide numbers');
+  await until(async () => (await marks.count()) === 0, 'hidden');
+  await speak('hide numbers');
+  assert.equal(await marks.count(), 0, 'and not flipped');
+  await speak('show numbers');
+  await until(async () => (await marks.count()) > 0, 'shown');
+  await speak('show available commands');
+  await page.locator('.hf-list').getByText(/save job three/).waitFor();
+  await speak('close');
+  await speak('check requirements for job 1');
+  await page.locator('dialog.posting').waitFor();
+  await speak('close');
+  await until(async () => !(await page.locator('dialog.posting').isVisible()), 'closed');
+  await page.keyboard.insertText('stop'); // the box goes with it
+  await until(async () => (await page.locator('.hf, html[data-hands]').count()) === 0, 'off');
+  clean(problems);
+});
+
 journey('hands-free: numbers on everything, by number and by name, in dialogs too, and nothing risky without a yes (#447)', async () => {
-  const { page, problems } = await app({ kv: RETURNING });
+  const { page, problems } = await app({ height: 1100, kv: RETURNING });
   await page.locator('button.rn').first().waitFor();
   await more(page).click();
   await page.getByRole('button', { name: '🎙 Hands-free' }).click();
-  const box = page.getByRole('textbox', { name: 'Say or type a command' }), told = page.locator('.hf-say');
+  const box = page.getByRole('textbox', { name: 'Say or type a command' }), told = page.locator('.hf-say'), speak = speaker(page);
   await box.waitFor();
-  /** As a dictation app does it: the words arrive at once, and no Enter. */
-  const speak = async (text: string) => { await box.evaluate((el) => el.focus()); await page.keyboard.insertText(text); await until(async () => (await box.inputValue()) === '', `“${text}” taken`); };
   await speak('Open Globex Anywhere.');
   await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
   await aside(page).locator('.job').first().waitFor();
-  // By number: the one drawn on the Watch button.
-  await until(async () => (await page.locator('.hf-marks b').count()) > 20, 'the numbers');
-  const at = await watchBtn(page).boundingBox() as Box;
-  const number = async () => page.locator('.hf-marks b').evaluateAll((els) => els.map((e) => [parseFloat(e.style.left), parseFloat(e.style.top), e.textContent!] as const)).then((all) => all.find(([x, y]) => Math.abs(x - at.x) < 2 && Math.abs(y - at.y) < 2)?.[2]);
-  await speak(`number ${await until(number, 'a number on Watch')}`);
+  // By number: the one drawn beside the Watch button.
+  await speak('show actions');
+  await speak(`number ${await until(() => numberFor(page, '★ Watch'), 'a number on Watch')}`);
   await until(async () => (await watchBtn(page).innerText()) === '★ Watching', 'watching');
-  // Several with one name: says which, and “two” is the second.
+  // Several with one name: says how to tell them apart, and “two” is job 2.
   await speak('read');
-  await told.getByText(/are called “read”: say/).waitFor();
+  await told.getByText(/^\d+ jobs have “read”: say “read job \d+”/).waitFor();
   await speak('read two');
   const posting = page.locator('dialog.posting');
   await posting.waitFor();
@@ -3914,9 +3995,10 @@ journey('hands-free in Quick apply: an answer dictated in several phrases is wri
   const box = page.getByRole('textbox', { name: 'Say or type a command' }), told = page.locator('.hf-say');
   await box.waitFor();
   const speak = async (text: string) => { await box.evaluate((el) => el.focus()); await page.keyboard.insertText(text); await until(async () => (await box.inputValue()) === '', `“${text}” taken`); };
-  const number = async () => { const at = await why.boundingBox() as Box; return page.locator('.hf-marks b').evaluateAll((els) => els.map((e) => [parseFloat(e.style.left), parseFloat(e.style.top), e.textContent!] as const)).then((all) => all.find(([x, y]) => Math.abs(x - at.x) < 2 && Math.abs(y - at.y) < 2)?.[2]); };
+  const number = () => numberFor(page, 'Why do you want to work at this company?');
   await speak(`number ${await until(number, 'a number on the question')}`);
   await told.getByText(/^Writing in “Why do you want/).waitFor();
+  assert.deepEqual(await covered(page), [], 'the numbers lie beside the questions');
   const kept = (text: string) => until(async () => Object.values((await kvOf(page, 'quickApply')).prepared as Record<string, { answers: Record<string, { value: unknown }> }>)[0].answers.question_2?.value === text, `“${text}” kept`);
   await speak('I have built APIs for eight years.');
   await kept('I have built APIs for eight years.');
@@ -3970,7 +4052,12 @@ journey('phone: roles first and the rest folded, and hands-free works there (#43
   await box.press('Enter');
   await at.getByRole('heading', { name: 'Northwind Remote' }).waitFor();
   const n = () => page.locator('.hf-marks b').count();
-  await until(async () => (await n()) > 5, 'its own numbers');
+  // Where there are jobs, one number each; the rest when asked.
+  await until(async () => (await n()) > 0 && (await n()) === (await page.locator('.hf-marks .hf-job').count()), 'its own numbers');
+  await box.fill('show actions');
+  await box.press('Enter');
+  await until(async () => (await n()) > 5, 'everything');
+  assert.deepEqual(await covered(page), []);
   if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(shots, 'phone-hands.png') }); }
   clean(problems);
 });

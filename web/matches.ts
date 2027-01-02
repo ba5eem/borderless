@@ -146,7 +146,7 @@ export function createMatches(ctx: MatchesContext) {
     const b = briefOf(p.id);
     const conflicts = contradictions(label, p, b);
     const open = M.why.has(p.id);
-    return h('div', { class: `match ${fr.cls} m-${state}` + (ap ? ' ap' : '') + (hid ? ' hid' : '') },
+    return h('div', { class: `match ${fr.cls} m-${state}` + (ap ? ' ap' : '') + (hid ? ' hid' : ''), 'data-job': String(p.id) },
       stateChip(r),
       h('div', { class: 'mb' },
         h('div', { class: 'mt', title: fr.tip }, h('a', { href: `/api/postings/${p.id}`, class: 'jl fresh-t', onclick: (ev: MouseEvent) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(p.id); } }, p.title),

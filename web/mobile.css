@@ -431,3 +431,6 @@ h1 .startup-mk svg { width: 19px; height: 19px; }
 .startup-line { display: flex; gap: 7px; margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--fg2); overflow-wrap: anywhere; }
 .startup-line svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--green); }
 .startup-line b { color: var(--green); font-weight: 600; }
+/* Hands-free (#500): a gutter for each job's number, and room beside a button for its own; as in app.css. */
+:host([data-hands]) :is([data-job], .job, .match, .arow-app) { padding-left: 36px; }
+[data-hf-room] { margin-left: 32px !important; } :is(input, textarea, select)[data-hf-room] { max-width: calc(100% - 32px) !important; }
