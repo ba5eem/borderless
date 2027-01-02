@@ -10,7 +10,7 @@
   "content_scripts": [
     { "matches": ["https://borderless.cyclebyte.dev/*"], "js": ["bridge.js"], "run_at": "document_start" },
     {
-      "matches": ["https://job-boards.greenhouse.io/*", "https://boards.greenhouse.io/*", "https://jobs.lever.co/*", "https://jobs.eu.lever.co/*"],
+      "matches": ["https://job-boards.greenhouse.io/*", "https://boards.greenhouse.io/*", "https://job-boards.eu.greenhouse.io/*", "https://boards.eu.greenhouse.io/*", "https://jobs.lever.co/*", "https://jobs.eu.lever.co/*"],
       "js": ["filler.js"], "all_frames": true, "run_at": "document_idle"
     }
   ]
