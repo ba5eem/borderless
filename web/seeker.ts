@@ -67,7 +67,8 @@ export const URGENCY: [Urgency, string, string][] = [
   ['open', 'Open to a step down', 'One level either side of yours'],
   ['any', 'I need a job now', 'Everything up to one level above, however far below your skills'],
 ];
-const RANK: Record<Seniority, number> = { intern: 0, junior: 1, mid: 2, senior: 3, lead: 4, staff: 4, manager: 4, principal: 4, director: 5, vp: 5 };
+/** Levels in order, for comparing two of them. */
+export const RANK: Record<Seniority, number> = { intern: 0, junior: 1, mid: 2, senior: 3, lead: 4, staff: 4, manager: 4, principal: 4, director: 5, vp: 5 };
 /** The lowest and highest title ranks to show, or null with no level set. */
 export function levelRange(profile: P): [number, number] | null {
   const at = RANK[profile?.level as Level]; // undefined with no level, or one an older version saved

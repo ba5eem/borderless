@@ -3,11 +3,12 @@
 // Rules and word lists only. Shared by the scanner (which stores the result with each posting)
 // and the browser (for roles that come from elsewhere, like HiringCafe).
 
+import { asksOf } from './asks.ts';
 import { EXCLUDE_SPLIT, NAME_TO, openLine, placeOf, placesIn, REGIONS } from './places.ts';
 export { PLACE_WORDS } from './places.ts';
 import type { Employment, JobFacts, RemoteLimit, Salary, Seniority, Workplace } from './types.ts';
 
-export const FACTS_VERSION = 4;
+export const FACTS_VERSION = 5;
 
 const WORLDWIDE = /\b(anywhere in the world|work from anywhere|worldwide|globally|global remote|remote[- ]global|any country|any location|fully distributed across the (?:world|globe)|from anywhere)\b/i;
 
@@ -226,6 +227,7 @@ export function jobFacts({ title = '', location = '', workplace = null, descript
     salary: salaryOf(text),
     type: employmentOf(text, title!),
     limit: remoteLimit({ location, workplace, description: text }),
+    asks: asksOf(text),
   };
 }
 

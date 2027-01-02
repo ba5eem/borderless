@@ -50,6 +50,13 @@ function job(board: string, n: number, extra: Partial<BoardPosting> = {}): Board
     departments: [], workplace: 'remote', description: `${title} at a made-up company. Synthetic posting for browser tests.`, postedAt: null, raw: {}, ...extra,
   };
 }
+/** What Cedar Works asks for in each of its roles: the estimates about applying (#501) are checked on these. */
+const ASKS = [
+  'We are a small team that makes planting guides. Requirements: 10+ years of experience with PostgreSQL. A master’s degree is required. Please include a cover letter. You will do a take-home assignment, and there are 6 interview stages.',
+  'We are a small team that makes planting guides. Requirements: 2+ years of experience with React. No degree required. No cover letter needed. A real person reads every application.',
+  'We are a small team that makes planting guides. Requirements: 1+ years of experience. No degree required. No cover letter needed.',
+  'We are a small team that makes planting guides. Requirements: 5+ years of experience. Please include a cover letter.',
+];
 const range = (a: number, b: number) => Array.from({ length: b - a }, (_, i) => a + i);
 
 /** Each board's roles on each night. Night 2 adds 292 roles: 150 + 100 + 42. */
@@ -60,7 +67,7 @@ export function boardJobs(night: number): Record<string, BoardPosting[]> {
   };
   const two = { ...one, northwind: range(0, 162), globex: range(1, 108), initrode: range(0, 48).filter((n) => n !== 2) };
   const plan = night === 1 ? one : two;
-  return Object.fromEntries(Object.entries(plan).map(([token, ns]) => [token, ns.map((n) => job(token, n))]));
+  return Object.fromEntries(Object.entries(plan).map(([token, ns]) => [token, ns.map((n) => job(token, n, token === 'cedarworks' ? { description: ASKS[n] } : {}))]));
 }
 
 /** Writes the fixture into an empty, migrated database. Returns { markBefore }: the New jobs mark after night 1. */

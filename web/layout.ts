@@ -21,7 +21,7 @@ type Drag = DragEvent & { dataTransfer: DataTransfer; currentTarget: HTMLElement
 
 export const GROUPS: Record<Group, { label: string; items: Record<string, string> }> = {
   top: { label: 'Top charts', items: { demand: 'Roles posted per month', watch: 'Watchlist', days: 'Daily changes' } },
-  aside: { label: 'Company panel', items: { roles: 'Open roles', project: 'A project to show them', profile: 'Profile', activity: 'Hiring activity', news: 'News and releases', signals: 'Signals', prepare: 'When they hire, and what to prepare', evidence: 'Evidence', note: 'Private note' } },
+  aside: { label: 'Company panel', items: { roles: 'Open roles', effort: 'Is it worth applying?', project: 'A project to show them', profile: 'Profile', activity: 'Hiring activity', news: 'News and releases', signals: 'Signals', prepare: 'When they hire, and what to prepare', evidence: 'Evidence', note: 'Private note' } },
 };
 const DEFAULT = (): LayoutPrefs => ({
   order: { top: Object.keys(GROUPS.top.items), aside: Object.keys(GROUPS.aside.items) },

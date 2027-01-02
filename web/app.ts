@@ -56,9 +56,12 @@ import { createHelpMode } from './helpmode.ts';
 import { createIssueForm, toast } from './issue.ts';
 import { setReportsAllowed } from './report.ts';
 import { createSearches } from './searches.ts';
-import { hiringShows, bySize, SORTS } from './listing.ts';
+import { appliesDirect, hiringShows, bySize, SORTS } from './listing.ts';
+import { byScore, EFFORT_FILTERS, EFFORT_SORTS, filtersOn, METRICS, rolePasses } from './effort.ts';
+import { createEffortUI } from './effort-ui.ts';
 import { companyChoices, hiddenList } from './avoid.ts';
 import type { Kid } from './dom.ts';
+import type { EffortSelect } from './effort.ts';
 import type { LonLat } from './globe.ts';
 import type { IntelView } from './intel.ts';
 import type { startMobile } from './mobile.ts';
@@ -72,7 +75,7 @@ import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, Job
 type InputEv = Event & { target: HTMLInputElement };
 type SelectEv = Event & { target: HTMLSelectElement };
 /** The keys of S that are on or off. */
-type Toggle = 'fWatch' | 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'hideApplied';
+type Toggle = 'fWatch' | 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'fDirect' | 'hideApplied';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -181,7 +184,7 @@ function companyOf(id: string | null | undefined): Company | null {
 const companyName = (id: string) => companyOf(id)?.name ?? id;
 const details = new Map<string, CompanyDetail | null>(); // null while it loads
 const detailFailed = new Set<string>(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
-const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, sort: 'open' };
+const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, fDiff: 'all', fDegree: 'all', fYears: 'all', fLetter: 'all', fTest: 'all', fTime: 'all', fMatch: 'all', fPlace: 'all', fDirect: false, sort: 'open' };
 const S: AppState = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showReported: false };
 // Views that list roles rather than companies: the company panel follows your clicks there.
 const jobsView = () => S.view === 'matches' || S.view === 'opportunities' || S.view === 'applications';
@@ -209,14 +212,23 @@ const away = (id: string | null) => !!tracker.data.away?.[id!];
  * open, so the company you just clicked does not vanish under you.
  */
 const listed = (c: Company) => !S.fListed || (c.id === S.sel && !nothingToList(c.reach, ai?.profile)) || listedShows(nothing(c), S);
+// Is it worth applying? (#501) Worked out from the open roles, in this browser.
+const effort = createEffortUI({ ai: () => ai, today: () => P.asOf, companies: () => C, cat: () => S.fCat, detail: (id) => details.get(id), openPrefs: () => prefs.open(), redraw: () => { if (drawn) render(); } });
+/** One of its roles passes every filter about applying. Until the roles are here nobody is left out, and the page says so. */
+function rolesPass(c: Company) {
+  const x = effort.index.of(c);
+  return !x || x.roles.some((r) => rolePasses(r.role, r.score, S));
+}
 /** The employers the filters show, sorted. hiring: false leaves Hiring now out of it (Look ahead). */
 function filtered({ hiring = true } = {}) {
-  const q = S.q.trim().toLowerCase();
+  const q = S.q.trim().toLowerCase(), byRoles = filtersOn(S).length > 0;
   const L = C.filter((c) => !away(c.id) && (!q || c.name.toLowerCase().includes(q) || c.id.includes(q) || c.aliases.some((a) => a.toLowerCase().includes(q)))
     && (S.fStatus === 'all' || c.status === S.fStatus) && (S.fTech === 'all' || c.tech.includes(S.fTech))
     && (S.fSize === 'all' || c.size === S.fSize) && remoteMatches(c) && (S.fCat === 'all' || (c.cats?.[S.fCat] ?? 0) > 0)
     && (S.fAts === 'all' || (S.fAts === 'none' ? !c.ats.length : c.ats.includes(S.fAts)))
-    && (!S.fWatch || mine.watch[c.id]) && (!hiring || hiringShows(c, S)) && listed(c) && (!S.fAbroad || c.us?.abroad) && (!S.fStartup || c.startup));
+    && (!S.fWatch || mine.watch[c.id]) && (!hiring || hiringShows(c, S)) && listed(c) && (!S.fAbroad || c.us?.abroad) && (!S.fStartup || c.startup) && (!S.fDirect || appliesDirect(c)) && (!byRoles || rolesPass(c)));
+  const score = EFFORT_SORTS[S.sort];
+  if (score) return L.sort((a, b) => byScore(effort.index.of(a)?.[score.by] ?? null, effort.index.of(b)?.[score.by] ?? null, score.high) || a.name.localeCompare(b.name));
   const num = (v: number | null | undefined) => (v === null || v === undefined ? -1 : v);
   const by = ({
     open: (a, b) => num(b.open) - num(a.open),
@@ -237,8 +249,9 @@ interface Header {
   segs: HTMLDivElement; togs: HTMLDivElement; clear: HTMLButtonElement; count: HTMLSpanElement; growth: HTMLSpanElement; moreN: HTMLSpanElement;
   sels: [el: HTMLSelectElement, key: FilterSelect][];
   more: ReturnType<typeof popover>;
+  direct: HTMLInputElement;
 }
-type FilterSelect = 'fTech' | 'fSize' | 'fRemote' | 'fAts' | 'fCat';
+type FilterSelect = 'fTech' | 'fSize' | 'fRemote' | 'fAts' | 'fCat' | EffortSelect;
 let hdr: Header, headerEl: HTMLElement;
 function buildHeader() {
   const sels: Header['sels'] = [];
@@ -263,6 +276,7 @@ function buildHeader() {
     count: h('span', { class: 'm mut asof' }),
     growth: h('span', { class: 'growth-slot' }),
     moreN: h('span', { class: 'm n' }),
+    direct: h('input', { type: 'checkbox', checked: S.fDirect, onchange: (e: InputEv) => set({ fDirect: e.target.checked, lim: 60 }) }),
   } as Header;
   // Stack, size, remote model and job system fold into "Filters" (#147); the note under the
   // header still names every filter that is on.
@@ -272,7 +286,10 @@ function buildHeader() {
     h('span', { title: 'How the company says it works. Hybrid companies are not listed: Borderless is remote-only.' }, sel('Remote model', 'fRemote', REMOTE_FILTER)),
     h('span', { title: 'The job system applications go through (Greenhouse, Lever, Ashby…), from the board Borderless reads or the careers link' },
       sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k): [string, string] => [k, `${PLATFORM[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
-  ], { cls: 'morefilt', label: 'More filters: stack, size, remote model, job system' });
+    h('label', { class: 'chk', title: 'You apply on the employer’s own job board or careers page, not through somebody else’s platform' }, hdr.direct, ' Applies direct to the employer'),
+    h('div', { class: 'lbl', title: 'An employer shows when one of its roles passes all of these. Read from the postings with fixed rules; the company’s “Is it worth applying?” shows how.' }, 'Has a role with'),
+    ...EFFORT_FILTERS.map(([key, name, opts]) => h('span', { title: name }, sel(name, key, opts))),
+  ], { cls: 'morefilt', label: 'More filters: stack, size, remote model, job system, and what applying asks' });
   return (headerEl = h('header', null,
     h('a', { class: 'brand', href: '/', title: 'Back to the first view', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); goHome(); } }, 'BORDERLESS ', h('span', null, 'PULSE')),
     hdr.growth,
@@ -297,12 +314,13 @@ function renderHeader(list: Company[]) {
   const search = document.querySelector<HTMLInputElement>('header .search');
   if (search && search.value !== S.q) search.value = S.q;
   const act = activeFilters();
-  const adv = (['fTech', 'fSize', 'fRemote', 'fAts'] as const).filter((k) => S[k] !== FILTERS[k]).length;
+  hdr.direct.checked = S.fDirect;
+  const adv = (['fTech', 'fSize', 'fRemote', 'fAts', 'fDirect', ...EFFORT_FILTERS.map(([k]) => k)] as const).filter((k) => S[k] !== FILTERS[k]).length;
   hdr.moreN.textContent = adv ? ` ${adv}` : '';
   hdr.more.summaryEl.classList.toggle('on', adv > 0);
   hdr.clear.textContent = act.length ? `✕ Clear ${act.length} filter${act.length === 1 ? '' : 's'}` : 'No filters';
   hdr.clear.disabled = !act.length;
-  hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, job system, toggles and sort' : 'Nothing to clear';
+  hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, job system, what applying asks, toggles and sort' : 'Nothing to clear';
   hdr.growth.replaceChildren(growthEl(P.catalog, C.length));
   hdr.count.textContent = `as of ${fmtDay(P.asOf)} ${P.asOf.slice(0, 4)}`;
   hdr.count.title = P.lastScan ? `Last scan finished ${new Date(P.lastScan.finishedAt!).toLocaleString()}` : 'No scan has finished yet';
@@ -399,6 +417,11 @@ function nothing(c: Company): string | null {
   }
   return checkedWorldwide.has(c.id) ? null : nothingToList(c.reach, ai?.profile);
 }
+/** How hard it is to apply there, or the estimate you sort by (#501). */
+function effortCell(c: Company) {
+  const x = effort.cell(c, S.sort);
+  return h('td', { class: 'c ef-td', title: x.tip, 'aria-label': x.tip }, x.value === null ? h('span', { class: 'mut m' }, x.text) : [h('i', { class: `ef-dot g${x.good}` }), h('b', { class: 'm' }, x.text), h('span', { class: 'mut' }, ` ${x.word}`)]);
+}
 function matrix(list: Company[]) {
   const tm = trackMonth(), maxOpen = 40;
   const unknownTip = (c: Company) => (c.tracked === 'page' ? 'No readable job board: only a careers page, checked every hour. Roles per month are not known.' : c.tracked === 'board' ? coverageText(c.coverage) : 'No job board or careers page could be reached');
@@ -415,6 +438,7 @@ function matrix(list: Company[]) {
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
       h('td', { class: 'c', title: !mine.stack.length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
+      effortCell(c),
       P.months.map((ym, i) => {
         if (!c.months) return h('td', { class: 'mc', title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
         const n = c.monthTotals![i];
@@ -425,6 +449,7 @@ function matrix(list: Company[]) {
         c.open === null ? h('div', { class: 'opn' }, h('span', { class: 'q m' }, '?')) :
           h('div', { class: 'opn' + (c.tracked === 'page' ? ' pg' : '') + (c.coverage?.state === 'stale' ? ' stale' : '') }, h('span', { class: 'track' }, h('span', { style: { width: Math.min(100, c.open / maxOpen * 100) + '%' } })), h('span', { class: 'm' }, c.open))));
   });
+  const metric = METRICS[effort.shown(S.sort)];
   const head = h('tr', null,
     h('th', { scope: 'col', class: 'co' }, h('span', { class: 'coh' }, `Company · ${list.length}`,
       h('select', { class: 'se sm', 'aria-label': 'Sort rows', onchange: (e: SelectEv) => set({ sort: e.target.value }) },
@@ -432,6 +457,7 @@ function matrix(list: Company[]) {
     h('th', { scope: 'col', class: 'w8', title: 'How recent the evidence that the company hires worldwide is. Full bar = this year; short bar = years old.' }, 'Evidence'),
     h('th', { scope: 'col', class: 'w7', title: 'Company size: one pip per band, from 1–10 up to 10,000+ employees' }, 'Size'),
     h('th', { scope: 'col', class: 'w6', title: 'How many of your skills (⚙ Preferences) the company uses, up to 4 pips' }, 'Your stack'),
+    h('th', { scope: 'col', class: 'w10', title: `${metric.tip} Made with fixed rules; open a company to see why.` }, metric.col),
     P.months.map((ym) => h('th', { scope: 'col', class: 'w3' + (ym === tm ? ' track-start' : ''), title: `${monLabel(ym)}: each square is roles posted that month. Brighter = more.` + (ym === tm ? ' Tracking began this month.' : '') }, MON[+ym.slice(5, 7) - 1][0])),
     h('th', { scope: 'col', class: 'w8', title: 'Open roles right now: on the job board, or read off the careers page (dimmer bar)' }, 'Open'));
   return [
@@ -482,7 +508,7 @@ function jobRow(j: DetailPosting, c: Company) {
         (() => { const pl = postedLabel(j); return pl.source ? [' · ', h('span', { class: 'm age', title: `${pl.tip} ${fr.tip}` }, pl.text, ' · ', ageText(fr.age))] : [' · ', h('span', { class: 'm', title: pl.tip }, pl.text)]; })(),
         j.state !== 'open' ? [' ', h('span', { class: 'st ' + j.state, title: j.state === 'new' ? 'Appeared in the last 30 days' : j.state === 'reopened' ? 'Closed, then posted again' : 'No longer on the board' }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state)] : null,
         ' ', catChips(j.cats), ' ', intel?.reach(j, c)),
-      factChips(j.facts, { profile: ai?.profile })),
+      h('div', { class: 'ef-line' }, factChips(j.facts, { profile: ai?.profile }), j.state === 'closed' ? null : effort.roleLine(j.id, c))),
     h('div', { class: 'jbs' },
       j.state === 'closed' ? null : jobActions(job, { tracker, openPosting: (id) => ai!.openPosting(id), onChange: onTracked })));
 }
@@ -718,6 +744,8 @@ function drawAside() {
     h('div', { class: 'lbl', style: { marginTop: '10px' } }, 'Ideas to prepare'),
     prepareBlock(c, d, { profile: ai?.profile, getKey: () => (ai?.hasKey() ? ai.apiKey : ''), addSpend }));
 
+  const worth = foldSection(h('section', { 'data-sec': 'effort' }, h('h2', { class: 'h' }, 'Is it worth applying?'), effort.section(c)), effort.keyLine(c));
+
   const evidence = h('section', { 'data-sec': 'evidence' },
     h('h2', { class: 'h' }, 'Evidence'),
     h('p', { class: 'src' }, c.basis ?? '', ' ', ext(c.ev, 'Open source')),
@@ -743,7 +771,7 @@ function drawAside() {
   foldSection(evidence, c.boards?.length ? `Read from ${c.ats.map((k) => PLATFORM[k] ?? k).join(', ')}` : c.src ?? 'Where the facts come from');
   if (!writing) foldSection(note, mine.notes[c.id]?.trim() || 'Add one: only you see it');
   noteSec = { id: c.id, el: note };
-  const placed = layout!.arrange('aside', { news, profile, activity, signals, roles, prepare, project, evidence, note });
+  const placed = layout!.arrange('aside', { news, profile, activity, signals, roles, effort: worth, prepare, project, evidence, note });
   const sections = placed.map(([, el]) => el);
   if (aboutEl) sections.splice(placed[0]?.[0] === 'roles' ? 1 : 0, 0, aboutEl);
   putChildren(asideEl, [header, ...sections, owner?.companyTools(c)].filter(Boolean) as Node[]);
@@ -1037,12 +1065,16 @@ function set(patch: Partial<AppState>) {
 
 /** How a filter reads in the applied-filter chips and saved searches. */
 function filterLabel(k: string, v: string): string {
+  const asked = EFFORT_FILTERS.find(([key]) => key === k);
+  if (asked) return `${asked[1]}: ${asked[2].find(([o]) => o === v)?.[1] ?? v}`;
   return ({
     q: () => `“${String(v).trim()}”`, fStatus: () => STATUS[v]?.label ?? v, fCat: () => CAT_LABEL[v] ?? v, fTech: () => `Stack: ${v}`, fSize: () => `${v} employees`,
-    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fHiring: () => (v ? 'Hiring now' : 'Including employers with nothing open'), fListed: () => FOR_ME_LABEL, fAbroad: () => ABROAD_LABEL, fStartup: () => STARTUP_LABEL,
+    fRemote: () => REMOTE_FILTER.find(([k2]) => k2 === v)?.[1] ?? v, fAts: () => (v === 'none' ? 'Careers page only' : PLATFORM[v] ?? v), fWatch: () => 'Watchlist', fHiring: () => (v ? 'Hiring now' : 'Including employers with nothing open'), fListed: () => FOR_ME_LABEL, fAbroad: () => ABROAD_LABEL, fStartup: () => STARTUP_LABEL, fDirect: () => 'Applies direct',
     sort: () => `Sorted by ${SORTS.find(([k2]) => k2 === v)?.[1] ?? v}`,
   } as Record<string, (() => string) | undefined>)[k]?.() ?? `${k}: ${v}`;
 }
+/** Said while a filter or sort needs the open roles and they are not here. */
+const effortWait = () => ((filtersOn(S).length || EFFORT_SORTS[S.sort]) && effort.state() !== 'ready' ? h('span', { class: 'mut' }, effort.waitText()) : null);
 /** "Showing 41 of 569 companies" and each applied filter with × under the header (#151). */
 function renderNote(list: Company[]) {
   const act = activeFilters();
@@ -1062,7 +1094,7 @@ function renderNote(list: Company[]) {
   const roles = S.q.trim() && S.view !== 'opportunities' ? opps?.count(S.q) : null;
   noteEl.replaceChildren(...[h('strong', null, `Showing ${list.length} of ${C.length} companies`), searches.chips(),
     roles?.roles ? h('button', { class: 'lk', type: 'button', title: 'Search open roles by this title across every employer', onclick: () => { opps!.search(S.q.trim()); set({ q: '', view: 'opportunities', lim: 60 }); } },
-      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null, hide].filter(Boolean) as Node[]);
+      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null, effortWait(), hide].filter(Boolean) as Node[]);
 }
 function render() {
   searches.track();
@@ -1236,6 +1268,7 @@ async function start() {
   render();
   startAI();
   searches.load().catch(() => {});
+  void effort.load();
   // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
   setTimeout(async () => { if (!(await tour!.maybeAutoStart().catch(() => false))) await offerSetup(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
@@ -1383,7 +1416,7 @@ async function startPhone(app: HTMLElement) {
     intel, sharedHiring, app, pulse: () => P, nothing, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
     opps, apps, stats, focus, newJobs, help: () => setup!.openHelp(), openChat: () => chat.enter(), explain: () => helpMode.toggle(), handsFree, newIssue: () => issueForm.open(), handoff,
-    openResearch: () => openResearch(), ahead: () => ahead.view(), docs,
+    openResearch: () => openResearch(), ahead: () => ahead.view(), docs, effort, effortWait,
   });
   handoff = null;
   // A company or an area opened from Chat's dialogs is shown on the page behind it.
@@ -1402,6 +1435,7 @@ async function startPhone(app: HTMLElement) {
   render();
   startAI();
   searches.load().catch(() => {});
+  void effort.load();
   setTimeout(async () => { await offerSetup(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
 

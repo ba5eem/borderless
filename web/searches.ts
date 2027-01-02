@@ -9,6 +9,7 @@
 // ever put in a link.
 
 import { h, num } from './dom.ts';
+import { EFFORT_FILTERS } from './effort.ts';
 import * as store from './store.ts';
 import type { AppState, Company, Filters, IsoTime } from './types.ts';
 import type { Layout } from './layout.ts';
@@ -29,11 +30,11 @@ export interface SearchesContext {
 }
 export type Searches = ReturnType<typeof createSearches>;
 
-export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'sort'];
+export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'fDiff', 'fDegree', 'fYears', 'fLetter', 'fTest', 'fTime', 'fMatch', 'fPlace', 'fDirect', 'sort'];
 const KEY = 'savedSearches';
 const CURRENT = 'borderless.search';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const NAMES: Record<string, string> = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fListed: 'Roles for me', fAbroad: 'US citizens abroad', fStartup: 'Startups', sort: 'Sort' };
+const NAMES: Record<string, string> = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fListed: 'Roles for me', fAbroad: 'US citizens abroad', fStartup: 'Startups', ...Object.fromEntries(EFFORT_FILTERS.map(([k, name]) => [k, name])), fDirect: 'Applies direct', sort: 'Sort' };
 
 /** A saved search with anything damaged put right, or null if it cannot be used at all. */
 export function cleanSearch(x: unknown, id: unknown = (x as { id?: unknown } | null | undefined)?.id): SavedSearch | null {
@@ -121,7 +122,7 @@ export function createSearches(ctx: SearchesContext) {
       if (c.size) o.fSize.add(c.size);
       for (const a of c.ats ?? []) o.fAts.add(a);
     }
-    return o;
+    return { ...o, ...Object.fromEntries(EFFORT_FILTERS.map(([k, , list]) => [k, new Set(list.map(([v]) => v))])) };
   }
   /** The companies a set of filters shows, without changing what is on screen. */
   function preview(filters: Partial<Filters>) {

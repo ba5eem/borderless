@@ -53,6 +53,8 @@ unless the code is wrong.
       anything but the backup nightly.
 - [ ] **Late threshold.** `HEALTH_STALE_HOURS` default in `scanner/src/server.ts` (today 3), and those of the backup (26 hours) and the weekly re-check (8 days), match
       deploy/README.md, scanner/README.md and README.md.
+- [ ] **Is it worth applying?** The estimates (`web/effort.ts`) are called estimates by fixed rules, never chances, in the app, README.md,
+      `web/features.html` and the changelog. New rules in `web/asks.ts` or `web/facts.ts` raise `FACTS_VERSION`.
 - [ ] **What is deleted.** The defaults in `scanner/src/retention.ts` (today 30 and 180 days) match scanner/README.md,
       `deploy/docker/.env.example` and `web/backend-data.ts`.
 - [ ] **US-citizen research.** When a newer research file arrives, replace `data/us_citizen_research.csv`, run

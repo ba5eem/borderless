@@ -900,3 +900,6 @@ dialog.brk.full, html.mb dialog.brk.full { width: 100vw; max-width: 100vw; heigh
 @keyframes getting-in { from { visibility: hidden; } }
 @keyframes getting-go { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 @media (prefers-reduced-motion: reduce) { .getting::after { inset: 0; animation: none; } }
+
+/* The estimate in the matrix (#501). */
+.mx thead th.w10 { width: 11%; } .mx td.ef-td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; padding: 0 4px; }

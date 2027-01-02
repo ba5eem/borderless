@@ -87,6 +87,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     status: 'idle', plan: null, progress: null, message: '', abort: null,
   };
   let mine: Mine | null = null, saveMine = () => {};
+  /** Goes up when roles, checks or scores may be others than before. */
+  let revision = 0;
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
   const dataUI = createDataUI({ apiKey: () => A.claudeKey, getMine: () => mine, restoreKey });
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'AI settings' });
@@ -220,6 +222,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       A.open = await loadOpen();
       A.byId = new Map(A.open.map((p) => [p.id, p]));
       await mergeServerLabels();
+      revision++;
       A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
       A.ready = true;
       A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null });
@@ -285,7 +288,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       onProgress: (s: NonNullable<AIState['progress']>) => {
         A.progress = s; renderBar();
         // Repaint matches and badges now and then, not on every batch.
-        if (Date.now() - lastPaint > 1500) { lastPaint = Date.now(); onChange(); }
+        if (Date.now() - lastPaint > 1500) { lastPaint = Date.now(); revision++; onChange(); }
       },
     });
     A.spend = (await store.get('kv', 'spend')) ?? A.spend;
@@ -293,6 +296,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.status = final.stopped ? 'stopped' : 'done';
     A.message = final.stopped ?? '';
     A.abort = null;
+    revision++;
     A.plan = await makePlan({ open: A.open!, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null }).catch(() => null);
     renderBar(); onChange();
     if (owner?.signedIn) uploadLabels().catch((err) => console.warn('Saving labels to the server:', err.message));
@@ -466,7 +470,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         label?.evidence ? h('p', { class: 'mut' }, `“${label.evidence}”`) : null,
         h('div', { class: 'row' }, ext(d.url, 'Open the posting to apply ↗'),
           openWork ? h('button', { class: 'sg on', type: 'button', title: 'The posting beside your résumé: compare the skills, edit, and save a version for this role', onclick: () => { postingDialog.close(); openWork({ id: d.id ?? id, title: d.title, company: d.companies?.[0] ?? null, companyName: (d.companies ?? []).map(companyName).join(' / '), url: d.url, location: d.location, workplace: d.workplace, platform: d.platform }); } }, '✎ Work on it with your résumé') : null),
-        owner?.postingTools(id, label, async () => { await mergeServerLabels(); onChange(); await openPosting(id); }),
+        owner?.postingTools(id, label, async () => { await mergeServerLabels(); revision++; onChange(); await openPosting(id); }),
         h('div', { class: 'desc' }, d.description || 'No description.')].filter(Boolean) as Node[]);
     } catch (err) {
       if (!current()) return;
@@ -480,6 +484,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   /** Saves a change to the profile from elsewhere (the mobile settings sheet) and re-plans. */
   async function updateProfile(patch: Partial<Profile>) {
     await setProfile(patch);
+    revision++;
     if (mine && patch.stack) { mine.stack = A.profile.stack; saveMine(); }
     if (A.open && A.status !== 'running') {
       A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
@@ -499,7 +504,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     updateProfile, labelOf, worldwideAt, fitOf, addSpend,
     /** Read-only view of the roles and Claude results, for the mobile layout. */
     get data() {
-      return { open: A.ready ? A.open : null, candidates: A.candidates, error: A.status === 'error' ? A.message : '', lastVisit: A.lastVisit, status: A.status, hasKey: !!A.apiKey, summary: A.open ? summary() : '' };
+      return { revision, open: A.ready ? A.open : null, candidates: A.candidates, error: A.status === 'error' ? A.message : '', lastVisit: A.lastVisit, status: A.status, hasKey: !!A.apiKey, summary: A.open ? summary() : '' };
     },
     bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
     /** Export, import and erase everything (data-ui.ts). */

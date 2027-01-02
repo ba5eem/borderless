@@ -51,6 +51,20 @@ export async function readSkills<R extends { title: string; skills: Skills | nul
   return rows;
 }
 
+// Only which skills, without the sentences: for the list of every open role.
+export const SKILL_KEY_COLS = `CASE WHEN p.skills_key = ${SKILLS_KEY} THEN jsonb_path_query_array(p.skills, '$[*][0]') END AS skill_keys, CASE WHEN ${SKILLS_OLD} THEN p.description END AS skill_text`;
+const SKILL_AT = new Map(SKILLS.map(([key], i) => [key, i]));
+/** The skills of rows read with SKILL_KEY_COLS, as places in SKILLS. */
+export async function readSkillPlaces<R extends { title: string; skill_keys: string[] | null; skill_text?: string | null }>(rows: R[]): Promise<number[][]> {
+  const out: number[][] = [];
+  let n = 0;
+  for (const r of rows) {
+    if (!r.skill_keys && r.skill_text) await breathe(n++);
+    out.push((r.skill_keys ?? skillsIn(r.title, r.skill_text ?? '').map(([k]) => k)).map((k) => SKILL_AT.get(k)!).filter((i) => i !== undefined));
+  }
+  return out;
+}
+
 /** The skills each of these postings names, by posting id. */
 export async function postingSkills(db: Queryable, ids: number[]): Promise<Map<number, string[]>> {
   const { rows } = await db.query<{ id: string; title: string; keys: string[] | null; skill_text: string | null }>(
