@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.20.0', date: '2027-01-02', title: 'Baby mode', items: [
+    ['better', 'Hands-free is now called 🍼 Baby mode: use Borderless by voice when your hands are full. “Baby mode off” turns it off.'],
+    ['new', 'Baby mode: companies have numbers too. Say “open company 2”.'],
+    ['better', 'Baby mode: “open job 2” opens the posting here, in Borderless. “Open employer page” goes to the employer’s site.'],
+    ['better', 'Baby mode understands more ways to say it, such as “can you open up job two” and “open the second job”.'],
+    ['fixed', 'Baby mode: the numbers of companies and jobs no longer disappear when you open a company or choose a job. They stay until you say “hide numbers”.'],
+    ['new', 'Turn Baby mode on and off with Alt+Shift+V (⌥⇧V on a Mac), or let it start with Borderless: see Display in Preferences.'],
+  ] },
   { version: '1.19.0', date: '2027-01-02', title: 'Is it worth applying?', items: [
     ['new', 'The matrix shows how hard it is to apply to each company, from 1 (easy) to 100 (very hard). It is read from what the postings ask: years, degree, skills, cover letter, tests and interview stages. Company size counts only a little.'],
     ['new', 'Six estimates for each company and each open role: application difficulty, time to apply, match with you, hiring competitiveness, how likely a person reads it, and the overall opportunity. Open one to see every factor, the posting’s own words, and what is not known.'],

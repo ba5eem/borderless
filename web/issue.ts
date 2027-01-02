@@ -5,6 +5,7 @@
 // a picture of it, made without asking (#287, #292, redraw.ts). Once filed, the popup closes and a short notice slides in at the top right (#215).
 
 import { newId } from './browser-safe.ts';
+import { BABY_SHORTCUT } from './babymode.ts';
 import { h } from './dom.ts';
 import { startPicker, environment } from './picker.ts';
 import { redraw } from './redraw.ts';
@@ -199,6 +200,7 @@ export function createIssueForm(ctx: IssueContext) {
         ctx.signedIn() ? row(SHORTCUT, 'New issue') : null,
         ctx.signedIn() ? row(SUBMIT_SHORTCUT, 'File the issue (in the New issue popup)') : null,
         ctx.signedIn() ? row(PICK_SHORTCUT, 'Pick parts of the page for a new issue; click them, then press Enter') : null,
+        row(BABY_SHORTCUT, 'Turn Baby mode on or off: use Borderless by voice'),
         row('Esc', 'Close a popup or menu; leave picking on the page'),
         row('Tab / Shift+Tab', 'Move between buttons and fields'))),
       ctx.signedIn() ? null : h('p', { class: 'mut hint' }, 'Sign in to file issues from the app.'))));

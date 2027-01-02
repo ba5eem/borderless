@@ -3782,7 +3782,7 @@ journey('The extension on a Lever form: your own values come after what the form
   clean(problems);
 });
 
-// ---------- the company panel in one look, and hands-free (#436 to #447) ----------
+// ---------- the company panel in one look, and Baby mode (#436 to #447) ----------
 journey('the company panel: the roles come first with their number, the Where choice above them, and the rest is one line each (#436 to #439, #441)', async () => {
   // A layout saved by an older version, with nothing in it but a wider panel.
   const old = { order: { top: ['demand', 'watch', 'days'], aside: ['profile', 'activity', 'roles', 'news', 'signals', 'prepare', 'evidence'] }, hidden: {}, asideW: 560 };
@@ -3864,24 +3864,27 @@ const covered = (page: Page) => page.evaluate(() => {
   const top = (x: number, y: number) => { let e = document.elementFromPoint(x, y); while (e?.shadowRoot?.elementFromPoint(x, y) && e.shadowRoot.elementFromPoint(x, y) !== e) e = e.shadowRoot.elementFromPoint(x, y); return e; };
   for (const { n, r } of marks) for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) {
     const x = r.left + r.width * fx, y = r.top + r.height * fy, e = top(x, y);
-    if (e?.closest('a, button, input, select, textarea, summary')) bad.push(`${n} on ${e.textContent!.trim().slice(0, 30)}`);
+    // A company's row can be one button: its number then lies in that button's own gutter.
+    if (e?.closest('a, button, input, select, textarea, summary') && !(n.startsWith('C') && e.closest('.rn, .rk, .card, .mxr'))) bad.push(`${n} on ${e.textContent!.trim().slice(0, 30)}`);
     for (const t of e?.childNodes ?? []) if (t.nodeType === 3 && t.textContent!.trim()) { const g = document.createRange(); g.selectNodeContents(t); if ([...g.getClientRects()].some((c) => x > c.left && x < c.right && y > c.top && y < c.bottom)) bad.push(`${n} on “${t.textContent!.trim().slice(0, 30)}”`); }
   }
   return [...new Set(bad)];
 });
 
-journey('hands-free: one number for each job, its buttons when you choose it, and the rest when you ask (#500)', async () => {
-  const { page, problems } = await app({ width: 1920, height: 1100, kv: RETURNING });
+journey('baby mode: one number for each job, its buttons when you choose it, and the rest when you ask (#500)', async () => {
+  const { page, context, problems } = await app({ width: 1920, height: 1100, kv: RETURNING });
   await pick(page, 'Northwind');
   const jobs = aside(page).locator('.job'), told = page.locator('.hf-say'), marks = page.locator('.hf-marks b'), speak = speaker(page);
   await jobs.first().waitFor();
   await more(page).click();
-  await page.getByRole('button', { name: '🎙 Hands-free' }).click();
+  await page.getByRole('button', { name: '🍼 Baby mode' }).click();
   // Only the jobs, from one, beside them.
   const title = async (i: number) => (await jobs.nth(i).locator('.jt a').innerText()).trim();
   const [one, two] = [await title(0), await title(1)];
   await until(async () => (await numberFor(page, one)) === '1' && (await numberFor(page, two)) === '2', 'a number for each job');
-  assert.equal(await page.locator('.hf-marks b:not(.hf-job)').count(), 0, 'nothing else has one');
+  const others = page.locator('.hf-marks b:not(.hf-job):not(.hf-co)');
+  assert.equal(await others.count(), 0, 'nothing else has one but the companies');
+  assert.ok(await page.locator('.hf-co').count() > 3, 'the companies keep theirs beside the jobs');
   assert.deepEqual(await covered(page), []);
   // What to do and with which one, in one go. The numbers stay although the list is drawn again.
   await speak('Save job 2.');
@@ -3897,8 +3900,9 @@ journey('hands-free: one number for each job, its buttons when you choose it, an
   // Chosen: its own buttons from one, and no others.
   await speak('two');
   await told.getByText(/^Job 2, /).waitFor();
-  await until(async () => (await numberFor(page, 'Mark applied')) && !(await page.locator('.hf-job').count()), 'its buttons');
-  assert.equal(await numberFor(page, two), '1', 'from one');
+  await until(async () => (await numberFor(page, 'Mark applied')) && (await numberFor(page, one)) === 'J1' && (await numberFor(page, two)) === 'J2', 'its buttons, and the jobs keep their numbers');
+  assert.equal(await numberFor(page, 'Difficulty'), '1', 'from one');
+  assert.ok(await page.locator('.hf-co').count() > 3, 'and the companies');
   assert.equal(await page.locator('.hf-pick').count(), 1);
   assert.deepEqual(await covered(page), []);
   const prep = await numberFor(page, '⏱ Prep');
@@ -3917,9 +3921,9 @@ journey('hands-free: one number for each job, its buttons when you choose it, an
   assert.equal(await numberFor(page, one), '1', 'the jobs keep theirs');
   assert.deepEqual(await covered(page), []);
   if (shots) await page.screenshot({ path: path.join(shots, 'hands-actions.png') });
-  await accessible(page, 'hands-free with actions');
+  await accessible(page, 'Baby mode with actions');
   await speak('hide actions');
-  await until(async () => (await marks.count()) > 0 && !(await page.locator('.hf-marks b:not(.hf-job)').count()), 'only the jobs');
+  await until(async () => (await marks.count()) > 0 && !(await others.count()), 'only the jobs and companies');
   assert.equal(await page.locator('[data-hf-room]').count(), 0, 'the page is as it was');
   await speak('hide numbers');
   await until(async () => (await marks.count()) === 0, 'hidden');
@@ -3930,20 +3934,55 @@ journey('hands-free: one number for each job, its buttons when you choose it, an
   await speak('show available commands');
   await page.locator('.hf-list').getByText(/save job three/).waitFor();
   await speak('close');
-  await speak('check requirements for job 1');
-  await page.locator('dialog.posting').waitFor();
-  await speak('close');
-  await until(async () => !(await page.locator('dialog.posting').isVisible()), 'closed');
-  await page.keyboard.insertText('stop'); // the box goes with it
+  // Opens here, however it is said; the employer's page only when asked for.
+  for (const said of ['check requirements for job 1', 'Okay, can you open up the first job for me?', 'open one']) {
+    await speak(said);
+    await page.locator('dialog.posting').waitFor();
+    await speak('close');
+    await until(async () => !(await page.locator('dialog.posting').isVisible()), 'closed');
+  }
+  const [tab] = await Promise.all([context.waitForEvent('page'), speak('open employer page for job 1')]);
+  await tab.close();
+  // Another company, by its number beside the jobs.
+  const other = (await numberFor(page, 'Globex Anywhere'))!;
+  assert.match(other, /^C\d+$/);
+  await speak(`open company ${other.slice(1)}`);
+  await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
+  await speak('open company 90');
+  await told.getByText('There is no company 90 on the screen.').waitFor();
+  await page.keyboard.insertText('baby mode off'); // the box goes with it
   await until(async () => (await page.locator('.hf, html[data-hands]').count()) === 0, 'off');
+  clean(problems, { outside: [/^https:\/\/jobs\.example\/northwind\//] }); // the employer's page, which was asked for
+});
+
+journey('baby mode: companies keep their numbers, and it starts by keys or with the app', async () => {
+  const { page, problems } = await app({ width: 1920, height: 1100, kv: RETURNING });
+  const box = page.getByRole('textbox', { name: 'Say or type a command' }), speak = speaker(page);
+  await page.locator('button.rn').first().waitFor();
+  await page.keyboard.press('Alt+Shift+V');
+  await box.waitFor();
+  const co = await until(() => numberFor(page, 'Globex Anywhere'), 'a number on the company');
+  assert.deepEqual(await covered(page), []);
+  if (shots) await page.screenshot({ path: path.join(shots, 'baby-companies.png') });
+  await speak(`can you open up company ${co.slice(1)}`);
+  await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
+  await until(async () => (await page.locator('.hf-job').count()) > 0, 'its jobs have numbers');
+  assert.equal(await numberFor(page, 'Globex Anywhere'), co, 'and the company kept its own');
+  await page.keyboard.press('Alt+Shift+V'); // also from inside the box
+  await until(async () => (await box.count()) === 0, 'off');
+  await more(page).click();
+  await page.getByRole('button', { name: '⚙ Preferences' }).click();
+  await page.getByRole('checkbox', { name: /Start in 🍼 Baby mode/ }).check();
+  await page.reload();
+  await box.waitFor();
   clean(problems);
 });
 
-journey('hands-free: numbers on everything, by number and by name, in dialogs too, and nothing risky without a yes (#447)', async () => {
+journey('baby mode: numbers on everything, by number and by name, in dialogs too, and nothing risky without a yes (#447)', async () => {
   const { page, problems } = await app({ height: 1100, kv: RETURNING });
   await page.locator('button.rn').first().waitFor();
   await more(page).click();
-  await page.getByRole('button', { name: '🎙 Hands-free' }).click();
+  await page.getByRole('button', { name: '🍼 Baby mode' }).click();
   const box = page.getByRole('textbox', { name: 'Say or type a command' }), told = page.locator('.hf-say'), speak = speaker(page);
   await box.waitFor();
   await speak('Open Globex Anywhere.');
@@ -3979,17 +4018,17 @@ journey('hands-free: numbers on everything, by number and by name, in dialogs to
   await told.getByText(/Say yes or no/).waitFor();
   await speak('no');
   await told.getByText('Not pressed.').waitFor();
-  await accessible(page, 'hands-free');
+  await accessible(page, 'Baby mode');
   await page.keyboard.insertText('stop'); // the box goes with it
   await until(async () => (await page.locator('.hf').count()) === 0, 'off');
   clean(problems);
 });
 
-journey('hands-free in Quick apply: an answer dictated in several phrases is written whole (#470)', async () => {
+journey('baby mode in Quick apply: an answer dictated in several phrases is written whole (#470)', async () => {
   const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: GENERAL } } });
   await pick(page, 'Northwind Remote');
   await more(page).click();
-  await page.getByRole('button', { name: '🎙 Hands-free' }).click();
+  await page.getByRole('button', { name: '🍼 Baby mode' }).click();
   await aside(page).locator('.job').first().getByRole('button', { name: '⚡ Quick apply' }).click();
   const why = page.getByRole('dialog', { name: 'Quick apply' }).locator('.qa-field', { hasText: 'Why do you want to work at this company?' }).locator('.inp');
   await why.scrollIntoViewIfNeeded();
@@ -4011,14 +4050,14 @@ journey('hands-free in Quick apply: an answer dictated in several phrases is wri
   clean(problems);
 });
 
-journey('hands-free listens only where speech becomes text on this computer (#447)', async () => {
+journey('baby mode listens only where speech becomes text on this computer (#447)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   const fake = (can: string) => page.evaluate((answer) => {
     const w = window as any;
     w.SpeechRecognition = class { static available = async () => answer; static install = async () => false; get processLocally() { return this.local; } set processLocally(v) { this.local = v; } local = false; start() { w.started = { local: this.local }; w.ear = this; } abort() {} };
   }, can);
   await fake('unavailable');
-  const open = async () => { await more(page).click(); await page.getByRole('button', { name: '🎙 Hands-free' }).click(); };
+  const open = async () => { await more(page).click(); await page.getByRole('button', { name: '🍼 Baby mode' }).click(); };
   await open();
   await page.getByRole('button', { name: 'Listen', exact: true }).click();
   await page.locator('.hf-say').getByText(/cannot turn speech into text on your computer/).waitFor();
@@ -4034,7 +4073,7 @@ journey('hands-free listens only where speech becomes text on this computer (#44
   clean(problems);
 });
 
-journey('phone: roles first and the rest folded, and hands-free works there (#439, #447)', async () => {
+journey('phone: roles first and the rest folded, and Baby mode works there (#439, #447)', async () => {
   const { page, problems } = await app({ width: 390, height: 844, hash: '#northwind', kv: RETURNING });
   const at = page.getByRole('dialog', { name: 'Company profile' });
   await at.getByRole('heading', { name: '54 of 162 open roles' }).waitFor();
@@ -4045,16 +4084,19 @@ journey('phone: roles first and the rest folded, and hands-free works there (#43
   await page.goBack().catch(() => {});
   await page.goto(`${fx.base}/`);
   await page.getByRole('button', { name: 'Settings and profile' }).click();
-  await page.getByRole('button', { name: 'Hands-free: use it with your voice' }).click();
+  await page.getByRole('button', { name: '🍼 Baby mode: use it with your voice' }).click();
   const box = page.getByRole('textbox', { name: 'Say or type a command' });
   await box.waitFor();
-  await until(async () => (await page.locator('.hf-marks b').count()) > 10, 'the numbers');
-  await box.fill('open northwind remote');
+  await until(async () => (await page.locator('.hf-marks .hf-co').count()) > 5, 'the numbers');
+  assert.equal(await page.locator('.hf-marks b:not(.hf-co)').count(), 0, 'only the companies');
+  assert.deepEqual(await covered(page), []);
+  // No jobs here, so the number alone is enough.
+  await box.fill((await numberFor(page, 'Northwind Remote'))!.slice(1));
   await box.press('Enter');
   await at.getByRole('heading', { name: 'Northwind Remote' }).waitFor();
   const n = () => page.locator('.hf-marks b').count();
   // Where there are jobs, one number each; the rest when asked.
-  await until(async () => (await n()) > 0 && (await n()) === (await page.locator('.hf-marks .hf-job').count()), 'its own numbers');
+  await until(async () => (await n()) > 0 && (await n()) === (await page.locator('.hf-marks :is(.hf-job, .hf-co)').count()), 'its own numbers');
   await box.fill('show actions');
   await box.press('Enter');
   await until(async () => (await n()) > 5, 'everything');

@@ -10,7 +10,8 @@ test('numbers, as digits and as words', () => {
 });
 
 test('a number presses it, with or without a verb, and with what dictation adds', () => {
-  for (const said of ['12', 'Twelve.', 'open twelve', 'Click on 12!', 'number twelve', 'please press number 12']) assert.deepEqual(parseCommand(said), { kind: 'number', n: 12 }, said);
+  assert.deepEqual(parseCommand('open twelve'), { kind: 'number', n: 12, open: true });
+  for (const said of ['12', 'Twelve.', 'Click on 12!', 'number twelve', 'please press number 12']) assert.deepEqual(parseCommand(said), { kind: 'number', n: 12 }, said);
   assert.deepEqual(parseCommand('To.'), { kind: 'number', n: 2 });
 });
 
@@ -64,10 +65,10 @@ test('numbers and actions are shown and hidden by saying so, not only flipped (#
 
 test('what was asked for a job, among the buttons it has (#500)', () => {
   const names = ['Backend Engineer', 'Open posting ↗', '⚡ Quick apply', 'Read', '☆ Save', '⏱ Prep', 'Customize résumé', 'Mark applied', '⚑ Report'];
-  for (const [words, hit] of [['open', 1], ['quick apply', 2], ['apply', 2], ['read', 3], ['check requirements', 3], ['save', 4], ['prep', 5], ['customize', 6], ['customise', 6], ['mark applied', 7], ['report', 8]] as const) assert.deepEqual(jobAction(names, words), [hit], words);
+  for (const [words, hit] of [['open', 3], ['open employer page', 1], ['employer website', 1], ['open posting', 1], ['quick apply', 2], ['apply', 2], ['read', 3], ['check requirements', 3], ['save', 4], ['prep', 5], ['customize', 6], ['customise', 6], ['mark applied', 7], ['report', 8]] as const) assert.deepEqual(jobAction(names, words), [hit], words);
   assert.deepEqual(jobAction(names, 'fly'), []);
-  // No link to the employer's page: open reads it here. One that is saved is not unsaved by “save”.
-  assert.deepEqual(jobAction(['No link', 'Read'], 'open'), [1]);
+  // Where it cannot be read here, open goes to the employer's page. One that is saved is not unsaved by “save”.
+  assert.deepEqual(jobAction(['Open posting ↗', '☆ Save'], 'open'), [0]);
   assert.deepEqual(jobAction(['★ Saved'], 'save'), []);
 });
 
@@ -85,4 +86,26 @@ test('a number stays with what it was given to (#500)', () => {
   // Another list starts at one, and so does one that has counted past the limit.
   assert.deepEqual([...keepNumbers(first, ['x', 'y'])], [['x', 1], ['y', 2]]);
   assert.deepEqual([...keepNumbers(first, ['c', 'd'], 3)], [['c', 1], ['d', 2]]);
+});
+
+test('a command as people say it, with words around it', () => {
+  for (const said of ['open up job two', 'can you open job two', 'Okay, open job two.', 'open the second job', 'I want to open job 2', 'Hey, could you pull up the 2nd job for me, please?', 'open jobs two', "I'd like to open job two"])
+    assert.deepEqual(parseCommand(said), { kind: 'job', n: 2, words: 'open' }, said);
+  for (const said of ['open up two', 'open the second one', 'please open 2']) assert.deepEqual(parseCommand(said), { kind: 'number', n: 2, open: true }, said);
+  assert.deepEqual(parseCommand('open employer page for job two'), { kind: 'job', n: 2, words: 'open employer page' });
+  assert.deepEqual(parseCommand('read the second one'), { kind: 'name', words: 'read', n: 2 });
+  for (const said of ['baby mode off', 'Turn off Baby Mode.', 'can you stop', 'hands-free off']) assert.deepEqual(parseCommand(said), { kind: 'stop' }, said);
+  // A name on a button is left as it is.
+  for (const said of ['ok', 'apply now', 'open employer page', 'company careers']) assert.deepEqual(parseCommand(said), { kind: 'name', words: said, n: null }, said);
+});
+
+test('a company by its number', () => {
+  for (const said of ['open company two', 'open the second company', 'Open up company number 2.', 'open employer 2']) assert.deepEqual(parseCommand(said), { kind: 'company', n: 2, words: 'open' }, said);
+  assert.deepEqual(parseCommand('company two'), { kind: 'company', n: 2, words: '' });
+});
+
+test('what is dictated into a field is not shortened to a command', () => {
+  assert.equal(parseCommand('I want to close')?.kind, 'close');
+  assert.equal(parseCommand('I want to close', { exact: true })?.kind, 'name');
+  assert.equal(parseCommand('done', { exact: true })?.kind, 'done');
 });

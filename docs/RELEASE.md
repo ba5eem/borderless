@@ -90,8 +90,8 @@ unless the code is wrong.
       is what marks a role applied (`web/jobui.ts`, `web/applications.ts`, `web/apply/ui.ts`). README.md, `web/about.html` and `web/privacy.html` say so.
 - [ ] **Chat.** Keep, Pass and "Yes, sent" write the same records as Advanced (`web/chat/ui.ts`, `web/tracker.ts`), no typed question reaches the Borderless
       server, and nothing goes to an AI before you agree (docs/CHAT.md, `web/privacy.html`; the journeys named #418 in `scanner/browser/journeys.ts`).
-- [ ] **Hands-free.** Nothing said is saved or sent, and the browser listens only on the device (`processLocally` in `web/handsfree.ts`);
-      [HANDS-FREE.md](HANDS-FREE.md), README.md and `web/privacy.html` say so.
+- [ ] **Baby mode.** Nothing said is saved or sent, and the browser listens only on the device (`processLocally` in `web/handsfree.ts`);
+      [BABY-MODE.md](BABY-MODE.md), README.md and `web/privacy.html` say so.
 - [ ] **Quick apply.** Borderless sends no application, and no detail of a person to its server
       (`web/apply/`; the server only reads public forms, `scanner/src/ats/forms.ts`). The extension (`extension/`) puts
       an approved application into the employer's form in the person's own browser, at their click: it never presses
