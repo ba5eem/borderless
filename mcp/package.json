@@ -1,6 +1,6 @@
 {
   "name": "borderless-mcp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Companies that hire remotely worldwide, with dated evidence and open roles, for AI apps that start MCP servers as a command.",
   "type": "module",
   "bin": { "borderless-mcp": "index.js" },

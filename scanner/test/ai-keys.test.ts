@@ -105,6 +105,7 @@ test('the stdio command reads an answer sent as an event stream (#358)', async (
       const { id } = JSON.parse(body), result = JSON.stringify({ jsonrpc: '2.0', id, result: { said: 'héllo' } });
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
       if (id === 2) return res.end(`data: ${result}`); // no blank line at the end
+      if (id === 3) return res.end(`data: ping\n\ndata: null\n\ndata: ${result}\n\ndata: [DONE]`); // events that are no message (#562)
       res.write(': hi\r\n\r\nevent: message\r\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\r\n\r\nid: 7\r');
       // In two halves, over two data lines, and the stream stays open afterwards.
       const at = result.indexOf(',') + 1;
@@ -117,8 +118,8 @@ test('the stdio command reads an answer sent as an event stream (#358)', async (
     const child = spawn(process.execPath, [fileURLToPath(new URL('../../mcp/index.js', import.meta.url))], { env: { ...process.env, BORDERLESS_MCP_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, NO_PROXY: '127.0.0.1' }, stdio: ['pipe', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
-    child.stdin.end([1, 2].map((id) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list' })).join('\n') + '\n');
+    child.stdin.end([1, 2, 3].map((id) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list' })).join('\n') + '\n');
     await new Promise((ok) => child.on('close', ok));
-    assert.deepEqual(out.trim().split('\n').map((l) => JSON.parse(l)), [{ jsonrpc: '2.0', method: 'notifications/progress' }, { jsonrpc: '2.0', id: 1, result: { said: 'héllo' } }, { jsonrpc: '2.0', id: 2, result: { said: 'héllo' } }]);
+    assert.deepEqual(out.trim().split('\n').map((l) => JSON.parse(l)), [{ jsonrpc: '2.0', method: 'notifications/progress' }, { jsonrpc: '2.0', id: 1, result: { said: 'héllo' } }, { jsonrpc: '2.0', id: 2, result: { said: 'héllo' } }, { jsonrpc: '2.0', id: 3, result: { said: 'héllo' } }]);
   } finally { server.closeAllConnections(); server.close(); }
 });
