@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RETURNING } from '../harness.ts';
 import { app, clean, shots, journey, until, pick, aside, accessible, GENERAL, JORDAN, JORDAN_TEXT, trackerOf, kvOf, cors, claudeSays, claudeStreams } from '../journey.ts';
+import { resumeDocx, resumeText } from '../../../web/resume-file.ts';
+import { textOf } from '../../../web/documents.ts';
 import { wordFile } from '../../test/word-file.ts';
 import type { Page } from '../harness.ts';
 
@@ -530,5 +532,55 @@ journey('beside the posting: what its own words ask more of than the résumé sh
   await d.getByRole('button', { name: 'Customize my résumé' }).click();
   await beside.waitFor({ timeout: 30_000 });
   assert.match(asked[before].wish, /planning and structure/);
+  clean(problems);
+});
+
+journey('each selected project links to the real thing: from behind words in your Word file, never one the AI made up, and one not known is asked for once (#566)', async () => {
+  const other = [{ title: 'Projects', items: ['Conspectus: a study app for nurses', 'Rate Watch: alerts for freight rates', 'Harbor: schedules for ferries'] }];
+  // Added before Borderless looked for links: its text does not show them, and the file still has them.
+  const mine = { ...JORDAN, other, links: [{ text: 'Conspectus', url: 'https://conspectus.example.dev/app' }] }, file = Buffer.from(resumeDocx(mine));
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc = { ...GENERAL, name: 'General.docx', type: DOCX, size: file.length, text: resumeText(mine), textFrom: 'file', headers: true };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, 'docfile:d1': { type: DOCX, data: file.toString('base64') }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(JSON.parse(route.request().postDataJSON().messages[0].content[0].text));
+    return route.fulfill(claudeStreams({ ...JORDAN, other, links: [{ text: 'Conspectus', url: 'https://conspectus.example.dev/app' }, { text: 'Rate Watch', url: 'https://ratewatch.com' }], missing: [], conflicts: [] }));
+  });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.getByRole('button', { name: 'Customize résumé' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Customize résumé' }), make = d.getByRole('button', { name: 'Customize my résumé' });
+  await d.getByRole('textbox', { name: 'The job description' }).fill('Requirements\n- 5+ years with Node.js and PostgreSQL');
+  await make.click();
+  await d.getByText('Your résumé is ready.').waitFor({ timeout: 30_000 });
+  assert.deepEqual(asked[0].resumes[0].links.map((l: { url: string }) => l.url), ['https://conspectus.example.dev/app']);
+  const sheet = d.locator('.paper'), links = d.getByRole('region', { name: 'Links to your projects' });
+  assert.equal(await sheet.getByRole('link', { name: 'Conspectus', exact: true }).getAttribute('href'), 'https://conspectus.example.dev/app');
+  assert.equal(await sheet.getByRole('link', { name: 'Rate Watch' }).count(), 0, 'an address the AI made up is not used');
+  await links.getByText('The addresses of 2 projects are not known').waitFor();
+  await accessible(page, 'Customize résumé, links to projects');
+  // Not a web address: said so, and nothing changes. Then the real one.
+  const box = links.getByRole('textbox', { name: 'Web address of Harbor' });
+  await box.fill('javascript:alert(1)');
+  await box.press('Enter');
+  await links.getByText(/^Type a web address/).waitFor();
+  if (shots) { await links.scrollIntoViewIfNeeded(); await d.screenshot({ path: path.join(shots, 'project-links.png') }); }
+  await box.fill('harbor.example.org/app');
+  await box.press('Enter');
+  await sheet.getByRole('link', { name: 'Harbor' }).waitFor();
+  assert.equal(await sheet.getByRole('link', { name: 'Harbor' }).getAttribute('href'), 'https://harbor.example.org/app');
+  await links.getByText('The address of one project is not known').waitFor();
+  if (shots) { await sheet.scrollIntoViewIfNeeded(); await sheet.screenshot({ path: path.join(shots, 'project-links-page.png') }); }
+  const [word] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download Word' }).click()]), bytes = fs.readFileSync(await word.path());
+  assert.match(bytes.toString('utf8'), /Target="https:\/\/conspectus\.example\.dev\/app"[^]*Target="https:\/\/harbor\.example\.org\/app"/);
+  assert.match(await textOf('r.docx', new Uint8Array(bytes).buffer), /Harbor: schedules for ferries$/m, 'the words are as they were');
+  const [pdf] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download PDF' }).click()]);
+  assert.match(fs.readFileSync(await pdf.path()).toString('latin1'), /\/URI \(https:\/\/conspectus\.example\.dev\/app\)[^]*\/URI \(https:\/\/harbor\.example\.org\/app\)/);
+  // The next one has it without being asked, and the AI is told too.
+  const n = asked.length;
+  await d.getByRole('button', { name: 'Make a new one' }).click();
+  await make.click();
+  await sheet.getByRole('link', { name: 'Harbor' }).waitFor({ timeout: 30_000 });
+  assert.match(asked[n].resumes.at(-1).text, /Harbor: https:\/\/harbor\.example\.org\/app/);
   clean(problems);
 });

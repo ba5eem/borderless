@@ -52,7 +52,7 @@ test('scoring, ideas, résumé lines and the whole résumé work too', async () 
   assert.deepEqual(got, plan);
   assert.ok(usd > 0 && JSON.stringify(one.sent[0].body.messages[1]).length < 21_000, 'a very long posting is cut');
   assert.deepEqual((await tailorResume(fake([reply(said({ suggestions: [], missing: ['Go'] }))]).client, { posting: '', resume: '' })).missing, ['Go']);
-  const { client, sent } = fake([reply(said({ name: 'N', headline: '', contact: [], summary: '', experience: [], skills: [], education: [], other: [], missing: [], conflicts: [] }))]);
+  const { client, sent } = fake([reply(said({ name: 'N', headline: '', contact: [], summary: '', experience: [], skills: [], education: [], other: [], links: [], missing: [], conflicts: [] }))]);
   assert.equal((await customizeResume(client, { posting: 'p', resumes: [] })).resume.name, 'N');
   assert.equal(sent[0].body.model, 'gpt-6.2-sol');
   await assert.rejects(readPdf(client, 'AAAA'), /needs Claude/);

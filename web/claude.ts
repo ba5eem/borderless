@@ -17,7 +17,7 @@ import { sure } from './sure.ts';
 import type { BulletRecord } from './bullets.ts';
 import type { JsonSchema } from './llm/openai-compat.ts';
 import type { ProviderId } from './llm/providers.ts';
-import type { AiLabel, Fit, LabelScope, LetterParts, Profile, ResumeParts, Urgency } from './types.ts';
+import type { DocLink, AiLabel, Fit, LabelScope, LetterParts, Profile, ResumeParts, Urgency } from './types.ts';
 
 // The prices too, for who loads this module whole.
 export * from './llm/price.ts';
@@ -539,6 +539,7 @@ Facts:
 - Never add a skill, tool, employer, title, date, number, result or qualification that is not in it, even if the posting asks for it or it seems likely. List what the posting asks for and the résumé does not show in "missing" instead: a short name each, like "Yocto Project", the most important first.
 - "missing" is the only place for that. The résumé says what they did, never what they did not: no "no experience with", "not familiar with", "limited exposure to" or anything like it, and no word about a gap. Naming a missing skill that way to please a scanner harms them.
 - A file called "Confirmed by them in Borderless", if given, holds what they told us themselves. It is as true as the résumés. Where it says which job, it may become a bullet of that job, in its words and with nothing added. Where it gives only a name, the skill goes in the skills list and nowhere else.
+- Projects: in "other", each project is one item that starts with its name, then a colon. Every project you choose must link to the real thing, so for each one put its address in "links": "text" is the project's name exactly as the item has it, "url" its web address. The address may come only from their files: the text of a résumé, its own "links" (addresses that are behind words in that file, with the line they are in), or what they confirmed. Copy it character for character, from where it stands for that same project. Never guess an address, build one from a name or shorten one. None is given for a project: leave it out of "links" and say nothing about that in the résumé.
 - Education and training: keep each year or date. If any of the files gives the year of an entry, include it.
 
 What to change:
@@ -568,9 +569,11 @@ const CUSTOM_SCHEMA = obj({
   skills: { type: 'array', items: obj({ group: str, items: strings }) },
   education: strings,
   other: { type: 'array', items: obj({ title: str, items: strings }) },
+  links: { type: 'array', items: obj({ text: str, url: str }) },
   missing: strings, conflicts: strings,
 });
-export interface NamedText { name: string; text: string }
+/** links: the web addresses behind words in the file, which its text does not show (#566). */
+export interface NamedText { name: string; text: string; links?: DocLink[] }
 /** An earlier draft, with what the scanner and the checks said about it. */
 export interface EarlierDraft { draft: ResumeParts; score: number | null; notes: string[]; not_in_resume: string[]; /** How many it takes, when that is more than wanted. */ pages?: number }
 export interface CustomizeAsk { title?: string | null; company?: string | null; posting: string; resumes: NamedText[]; track?: BulletRecord[]; earlier?: EarlierDraft | null; /** At most this many pages. */ pages?: number; /** What they would like it to bring out (#568). */ wish?: string }
