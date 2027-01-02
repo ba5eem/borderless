@@ -3,7 +3,7 @@
 //   fetchJobs(token): reads the platform's public job feed and returns normalized postings
 //
 // A normalized posting:
-//   { externalId, title, url, location, departments[], workplace ('remote'|'hybrid'|'onsite'|null),
+//   { externalId, title, url (http or https, else null), location, departments[], workplace ('remote'|'hybrid'|'onsite'|null),
 //     description (plain text, may be ''), postedAt (ISO string or null), raw }
 
 import { getJson, getHtml, postJson } from '../http.ts';
@@ -527,6 +527,12 @@ export function findBoards(text: string | null | undefined): BoardRef[] {
   return [...found.values()];
 }
 
+/** An address a visitor can open, as the board gave it. Anything else a feed may hold (`javascript:`, `data:`, half an address) is left out: the role stays, without a link (#577). */
+const webAddress = (url: unknown): string | null => {
+  const s = typeof url === 'string' ? url.trim() : '';
+  return /^https?:\/\//i.test(s) && URL.canParse(s) ? s : null;
+};
+
 /**
  * Reads a board. With { preview: true }, platforms that page (Workday) read only the first
  * page and report the board's full count as `.total`; others ignore it.
@@ -538,7 +544,7 @@ export async function fetchJobs(platform: string, token: string, opts: ReadOptio
   const valid = jobs.filter((j) => j.externalId && j.title) as ReadJobs;
   // Rows, but not one that is a job: this is not the list it used to be either (#457).
   if (jobs.length && !valid.length) throw new Error(NOT_A_LIST);
-  for (const j of valid) j.location = cleanLocation(j.location);
+  for (const j of valid) { j.location = cleanLocation(j.location); j.url = webAddress(j.url); }
   valid.total = jobs.total ?? valid.length;
   // True when the platform listed more jobs than were read (Workday and SmartRecruiters stop at
   // 2,000, Teamtailor at 100) or the feed was longer than is read.
