@@ -2,7 +2,7 @@
 // Focus with your habits. Loaded when it is first needed; what there is to do and what you did is in breaks.ts.
 
 import { ACTIVITIES, BREAK_CATS, EVERY, MAX_OWN, progress } from './breaks.ts';
-import { h } from './dom.ts';
+import { h, mountDialog } from './dom.ts';
 import { localDay } from './tracker.ts';
 import type { Activity, BreakCat, Habits } from './breaks.ts';
 import type { Day } from './types.ts';
@@ -38,7 +38,7 @@ export function createBreaksUI(ctx: BreaksContext) {
   /** Shows the break and counts it down. Resolves when its time is up and you go back. */
   function open(o: BreakOptions): Promise<void> {
     if (over) return Promise.resolve();
-    if (!dialog.isConnected) document.body.append(dialog);
+    mountDialog(dialog);
     done = false;
     const total = o.minutes * 60_000, plan = o.plan.length ? o.plan : [REST];
     // By two clocks, whichever is sooner: setting the computer's time back must not lock you out for hours, and the

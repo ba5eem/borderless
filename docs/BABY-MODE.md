@@ -31,7 +31,7 @@ Where there are neither jobs nor companies, as in a form, everything has a numbe
 | “down”, “up”, “top”, “panel down” | scrolls |
 | “type remote support” | writes into the field you chose; “done” leaves it |
 | “back”, “close” | leaves the job you chose; else goes back, or closes what is open |
-| “yes”, “no” | answers when it asks first |
+| “yes”, “no” | answers when it, or the page itself, asks first |
 | “baby mode off”, “stop” | turns it off |
 
 What people say around a command is left out: “okay, can you open up job two for me” is “open job two”. Not while you dictate into a field: there,

@@ -64,7 +64,7 @@ export interface MobileContext {
   intel?: Intel | null;
   /** The note that you met this hiring system at another employer before (#330). */
   sharedHiring?: (company: string) => HTMLElement | null;
-  searches?: { menu: HTMLElement } | null;
+  searches?: { menu: HTMLElement; track(): void } | null;
   prefs?: { open: (opts?: { back?: BackTo }) => unknown } | null;
   opps?: { view: () => HTMLElement } | null;
   apps?: { render: () => void; el: HTMLElement } | null;
@@ -81,6 +81,8 @@ export interface MobileContext {
   openResearch?: () => void;
   ahead?: () => Kid;
   handoff?: Handoff | null;
+  /** Something outside the phone's own pages opened one of them: what covers it steps aside (#559). */
+  onNavigate?: () => void;
   /** What applying asks of you (#501). */
   effort: EffortUI;
   effortWait: () => HTMLElement | null;
@@ -96,7 +98,7 @@ type Candidate = OpenRole & Cached & { url?: string | null; cats?: string[] };
 type ProfileRole = PlacedJob & Cached & Pick<DetailPosting, 'id' | 'title' | 'state'> & Partial<Pick<DetailPosting, 'url' | 'cats' | 'posted' | 'postedApprox' | 'postedSource' | 'firstSeen' | 'closedOn'>> & { facts?: JobFacts | null };
 interface Row { p: Candidate; e: Elig; fit: Fit | null | undefined }
 /** A tab's page; cleanup() runs when it is replaced. */
-type View = HTMLElement & { cleanup?: () => void };
+type View = HTMLElement & { cleanup?: () => void; /** Draws only what a search changes (#529). */ found?: () => void };
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SIZES = ['1-10', '11-50', '51-250', '251-1000', '1001-5000', '5001-10000', '10000+', 'unknown'];
@@ -249,12 +251,16 @@ export async function startMobile(ctx: MobileContext) {
   function toggleWatch(id: string) { if (mine.watch[id]) delete mine.watch[id]; else mine.watch[id] = true; save({ now: true }); }
   function toggle(dict: Record<string, boolean>, id: string | number) { if (dict[id]) delete dict[id]; else dict[id] = true; save({ now: true }); }
 
+  /** How long the search box rests before the list is drawn (#529). What is typed counts at once. */
+  const TYPING_MS = 150;
+  let typed: ReturnType<typeof setTimeout> | undefined;
   /** Search, collapsible filters and the status chips: the same state on every tab. */
   function filterBlock() {
     const C = companies();
     const wrap = h('div');
     const input = h('input', { type: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, enterkeyhint: 'search',
-      oninput: (e: Event & { target: HTMLInputElement }) => { S.q = e.target.value; U.lim = 80; update(); } });
+      oninput: (e: Event & { target: HTMLInputElement }) => { S.q = e.target.value; U.lim = 80; ctx.searches?.track(); clearTimeout(typed); typed = setTimeout(drawSearch, TYPING_MS); },
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing && typed) drawSearch(); } });
     const fbtn = h('button', { class: 'fbtn', type: 'button', 'aria-expanded': String(U.filtersOpen), 'aria-controls': 'fp', onclick: () => { U.filtersOpen = !U.filtersOpen; draw(); } });
     const panel = h('div', { class: 'fpanel' + (U.filtersOpen ? ' open' : ''), id: 'fp' }, h('div'));
     const chipRow = h('div', { class: 'chips', role: 'group', 'aria-label': 'Worldwide evidence' });
@@ -293,7 +299,7 @@ export async function startMobile(ctx: MobileContext) {
     }
     draw();
     wrap.append(h('div', { class: 'srch' }, h('label', null, icon('search'), input), fbtn), panel, chipRow);
-    return wrap;
+    return { el: wrap, draw };
   }
 
   /** "41 of 461 · Unproven · Hiring now" under a bar when filters narrow the list. */
@@ -410,50 +416,60 @@ export async function startMobile(ctx: MobileContext) {
   // Search, filters and compact rows come first, so two employers or more show before any
   // scrolling at 390×844 (#149); the charts fold open above the list.
   function discoverView(): View {
-    const L = list(), p = P();
+    const p = P(), filters = filterBlock(), cnt = h('span', { class: 'm cnt' });
+    let io: IntersectionObserver | null = null;
     const sort = h('label', null, h('span', { class: 'vh' }, 'Sort'), h('select', { class: 'se', 'aria-label': 'Sort companies', onchange: (e: Event & { target: HTMLSelectElement }) => { S.sort = e.target.value; update(); } },
       SORTS.map(([v, t]) => h('option', { value: v, selected: S.sort === v }, 'Sort: ' + t))));
     const chartsBtn = h('button', { class: 'fbtn charts', type: 'button', 'aria-expanded': String(U.charts), 'aria-controls': 'mcharts', onclick: () => { U.charts = !U.charts; update(); } }, icon('pulse'), 'Charts');
     const bar = h('header', { class: 'bar flow' },
-      h('div', { class: 'row' }, h('h1', { class: 'brand' }, h('a', { href: '/', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); U.ahead = false; update(); window.scrollTo(0, 0); } }, 'BORDERLESS ', h('span', null, 'PULSE'))), h('span', { class: 'm cnt' }, `${L.length}`), h('span', { class: 'grow' }),
+      h('div', { class: 'row' }, h('h1', { class: 'brand' }, h('a', { href: '/', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); U.ahead = false; update(); window.scrollTo(0, 0); } }, 'BORDERLESS ', h('span', null, 'PULSE'))), cnt, h('span', { class: 'grow' }),
         ctx.openChat ? h('button', { class: 'fbtn chatb', type: 'button', onclick: () => ctx.openChat!() }, 'Chat') : null,
         ctx.newJobs ? slotted('newjobs', ctx.newJobs.button) : null,
         ctx.explain ? h('button', { class: 'ib helpmode-btn', type: 'button', 'aria-label': 'Explain a chart: tap, then tap any chart', onclick: () => ctx.explain!() }, icon('help'))
           : ctx.help ? h('button', { class: 'ib', type: 'button', 'aria-label': 'Help', onclick: () => ctx.help!() }, icon('help')) : null,
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
-      filterBlock(), h('div', { class: 'mxctl' }, sort, chartsBtn, ctx.ahead ? h('button', { class: 'fbtn charts' + (U.ahead ? ' on' : ''), type: 'button', 'aria-pressed': String(!!U.ahead), title: 'Pick a month to come: who posted the most then', onclick: () => { U.ahead = !U.ahead; update(); } }, U.ahead ? 'Back to list' : 'Look ahead') : null));
-    if (U.ahead && ctx.ahead) return h('div', { class: 'view' }, bar, ctx.ahead(), foot());
-    // Sorted by an estimate (#501), the last column shows it in place of the open roles.
-    const scored = !!EFFORT_SORTS[S.sort];
-    const tm = trackMonth();
-    const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
-      p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op', title: scored ? METRICS[ctx.effort.shown(S.sort)].name : undefined }, scored ? { difficulty: 'DIFF', competition: 'COMP', review: 'HUMAN', match: 'MATCH', time: 'MIN', worth: 'SCORE' }[ctx.effort.shown(S.sort)] : 'OPEN'));
-    const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
-    const row = (c: Company) => { const none = ctx.nothing(c), x = scored ? ctx.effort.cell(c, S.sort) : null; return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
-      'aria-label': `${c.name}, ${STATUS[c.status!]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${x ? `. ${x.tip}` : ''}${none ? `. ${none}` : ''}` },
-      h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
-      p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals![i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
-      x ? h('span', { class: 'open' + (x.value === null ? ' q' : ''), title: x.tip }, x.value === null ? null : h('i', { class: `ef-dot g${x.good}` }), x.text) : h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?')); };
-    let shown = 0;
-    const moreBtn = h('button', { class: 'more', type: 'button', onclick: () => grow() });
-    function grow() {
-      const next = L.slice(shown, shown + U.lim);
-      body.append(...next.map(row)); shown += next.length;
-      moreBtn.hidden = shown >= L.length; moreBtn.textContent = `Show ${Math.min(U.lim, L.length - shown)} more of ${L.length - shown}`;
+      filters.el, h('div', { class: 'mxctl' }, sort, chartsBtn, ctx.ahead ? h('button', { class: 'fbtn charts' + (U.ahead ? ' on' : ''), type: 'button', 'aria-pressed': String(!!U.ahead), title: 'Pick a month to come: who posted the most then', onclick: () => { U.ahead = !U.ahead; update(); } }, U.ahead ? 'Back to list' : 'Look ahead') : null));
+    const v: View = h('div', { class: 'view' });
+    // The bar stays as it is while you type in it; the list under it is drawn for the search.
+    function below() {
+      const L = list();
+      io?.disconnect();
+      cnt.textContent = `${L.length}`;
+      if (U.ahead && ctx.ahead) return putChildren(v, ([bar, ctx.ahead(), foot()] as unknown[]).flat(Infinity).filter(Boolean) as Node[]);
+      // Sorted by an estimate (#501), the last column shows it in place of the open roles.
+      const scored = !!EFFORT_SORTS[S.sort];
+      const tm = trackMonth();
+      const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
+        p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op', title: scored ? METRICS[ctx.effort.shown(S.sort)].name : undefined }, scored ? { difficulty: 'DIFF', competition: 'COMP', review: 'HUMAN', match: 'MATCH', time: 'MIN', worth: 'SCORE' }[ctx.effort.shown(S.sort)] : 'OPEN'));
+      const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
+      const row = (c: Company) => { const none = ctx.nothing(c), x = scored ? ctx.effort.cell(c, S.sort) : null; return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
+        'aria-label': `${c.name}, ${STATUS[c.status!]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${x ? `. ${x.tip}` : ''}${none ? `. ${none}` : ''}` },
+        h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
+        p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals![i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
+        x ? h('span', { class: 'open' + (x.value === null ? ' q' : ''), title: x.tip }, x.value === null ? null : h('i', { class: `ef-dot g${x.good}` }), x.text) : h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?')); };
+      let shown = 0;
+      const moreBtn = h('button', { class: 'more', type: 'button', onclick: () => grow() });
+      function grow() {
+        const next = L.slice(shown, shown + U.lim);
+        body.append(...next.map(row)); shown += next.length;
+        moreBtn.hidden = shown >= L.length; moreBtn.textContent = `Show ${Math.min(U.lim, L.length - shown)} more of ${L.length - shown}`;
+      }
+      grow();
+      // Rows append as you near the end, so hundreds of companies never render at once.
+      io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && shown < L.length) grow(); }, { rootMargin: '600px' });
+      io.observe(moreBtn);
+      putChildren(v, ([bar, filterNote(), U.charts ? overview(L) : null, head, body,
+        L.length ? null : h('p', { class: 'empty' }, 'No companies match these filters. ', activeFilters().length ? h('button', { class: 'lk', type: 'button', onclick: clearFilters }, 'Clear filters') : null),
+        h('div', { class: 'mxfoot' }, moreBtn,
+          h('div', { class: 'ramp' }, 'Roles posted per month ', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('i', { class: 'r' + i })), ' 0 → 65+'),
+          h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board'),
+          h('div', { class: 'ramp' }, h('span', { class: 'cg s-ok k-high' }), ' sourced · ', h('span', { class: 'cg' }), ' unproven · ', h('span', { class: 'cg s-reg' }), ' regional · ', h('span', { class: 'warnmk' }, '▲'), ' ATS warning'),
+          h('p', { class: 'hint', style: { margin: 0 } }, 'Grey row: open roles, but none to list for you with your Where choice.'),
+          h('p', { class: 'hint', style: { margin: 0 } }, `Open in grey: read off a careers page, no history. Months before ${monLabel(tm)} count only roles still open when tracking began.`)), foot()] as unknown[]).flat(Infinity).filter(Boolean) as Node[]);
     }
-    grow();
-    // Rows append as you near the end, so hundreds of companies never render at once.
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && shown < L.length) grow(); }, { rootMargin: '600px' });
-    io.observe(moreBtn);
-    const v: View = h('div', { class: 'view' }, bar, filterNote(), U.charts ? overview(L) : null, head, body,
-      L.length ? null : h('p', { class: 'empty' }, 'No companies match these filters. ', activeFilters().length ? h('button', { class: 'lk', type: 'button', onclick: clearFilters }, 'Clear filters') : null),
-      h('div', { class: 'mxfoot' }, moreBtn,
-        h('div', { class: 'ramp' }, 'Roles posted per month ', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('i', { class: 'r' + i })), ' 0 → 65+'),
-        h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board'),
-        h('div', { class: 'ramp' }, h('span', { class: 'cg s-ok k-high' }), ' sourced · ', h('span', { class: 'cg' }), ' unproven · ', h('span', { class: 'cg s-reg' }), ' regional · ', h('span', { class: 'warnmk' }, '▲'), ' ATS warning'),
-        h('p', { class: 'hint', style: { margin: 0 } }, 'Grey row: open roles, but none to list for you with your Where choice.'),
-        h('p', { class: 'hint', style: { margin: 0 } }, `Open in grey: read off a careers page, no history. Months before ${monLabel(tm)} count only roles still open when tracking began.`)), foot());
-    v.cleanup = () => io.disconnect();
+    below();
+    v.found = () => { filters.draw(); below(); };
+    v.cleanup = () => io?.disconnect();
     return v;
   }
 
@@ -904,7 +920,7 @@ export async function startMobile(ctx: MobileContext) {
     profEl.inert = up || !prof;
     shell.inert = up || prof;
     tabbar.inert = up;
-    for (const el of ctx.app.children) if (el !== hostEl && el.localName !== 'dialog') (el as HTMLElement).inert = up;
+    for (const el of ctx.app.children) if (el !== hostEl) (el as HTMLElement).inert = up;
   }
   /** Quick profile edits, then the full Claude settings and owner sign-in as on the desktop. */
   function openSettings() {
@@ -978,7 +994,17 @@ export async function startMobile(ctx: MobileContext) {
    */
   function tracked() { if (U.tab !== 'opportunities' || U.opp === 'matches' || !ctx.opps || profId) update(); }
   const render = (animate = true) => keepFocus([shell, tabbar, hostEl], () => drawTab(animate));
+  /** After a pause in the search box, or at once on Enter (#529): the list, and not the tabs, the bar or a company's page. */
+  function drawSearch() {
+    clearTimeout(typed); typed = undefined;
+    if (!cur?.found) { update(); return; }
+    const y = window.scrollY, keep = [...shell.querySelectorAll('.chips')].map((x) => x.scrollLeft);
+    keepFocus([shell], () => cur!.found!());
+    window.scrollTo(0, y);
+    shell.querySelectorAll('.chips').forEach((x, i) => { x.scrollLeft = keep[i] ?? 0; });
+  }
   function drawTab(animate: boolean) {
+    clearTimeout(typed); typed = undefined; // this drawing has the search in it
     cur?.cleanup?.();
     cur = { discover: discoverView, watchlist: watchView, opportunities: oppView, applications: appsView, career: careerView, intelligence: intelView }[U.tab]();
     if (!animate) cur.style.animation = 'none';
@@ -1044,7 +1070,7 @@ export async function startMobile(ctx: MobileContext) {
   ctx.app.append(hostEl); // the stylesheet only loads once the shadow root is in the document
   await cssReady;
   root.append(shell, tabbar, profEl, scrim, sheet);
-  ctx.app.replaceChildren(hostEl, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog);
+  ctx.app.replaceChildren(hostEl);
   // Coming from the desktop layout (a rotation or a resize, #149): the same area and view, the
   // company you had opened, the same rows in view and the same focus.
   const hand = ctx.handoff;
@@ -1072,7 +1098,8 @@ export async function startMobile(ctx: MobileContext) {
   return {
     update,
     tracked,
-    go,
+    // The three ways in from elsewhere; the phone's own tabs and rows do not come through here.
+    go: (tab: Area) => { ctx.onNavigate?.(); go(tab); },
     root,
     /** The view on screen, for the explain mode (helpmode.ts). */
     view: () => (U.tab === 'opportunities' ? U.opp : U.tab === 'intelligence' ? U.intel : U.tab),
@@ -1086,9 +1113,9 @@ export async function startMobile(ctx: MobileContext) {
     },
     area: () => U.tab,
     company: () => profId,
-    open: (id: string) => { closeSheet(); openCompany(id); },
+    open: (id: string) => { ctx.onNavigate?.(); closeSheet(); openCompany(id); },
     /** Shows a view of the Intelligence tab, from wherever you are (#330). */
-    openIntel: (view: IntelView) => { closeSheet(); U.intel = view; go('intelligence'); if (!profId) update(); },
+    openIntel: (view: IntelView) => { ctx.onNavigate?.(); closeSheet(); U.intel = view; go('intelligence'); if (!profId) update(); },
     onDetail(id: string) {
       if (profId === id) { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }
       if (U.tab === 'watchlist' && mine.watch[id] && !profId) update();

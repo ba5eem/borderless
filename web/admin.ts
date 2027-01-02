@@ -7,6 +7,7 @@
 // no visitor pays for them again.
 
 import { h, fmtDay, num, safeUrl } from './dom.ts';
+import { confirmAction, promptInput } from './ask.ts';
 import type { Kid } from './dom.ts';
 import type { ReviewContext, ReviewQueue } from './owner/review.ts';
 import type { AiLabel, CompanyFacts, Day, IsoTime, StatusError } from './types.ts';
@@ -340,7 +341,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
         h('span', { class: 'mut' }, `signed in ${fmtDay(String(x.created_at))}, last seen ${fmtDay(String(x.last_seen_at))}`)))),
       h('div', { class: 'row' },
         h('button', { class: 'sg', type: 'button', onclick: async () => { await api('POST', '/api/auth/signout', {}).catch(() => {}); finishSignOut('Signed out.'); } }, 'Sign out'),
-        h('button', { class: 'sg', type: 'button', onclick: async () => { if (!confirm('Sign out on every device?')) return; await api('POST', '/api/auth/signout-everywhere', {}).catch(() => {}); finishSignOut('Signed out everywhere.'); } }, 'Sign out everywhere')));
+        h('button', { class: 'sg', type: 'button', onclick: async () => { if (!await confirmAction('Sign out on every device?', { yes: 'Sign out everywhere' })) return; await api('POST', '/api/auth/signout-everywhere', {}).catch(() => {}); finishSignOut('Signed out everywhere.'); } }, 'Sign out everywhere')));
   }
 
   function logSection(o: Overview) {
@@ -413,7 +414,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       h('div', { class: 'row' },
         h('button', { class: 'jb', type: 'button', onclick: () => { showDialog(); act(() => api('POST', '/api/admin/rescan', { company: c.id }), `Rescanning ${c.name}…`, { reload: false }); } }, 'Rescan'),
         h('button', { class: 'jb', type: 'button', onclick: () => { showDialog(); act(() => api('POST', `/api/admin/companies/${id}/recheck`, {}), `Looking for ${c.name}’s job board again…`, { reload: false }); } }, 'Re-check job board'),
-        h('button', { class: 'jb', type: 'button', onclick: () => { const why = prompt(`Remove ${c.name} from Borderless? Its history is kept and you can restore it from Admin.\n\nReason (optional):`); if (why === null) return; act(() => api('POST', `/api/admin/companies/${id}/remove`, { reason: why }), `Removed ${c.name}. Restore it below under “Your changes”.`).then(open); } }, 'Remove')),
+        h('button', { class: 'jb', type: 'button', onclick: async () => { const why = await promptInput(`Remove ${c.name} from Borderless?`, { detail: 'Its history is kept and you can restore it from Admin.', label: 'Reason (optional)', yes: 'Remove' }); if (why === null) return; act(() => api('POST', `/api/admin/companies/${id}/remove`, { reason: why }), `Removed ${c.name}. Restore it below under “Your changes”.`).then(open); } }, 'Remove')),
       check);
   }
 

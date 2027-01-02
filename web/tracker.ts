@@ -314,6 +314,9 @@ export type Tracker = ReturnType<typeof createTracker>;
 export function createTracker() {
   let T: TrackerData = { jobs: Object.create(null), opens: [], browse: {}, away: bare(), limits: bare() };
   const listeners = new Set<() => void>();
+  /** Goes up with everything that is told, before it is told. */
+  let revision = 0;
+  const tell = () => { revision++; for (const fn of listeners) fn(); };
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   // Two tabs each hold the tracker; each save says so to the others, which read it back, so a
   // tab left open in the background never writes its older copy over newer work (#157).
@@ -341,7 +344,7 @@ export function createTracker() {
     queueMicrotask(() => { writing = false; flush(); });
   };
   let held = 0, pending = false;
-  const changed = () => { if (held) { pending = true; return; } saveNow(); for (const fn of listeners) fn(); };
+  const changed = () => { if (held) { pending = true; return; } saveNow(); tell(); };
   /** Many changes as one: saved and told once, at the end (a file of applications, #416). */
   function batch<X>(fn: () => X): X {
     held++;
@@ -356,7 +359,7 @@ export function createTracker() {
     try { saved = await store.get('kv', KEY); } catch { return keeper.unread(); } // newer work may be there (#460)
     if (!saved || typeof saved !== 'object' || (saved.rev ?? 0) <= (T.rev ?? 0) || saved.by === tabId) return;
     T = adopt(saved);
-    for (const fn of listeners) fn();
+    tell();
   }
   if (channel) channel.onmessage = (e) => { if (e.data?.by !== tabId) reread(); };
 
@@ -398,7 +401,7 @@ export function createTracker() {
       added++;
     }
     if (added) save();
-    if (clock) for (const fn of listeners) fn(); // the page is drawn already
+    if (clock) tell(); // the page is drawn already
   }
 
   // A careers-page role used to be kept under the page's link, shared with the page's other roles.
@@ -729,6 +732,8 @@ export function createTracker() {
     setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, use, searched, viewCompany,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
+    /** Another number when anything in `data` that is told about has changed (#529). */
+    get revision() { return revision; },
   };
 }
 

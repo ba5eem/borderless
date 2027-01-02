@@ -2,7 +2,7 @@
 // then saved, into the same records as applications typed in by hand. Reading it: apps-csv.ts.
 
 import { CSV_SAMPLE, FIELD_LABEL, decodeCsv, readCsv, sameKey, statusKey } from './apps-csv.ts';
-import { h } from './dom.ts';
+import { h, mountDialog } from './dom.ts';
 import { outcomeOptions } from './jobui.ts';
 import { OUTCOME_LABEL, eventLabel, localDay } from './tracker.ts';
 import type { CsvRead, CsvRow } from './apps-csv.ts';
@@ -105,7 +105,7 @@ export function createCsvImport(ctx: CsvImportContext) {
   }
   function open() {
     draw();
-    if (!dialog.isConnected) document.body.append(dialog);
+    mountDialog(dialog);
     if (!dialog.open) dialog.showModal();
   }
   return { dialog, open };

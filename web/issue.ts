@@ -26,7 +26,7 @@ interface Filed { issue: { url: string; number: number }; already?: boolean }
 /** A picked part of the page, with what you wrote about it. */
 type PagePick = Picked & { note?: string };
 /** The issue being written. Pictures are data URLs. */
-interface IssueDraft { kind: string; tags: string[]; /** Typed as a tag, not added yet. */ tagText: string; title: string; body: string; picks: PagePick[]; pictures: string[]; /** Names this draft to the server, so that pressing twice files it once. */ ref: string; /** It was sent before, and may have arrived. */ again: boolean; /** What you wrote, while the form shows Claude's version of it. */ original?: { title: string; body: string } | null; /** What Claude last gave, so that the same text is not sent to it again. */ refined?: string }
+interface IssueDraft { kind: string; /** There is no title and Claude could not write one: it is yours to write. */ untitled?: boolean; tags: string[]; /** Typed as a tag, not added yet. */ tagText: string; title: string; body: string; picks: PagePick[]; pictures: string[]; /** Names this draft to the server, so that pressing twice files it once. */ ref: string; /** It was sent before, and may have arrived. */ again: boolean; /** What you wrote, while the form shows Claude's version of it. */ original?: { title: string; body: string } | null; /** What Claude last gave, so that the same text is not sent to it again. */ refined?: string }
 type KeyPress = Pick<KeyboardEvent, 'code' | 'altKey' | 'shiftKey' | 'metaKey' | 'ctrlKey'>;
 type InputEventOf<E> = Event & { target: E };
 
@@ -93,10 +93,12 @@ export function createIssueForm(ctx: IssueContext) {
   const own: string[] = []; // tags you made, offered again until the page is left
   const room = () => MAX_PICTURES - draft.pictures.length - draft.picks.filter((p) => p.shot).length;
 
+  /** Claude writes the title before filing, unless it could not (#525). */
+  const needsTitle = () => draft.untitled || !(auto && ctx.getKey?.());
   function draw(note = '', { picked = false } = {}) {
     const kind = h('select', { class: 'inp', id: 'is-kind', 'aria-label': 'Kind', onchange: (e: InputEventOf<HTMLSelectElement>) => { draft.kind = e.target.value; } },
       KINDS.map(([k, t]) => h('option', { value: k, selected: draft.kind === k }, t)));
-    const title = h('input', { class: 'inp', id: 'is-title', maxlength: 120, required: !(auto && ctx.getKey?.()), placeholder: 'Short summary', autocomplete: 'off', value: draft.title, oninput: (e: InputEventOf<HTMLInputElement>) => { draft.title = e.target.value; } });
+    const title = h('input', { class: 'inp', id: 'is-title', maxlength: 120, required: needsTitle(), placeholder: 'Short summary', autocomplete: 'off', value: draft.title, oninput: (e: InputEventOf<HTMLInputElement>) => { draft.title = e.target.value; } });
     const body = h('textarea', { class: 'inp', id: 'is-body', rows: 6, maxlength: 5000, placeholder: 'What happened, what you expected, or what you would like', oninput: (e: InputEventOf<HTMLTextAreaElement>) => { draft.body = e.target.value; } });
     body.value = draft.body;
     // Tags (#424): pressed ones go with the issue as labels. Redrawn by themselves, so what you type elsewhere stays.
@@ -146,11 +148,12 @@ export function createIssueForm(ctx: IssueContext) {
         ctx.addSpend?.(r.usd);
         if (!r.title.trim() || !(r.body.trim() || !was.body.trim())) throw new Error('The answer was empty.');
         mine.original ??= was;
-        Object.assign(mine, { title: r.title, body: r.body, refined: sameText(r) });
+        Object.assign(mine, { title: r.title, body: r.body, refined: sameText(r), untitled: false });
         text = `✦ Refined by Claude ($${r.usd.toFixed(4)}). Read it over: you can change it, or go back to what you wrote.`; done = true;
       } catch (err) {
         if ((err as { usd?: number })?.usd) ctx.addSpend?.((err as { usd: number }).usd);
-        text = `Claude could not refine it: ${describeError ? redact((await describeError(err)).text, [key]) : (err as Error).message} You can file it as it is.`;
+        text = `Claude could not refine it: ${describeError ? redact((await describeError(err)).text, [key]) : (err as Error).message} ${was.title.trim() ? 'You can file it as it is.' : 'Write a title yourself, then file it.'}`;
+        if (!was.title.trim()) mine.untitled = true;
       } finally { busy = false; }
       if (draft === mine && dialog.open) draw(text);
       return done;
@@ -158,7 +161,7 @@ export function createIssueForm(ctx: IssueContext) {
     const ai = { button: h('button', { class: 'sg sm', type: 'button', title: 'Claude Haiku tidies the title and description, with your own key (about $0.001)', onclick: () => refine() }, '✦ Refine with AI') };
     const revert = draft.original ? h('button', { class: 'lk', type: 'button', onclick: () => { Object.assign(draft, draft.original, { original: null }); draft.refined = sameText(draft); draw('This is what you wrote.'); } }, 'Back to what I wrote') : null;
     const refineRow = ctx.getKey?.() ? h('div', { class: 'row refine-row' }, ai.button, revert,
-      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: auto, onchange: (e: InputEventOf<HTMLInputElement>) => { auto = e.target.checked; setAuto(auto); title.required = !auto; } }), ' Refine before filing'))
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: auto, onchange: (e: InputEventOf<HTMLInputElement>) => { auto = e.target.checked; setAuto(auto); title.required = needsTitle(); } }), ' Refine before filing'))
       : h('p', { class: 'mut hint' }, 'With a Claude key (☰ More → ✦ AI), Claude can tidy the wording here before you file.');
     const submit = h('button', { class: 'sg on', type: 'submit', title: `File it (${SUBMIT_SHORTCUT})` }, 'File issue');
     const add = async (files: Iterable<File>) => {
@@ -186,7 +189,7 @@ export function createIssueForm(ctx: IssueContext) {
       e.preventDefault();
       if (busy || !addOwn()) return; // a tag typed but not added goes along
       // Refined first when you asked for that, and shown: you press File once more when it reads right. A failed try files nothing either, and is not repeated.
-      if (auto && !draft.again && ctx.getKey?.() && draft.refined !== sameText(draft)) {
+      if (auto && !draft.again && !draft.untitled && ctx.getKey?.() && draft.refined !== sameText(draft)) {
         const tried = sameText(draft);
         if (!await refine()) draft.refined = tried;
         return;

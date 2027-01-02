@@ -5,7 +5,7 @@
 // names (GITHUB_REPO, through /health). The role is marked reported only once the server filed
 // the issue or you say you sent the draft; hiding it here without reporting is its own button.
 
-import { h, safeUrl } from './dom.ts';
+import { h, safeUrl, mountDialog } from './dom.ts';
 import { jobKey } from './tracker.ts';
 import { resolveLink } from './links.ts';
 import type { Tracker } from './tracker.ts';
@@ -120,7 +120,7 @@ let dialog: HTMLDialogElement | null = null, shown: { key: string; render: () =>
 const rerender = (key: string) => { if (shown?.key === key && dialog?.open) shown.render(); };
 
 function open(job: Job, { tracker, onChange, reason: preset = null }: ReportContext) {
-  if (!dialog) { dialog = h('dialog', { class: 'settings report', 'aria-label': 'Report a listing' }); document.body.append(dialog); }
+  if (!dialog) { dialog = h('dialog', { class: 'settings report', 'aria-label': 'Report a listing' }); mountDialog(dialog); }
   const key = jobKey(job);
   // A list without links (Matches, Opportunities) still drafts with the official link (#152).
   if (!safeUrl(job.url) && tracked(job)) resolveLink(job.id).then((u) => { if (u) { job = { ...job, url: u }; rerender(key); } });

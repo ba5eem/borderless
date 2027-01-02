@@ -31,8 +31,9 @@ export interface IntelContext {
   /** How public data is asked for: past the browser's own copy while the owner is signed in (#485). */
   keptOrNot?: () => RequestInit;
   /** The Career profile view (#336), loaded when it is first opened. */
-  careerView?: (rerender: () => void) => Promise<{ view(): HTMLElement; aside(onCareer: boolean): HTMLElement[] }>;
+  careerView?: (rerender: () => void) => Promise<CareerPage>;
 }
+interface CareerPage { view(): HTMLElement; aside(onCareer: boolean): HTMLElement[]; focusSection(id: string): void }
 export type Intel = ReturnType<typeof createIntel>;
 
 export const INTEL_VIEWS: [key: IntelView, name: string, tip: string][] = [
@@ -76,14 +77,16 @@ export function createIntel(ctx: IntelContext) {
     };
   };
   const platforms = later(() => import('./platforms-ui.ts').then((m) => m.createPlatforms(base)));
-  let career: { aside(onCareer: boolean): HTMLElement[] } | null = null;
-  const profile = later(() => ctx.careerView!(rerender).then((v) => (career = v)));
+  let career: CareerPage | null = null, section = '';
+  const profile = later(() => ctx.careerView!(rerender).then((v) => { if (section) v.focusSection(section); return (career = v); }));
   const P: { cat: string; month: string | null; id: string | null } = { cat: 'all', month: null, id: null };
 
   return {
     history, compare, watchlist,
     /** The side panel of Career and Applications (#403, #434): what to do next. It loads with the Career view. */
     careerAside: (onCareer: boolean): HTMLElement[] => career?.aside(onCareer) ?? [profile()],
+    /** Career, from one of its parts on: it may still have to load (#559). Going there is the caller's. */
+    focusCareer(id: string) { if (career) career.focusSection(id); else section = id; rerender(); },
     load: () => watchlist.load(),
     views: { watchlist: () => watchlist.view(), compare: () => compare.view(), trends: (list: Company[]) => trends.view(list), skills: () => skills.view(), platforms, profile },
     /** The label of a view button, with the unread count on Watchlist. */

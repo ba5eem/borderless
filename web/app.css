@@ -382,6 +382,12 @@ aside .job { flex-wrap: wrap; row-gap: 6px; } aside .job > div:first-child { fle
 .catpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 10px; max-height: 220px; overflow-y: auto; border: 1px solid var(--line2); padding: 4px 8px; }
 .catpick .chk { margin: 3px 0; }
 
+/* A question before something is done (web/ask.ts, #541): the same small box on a phone, over what it is about. */
+dialog.ask-dlg { width: min(440px, 92vw); max-height: 90vh; overflow-y: auto; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); padding: 16px 18px; }
+dialog.ask-dlg::backdrop { background: var(--scrim); }
+.ask-dlg h2 { margin: 0 0 8px; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; } .ask-dlg p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.5; color: var(--fg2); }
+.ask-dlg .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ask-dlg .row .sg { margin: 0; }
+
 /* Layout dialog (#61) */
 dialog.layout-dlg { width: min(720px, 94vw); max-height: 90vh; overflow-y: auto; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); padding: 14px 18px; }
 dialog.layout-dlg::backdrop { background: var(--scrim); }

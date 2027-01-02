@@ -7,6 +7,7 @@
 
 import { ENOUGH, kindLabel } from './bullets.ts';
 import { fmtDay, h, usd } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import { MIN_SAY, TIMING, compare, groupsOf, insights, statementsOf } from './apps-insight.ts';
 import { sentTo } from './llm/providers.ts';
 import { localDay } from './tracker.ts';
@@ -166,7 +167,7 @@ export function createInsightView(ctx: InsightViewContext) {
       h('table', { class: 'ins-table' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, ''), ...['Sent', 'Answered', 'Interviews', 'Turned down', 'Waiting'].map((t) => h('th', { scope: 'col', class: 'm' }, t)))), h('tbody', null, side('Before', c.before), side(x.end ? 'During' : 'Since', c.after))),
       h('p', null, tag(c.verdict === 'early' || c.verdict === 'same' ? 'fact' : 'pattern'), ' ', c.text, c.left ? ` ${s(c.left, 'application')} with no day ${c.left === 1 ? 'is' : 'are'} on neither side.` : ''),
       h('div', { class: 'row' }, x.end ? null : h('button', { class: 'sg sm', type: 'button', 'aria-label': `End ${x.name} today`, onclick: () => ctx.store.saveExperiment({ ...x, end: localDay() }) }, 'End it today'),
-        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${x.name}`, onclick: () => { if (confirm('Remove this experiment? Your applications stay.')) ctx.store.removeExperiment(x.id); } }, 'Remove')));
+        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${x.name}`, onclick: async () => { if (await confirmAction('Remove this experiment?', { detail: 'Your applications stay.', yes: 'Remove', danger: true })) ctx.store.removeExperiment(x.id); } }, 'Remove')));
   }
   function experiments(I: Insights): Kid {
     const list = ctx.store.experiments, kinds = groupsOf(I.rows, 'kind').filter((g) => g.key), f = U.form;

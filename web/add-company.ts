@@ -3,7 +3,7 @@
 // links with their own applications, in this browser; asking for the employer on Borderless is a public GitHub
 // issue that they open and send themselves, with the employer's name and links in it and nothing about them.
 
-import { ext, h, safeUrl } from './dom.ts';
+import { ext, h, safeUrl, mountDialog } from './dom.ts';
 import { validRepo, serverRepo } from './report.ts';
 import type { CompanyLinks } from './types.ts';
 
@@ -75,7 +75,7 @@ export function createAddCompany(ctx: AddCompanyOptions) {
       h('div', { class: 'row' }, link, h('button', { class: 'sg on', type: 'button', onclick: close }, 'Done'))));
   }
   function show() {
-    if (!dialog.isConnected) document.body.append(dialog);
+    mountDialog(dialog);
     if (!dialog.open) dialog.showModal();
   }
   /** Asks first whether to add it, or, when that was the press, goes straight to its links. */

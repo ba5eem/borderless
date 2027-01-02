@@ -10,7 +10,10 @@ import type { WorkKind } from './insights.ts';
 import { createGoals } from './goals.ts';
 import { flagEl } from './flags.ts';
 import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.ts';
-import { h, safeUrl, ext, host, fmtDay } from './dom.ts';
+import { h, safeUrl, ext, host, fmtDay, mountDialog } from './dom.ts';
+import { confirmAction } from './ask.ts';
+import { createLast } from './last.ts';
+import { localDay } from './browser-safe.ts';
 import { VERSION, RELEASED } from './version.js';
 import { watchBuild } from './build.ts';
 import { currentId, mergeMine } from './merged.ts';
@@ -295,7 +298,7 @@ function buildHeader() {
   return (headerEl = h('header', null,
     h('a', { class: 'brand', href: '/', title: 'Back to the first view', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); goHome(); } }, 'BORDERLESS ', h('span', null, 'PULSE')),
     hdr.growth,
-    h('input', { type: 'search', class: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, oninput: (e: InputEv) => set({ q: e.target.value, lim: 60 }) }),
+    h('input', { type: 'search', class: 'search', 'aria-label': 'Search companies', placeholder: `Search ${C.length} companies`, value: S.q, oninput: (e: InputEv) => searchFor(e.target.value), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing && typed) drawSearch(); } }),
     hdr.segs,
     h('span', { title: 'Companies with open roles of this kind right now. Read from job titles, no AI.' },
       sel('Role type', 'fCat', [['all', 'Any role type'], ...CATEGORIES.filter((c) => catCount[c.key]).map((c): [string, string] => [c.key, `${c.label} · ${catCount[c.key]}`])])),
@@ -361,9 +364,11 @@ function watchPanel() {
   const max = Math.max(1, ...rows.map((c) => c.open ?? 0));
   return h('section', { 'aria-label': 'Watchlist', 'data-sec': 'watch' },
     h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Watchlist · open roles now'), h('span', { class: 'r' },
-      Object.keys(mine.watch).length ? h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: () => {
-        if (!confirm(`Remove all ${Object.keys(mine.watch).length} companies from your watchlist?`)) return;
-        mine.watch = dict(); save(); render();
+      Object.keys(mine.watch).length ? h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: async () => {
+        const ids = Object.keys(mine.watch);
+        if (!await confirmAction(`Remove all ${ids.length} companies from your watchlist?`, { yes: 'Remove all', danger: true })) return;
+        for (const id of ids) delete mine.watch[id];
+        save(); render();
       } }, 'Clear') : null,
       h('span', { class: 'tag real', title: REAL_TIP }, 'Real'))),
     rows.length ? h('div', { class: 'wl' },
@@ -844,7 +849,7 @@ const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () 
   getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd) });
 // Parts most visits never open load the first time they are opened (#279).
 const arcade = onDemand(() => import('./arcade.ts').then((m) => m.createArcade({ company: companyOf, nothing: (id) => { const c = companyOf(id); return c ? nothing(c) : null; }, openCompany: (id) => { if (mobile) mobile.open(id); else select(id); } })));
-const personalDialogs = () => [searches.dialog, prefs.dialog, setup!.dialog, setup!.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog, cover.dialog, prep.dialog, copilot.dialog, chooser.dialog];
+const personalDialogs = () => [searches.dialog, prefs.dialog, setup!.dialog, setup!.help, issueForm.dialog, issueForm.keys, docs.dialog];
 // Résumés and letters, and the job workspace (#264, #267): kept in this browser.
 const claudeKey = () => (ai?.hasKey() ? ai.apiKey : '');
 const docs = createDocuments({ tracker, getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd),
@@ -884,14 +889,10 @@ const noteWork = (job: Job, kind: WorkKind) => { insightsStore().then((x) => x.n
 const openRoles = () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); };
 const chooser = onDemand(() => Promise.all([import('./choose-ui.ts'), insightsStore()]).then(([m, insights]) => m.createChooser({ ai: ai!, places: (roles) => closeness.order(roles), tracker, docs, insights, drafts, hiddenHere: (id) => !!mine.hidden[id],
   companyName, openWork: (job) => work.open(job), openCover: (job) => cover.open(job), openPrefs: () => prefs.open(), openRoles })));
-/** The part of Career that shows and sets what is noticed, once the page is there. */
-async function openInsights() {
+/** The part of Career that shows and sets what is noticed. */
+function openInsights() {
+  intel!.focusCareer('hw-ctl');
   if (mobile) mobile.go('career'); else goView('profile');
-  for (let i = 0; i < 50; i++) {
-    const el = (mobile ? mobile.root : document).querySelector<HTMLElement>('#cp-insights .hw-ctl');
-    if (el) { el.scrollIntoView({ block: 'start' }); el.focus({ preventScroll: true }); return; }
-    await new Promise((r) => setTimeout(r, 100));
-  }
 }
 let nudge: Nudge | null = null;
 /** After the page is up: nothing here is needed to show it. */
@@ -920,7 +921,7 @@ const copilot = onDemand(() => import('./copilot.ts').then((m) => m.createCopilo
 const loadChat = () => Promise.all([import('./chat/ui.ts'), import('./apply/store.ts'), insightsStore()]).then(([m, s, insights]) => m.createChat({
   ai: ai!, tracker, docs, insights, applyStore: s.applyStore(), src: lookupSource, drafts, places: (roles) => closeness.order(roles), hiddenHere: (id) => !!mine.hidden[id],
   companyName, asOf: () => P.asOf, getKey: claudeKey, addSpend: (usd) => addSpend(usd), openPrefs: () => prefs.open(),
-  openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), customize: (job) => customize.open(job), openThemes: themes ? () => themes!.button.click() : null, leave: () => chat.leave(),
+  openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), customize: (job) => customize.open(job), openThemes: themes ? () => themes!.open() : null, leave: () => chat.leave(),
 }));
 const chat = createChatHost({ load: loadChat, redraw: () => render(), failed: () => toast('Chat could not be loaded. Check your connection and try again.', { ms: 6000 }) });
 if (beginsInChat) { import('./chat/ui.ts').catch(() => {}); }
@@ -1114,13 +1115,49 @@ function render() {
   setReportsAllowed(!!owner?.signedIn);
   checkedWorldwide = ai?.worldwideAt() ?? new Set();
   showAsk();
+  clearTimeout(typed); typed = undefined; // this drawing has the search in it
   if (chat.isOpen) { chat.refresh(); return; }
   if (mobile) { mobile.update(); return; }
   keepFocus([headerEl, noteEl, nav?.el, topEl, mainEl, asideEl], drawPage);
 }
+// ---------- searching (#529) ----------
+/** How long the search box rests before the list is drawn, as in Opportunities. */
+const TYPING_MS = 150;
+let typed: ReturnType<typeof setTimeout> | undefined;
+/** What is typed counts at once, for a reload and for anything else that draws the page; only the drawing waits for a pause. */
+function searchFor(q: string) {
+  pinned = null; back = null; // a filter changed, as in set()
+  S.q = q; S.lim = 60;
+  searches.track();
+  clearTimeout(typed); typed = setTimeout(drawSearch, TYPING_MS);
+}
+/** Only what a search changes: the header's numbers, the note and the list; the charts and the company beside it when they are about others now. */
+function drawSearch() {
+  if (chat.isOpen || mobile) { render(); return; }
+  clearTimeout(typed); typed = undefined;
+  keepFocus([headerEl, noteEl, topEl, mainEl, asideEl], () => {
+    const list = filtered(), before = S.sel;
+    openShown(list);
+    renderHeader(list);
+    renderNote(list);
+    if (charted && !(list.length === charted.length && list.every((c, i) => c === charted![i]))) renderCharts(list);
+    renderMain(list);
+    if (S.sel !== before || !S.sel) drawAside();
+  });
+}
+
 /** Every part of the desktop page, for the state as it is. */
 function drawPage() {
   const list = filtered();
+  openShown(list);
+  renderHeader(list);
+  renderNote(list);
+  renderCharts(list);
+  nav!.render();
+  renderMain(list);
+  drawAside();
+}
+function openShown(list: Company[]) {
   // A filter that hides the open company opens the first one it shows instead, so the
   // panel never describes a company the list no longer has (issues #68, #69).
   // With no match at all the panel says so rather than keep the last company (#136).
@@ -1130,24 +1167,27 @@ function drawPage() {
     history.replaceState(history.state, '', S.sel ? '#' + encodeURIComponent(S.sel) : location.pathname + location.search);
     asideEl.scrollTop = 0;
   }
-  renderHeader(list);
-  renderNote(list);
+}
+/** The companies the charts above the list are about, while they are shown. */
+let charted: Company[] | null = null;
+function renderCharts(list: Company[]) {
   // The charts belong to Discover and fold away there; folding never changes the saved layout.
   const charts = areaOf(S.view) === 'discover' && (nav!.prefs.charts || layout!.editing);
   const panels = charts ? layout!.arrange('top', { demand: () => demandPanel(list), watch: watchPanel, days: () => daysPanel(list) }) : [];
+  charted = panels.length ? list : null;
   topEl.hidden = !panels.length;
   // A variable, not an inline grid, so the narrow-screen rule can still stack the panels (#101).
   topEl.style.setProperty('--top-cols', panels.map(([id]) => (id === 'demand' ? 'minmax(0, 1.35fr)' : 'minmax(0, 1fr)')).join(' '));
   topEl.replaceChildren(...panels.map(([, make]) => make()));
   layout!.decorate(topEl, 'top');
-  nav!.render();
+}
+function renderMain(list: Company[]) {
   mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : S.view === 'opportunities' ? 'Open roles across employers' : S.view === 'applications' ? 'Your applications' : [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
   const body = S.view === 'matches' && ai ? ai.matchesView() : S.view === 'opportunities' && opps ? opps.view() : S.view === 'applications' && apps ? appsView()
     : intel?.views[S.view as IntelView] ? intel.views[S.view as IntelView](list) : views[S.view] ? views[S.view]!(list) : matrix(list);
   // The Claude key prompt and run status sit with the roles they are about, not above every view.
   const runbar = areaOf(S.view) === 'opportunities' && ai ? ai.bar : null;
   putChildren(mainEl, ([runbar, body] as unknown[]).flat(Infinity).filter(Boolean) as Node[]);
-  drawAside();
 }
 
 /** The Applications area: the workspace (applications.ts) with Stats and Focus in the bar. */
@@ -1267,7 +1307,8 @@ async function start() {
   themes = createThemes({ onChange: () => globe?.redraw() });
   focus.onChange(goals.draw);
   nav = createDesktopNav();
-  app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
+  app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer());
+  mountDialog(newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   drawn = true;
   markDrawn();
   if (startsInBabyMode()) babyMode(true);
@@ -1282,12 +1323,15 @@ async function start() {
   startAI();
   searches.load().catch(() => {});
   void effort.load();
+  // The number on Watchlist needs each watched employer's roles and news: fetched once, when the page has nothing else to do (#529).
+  whenIdle().then(() => intel!.watchlist.warm()).then(() => keepFocus([nav!.el], () => nav!.render())).catch(() => {});
   // /?tour starts the tour; a first visit gets the short setup (#148). The new-jobs popup waits until they end.
   setTimeout(async () => { if (!(await tour!.maybeAutoStart().catch(() => false))) await offerSetup(); await newJobs!.init().catch(() => {}); ownerTools(); }, 400);
 }
 
 /** The area tabs, the views inside an area, and the More menu (nav.ts, #147). */
 function createDesktopNav() {
+  const dueNow = createLast<number>();
   const chartsBtn = h('button', { class: 'sg sm charts-btn', type: 'button', title: 'Show or fold the charts above the list. Folding them keeps your saved layout.', onclick: () => { n.setCharts(!n.prefs.charts); render(); } });
   const item = (label: string, title: string, onclick: () => void) => h('button', { class: 'sg sm', type: 'button', title, onclick }, label);
   const n = createNav({
@@ -1301,7 +1345,7 @@ function createDesktopNav() {
     },
     label: (area) => {
       if (area === 'watchlist') return intel?.watchlist.count() || null;
-      if (area === 'applications') { const due = workspace(tracker.data).due.length; return due ? `${due} due` : null; }
+      if (area === 'applications') { const due = dueNow([tracker.data, tracker.revision, localDay()], () => workspace(tracker.data).due.length); return due ? `${due} due` : null; }
       return null;
     },
     tools: (area) => {
@@ -1358,7 +1402,6 @@ const motive = motivationLine();
 // everyone (#282). The signed-in owner's runs go through the server, with every provider; a
 // visitor's stay in their browser, with the providers whose terms allow it (research/local.ts).
 const ownerSlot = h('span', { class: 'owner-slot' });
-const ownerDialogs = h('div', { class: 'owner-dialogs' });
 let researchLoading: Promise<unknown> | null = null, researchError = '';
 /** Opens Research, loading it first if it is not there yet (#254). */
 async function openResearch() {
@@ -1367,7 +1410,7 @@ async function openResearch() {
   else toast(`The job board search could not load: ${researchError || 'try again'}`, { ms: 6000 });
 }
 const researchBtn = h('button', { class: 'sg sm research-open', type: 'button', title: 'Claude searches other job boards, like Himalayas and Jobicy, with your own Claude key. What it finds is listed here in Opportunities. Look around without a key.', onclick: () => openResearch() }, '🔎 More job boards');
-function dropResearch() { if (research) { research.stop(); research = null; ownerSlot.replaceChildren(); ownerDialogs.replaceChildren(); } }
+function dropResearch() { if (research) { research.stop(); research.dialog.remove(); research = null; ownerSlot.replaceChildren(); } }
 async function loadResearch() {
   if (!newJobs) return;
   if (researchLoading) await researchLoading;
@@ -1378,7 +1421,7 @@ async function loadResearch() {
     researchError = '';
     research = createResearch({ visitor, getKey: () => ai!.claudeKey, profile: () => ai!.profile, newJobs, onSpend: addSpend, onFound: () => render(), showFound: () => { if (mobile) mobile.go('opportunities'); else goView('opportunities'); }, openKey: () => ai!.openSettings('claude'), onCompanies: () => setTimeout(() => reloadPulse().catch(() => {}), 1500) } as Parameters<typeof createResearch>[0]); // newJobs is there: checked above
     if (!visitor) ownerSlot.replaceChildren(research.button);
-    ownerDialogs.replaceChildren(research.dialog);
+    mountDialog(research.dialog);
     return research.init();
   }).catch((err) => {
     // Said out loud (#254): a tool that quietly fails to load looks as if it had been removed.
@@ -1430,15 +1473,14 @@ async function startPhone(app: HTMLElement) {
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
     opps, apps, stats, focus, newJobs, help: () => setup!.openHelp(), openChat: () => chat.enter(), explain: () => helpMode.toggle(), babyMode: () => babyMode(), newIssue: () => issueForm.open(), handoff,
     openResearch: () => openResearch(), ahead: () => ahead.view(), docs, effort, effortWait,
+    // A company or an area opened from Chat's dialogs is shown on the page behind it.
+    onNavigate: () => chat.leave(),
   });
   handoff = null;
-  // A company or an area opened from Chat's dialogs is shown on the page behind it.
-  const { open, go } = mobile;
-  mobile.open = (...a) => { chat.leave(); return open(...a); };
-  mobile.go = (...a) => { chat.leave(); return go(...a); };
   app.prepend(apps.banner, focus.banner);
   askBtn.className = 'sg ask-float';
-  app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, askBtn, ...personalDialogs());
+  app.append(askBtn);
+  mountDialog(ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ...personalDialogs());
   drawn = true;
   markDrawn();
   if (startsInBabyMode()) babyMode(true);

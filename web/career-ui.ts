@@ -54,7 +54,7 @@ export function createCareerView(ctx: CareerViewContext) {
   const U: { open: string | null; busy: boolean; error: string; note: string; est: number; estFor: string } = { open: null, busy: false, error: '', note: '', est: 0, estFor: '' };
   const postings = new Map<string, string>(), asked = new Set<string>();
   // The page you are typing in is kept until something saved changes it.
-  let root: HTMLElement | null = null, stale = true, toAdd = false;
+  let root: HTMLElement | null = null, stale = true, toAdd = false, section = '';
   let ready = false, reading = 0, failed = false;
   const insightsPart = createInsightsPart({ insights: ctx.insights, tracker: ctx.tracker, drafts: ctx.drafts, choose: ctx.choose, redraw: () => fresh() });
   Promise.all([ctx.career.load(), ctx.docs.load(), ctx.disc.load(), insightsPart.load()]).then(() => { ready = true; ctx.rerender(); }, () => { failed = true; ctx.rerender(); });
@@ -162,6 +162,7 @@ export function createCareerView(ctx: CareerViewContext) {
     if (toAdd) { toAdd = false; requestAnimationFrame(() => root?.querySelector<HTMLElement>('.cp-add input')?.focus()); }
     const I = input(), F = findings(I), n = applications(ctx.tracker.data).length, ideas = ctx.career.data.ideas?.list ?? [], top = wantedIn(I), often = top.list.slice(0, 12);
     const part = (p: Part) => ideas.filter((i) => ({ strength: 'strengths', gap: 'gaps', opportunity: 'opportunities' })[i.kind] === p);
+    if (section) { const id = section; section = ''; requestAnimationFrame(() => goTo(id)); }
     root = h('div', { class: 'intel cp' }, h('div', { class: 'cp-head' }, h('h2', null, 'Career profile'),
       h('p', { class: 'mut' }, `From ${n} application${n === 1 ? '' : 's'}, your résumés and letters, and your answers. Worked out in this browser and kept here only. It changes as you go.`),
       glance()),
@@ -177,7 +178,7 @@ export function createCareerView(ctx: CareerViewContext) {
       h('ul', null, often.map((w) => h('li', { class: w.have || w.said ? 'yes' : '' }, h('span', null, w.label), h('span', { class: 'dx-bar' }, h('i', { style: { width: `${Math.round(w.n / top.read * 100)}%` } })), h('span', { class: 'm' }, `${w.n} of ${top.read}`), h('span', { class: 'mut' }, w.have ? 'In your résumé' : w.said ? 'You have it; not in your résumé' : w.said === false ? 'Not yet' : 'Not in your résumé'),
         !w.have && w.said === null ? h('button', { class: 'lk', type: 'button', 'aria-label': `I have experience with ${w.label}`, onclick: () => ctx.career.setSkill(w.label, { have: true }) }, 'I have this') : h('span'))))) : null,
     ideasBar(F));
-    for (const el of root.querySelectorAll<HTMLElement>('#cp-disc, #cp-skills, #cp-insights, #cp-insights .hw-ctl, #cp-search')) el.tabIndex = -1;
+    for (const el of root.querySelectorAll<HTMLElement>('#cp-disc, #cp-skills, #cp-insights, #hw-ctl, #cp-search')) el.tabIndex = -1;
     return root;
   }
   /** The side panel (#403): what to do next, beside this page and beside Applications (#434). */
@@ -187,5 +188,7 @@ export function createCareerView(ctx: CareerViewContext) {
     return careerAside(nextSteps(ctx.tracker.data, w.list), w.read, { ...ctx.side, onCareer, goTo,
       remind: (key, day) => { ctx.tracker.setFollowUp(key, day); fresh(); }, answer: (skill, have) => { ctx.career.setSkill(skill, { have }); } });
   }
-  return { view, aside };
+  /** Shows the page from one of its parts on, by id: at once, or when it is drawn (#559). */
+  const focusSection = (id: string) => { section = id; stale = true; };
+  return { view, aside, focusSection };
 }

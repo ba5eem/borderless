@@ -13,6 +13,7 @@
 // An application remembers which ones it used: tracker.setDocs(key, { resume, cover }).
 
 import { h, fmtDay } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import * as store from './store.ts';
 import { toast } from './issue.ts';
 import { redact } from './redact.ts';
@@ -218,7 +219,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     // Set again to fit the pages you chose for it (#505). Letters no font here has leave it as it was set.
     const size = resume && D[id].pages ? await import('./resume-pdf.ts').then((p) => p.fitPages(resume, D[id].pages!)).catch(() => null) : null;
     const file = letter ? f.letterDocx(letter) : f.resumeDocx(resume!, size?.tight ?? D[id].tight), text = tidy(letter ? f.letterText(letter) : f.resumeText(resume!));
-    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, size, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
+    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, size ?? { took: undefined }, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
     changed(); told(id);
     return D[id];
   }
@@ -313,7 +314,7 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
         saveButtons(d, 'sg sm'),
         h('button', { class: 'sg sm', type: 'button', 'aria-expanded': String(openId === d.id), onclick: () => { openId = openId === d.id ? null : d.id; render(); } }, d.resume || d.letter ? 'Read or edit' : d.text ? 'Text' : 'Add its text'),
         !d.text && isPdf && getKey() ? h('button', { class: 'sg sm', type: 'button', title: 'Sends the PDF to Anthropic with your own key and saves the text it reads (well under a cent for a résumé)', onclick: () => readPdf(d) }, '✦ Read with Claude') : null,
-        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${d.name}`, onclick: () => { if (confirm(`Remove ${d.name} from this browser?${used ? ' The applications that used it stay, without it, and its lines leave What works.' : ''}${d.kind === 'resume' ? ' Readings of it under Career stay until you delete them there.' : ''}`)) remove(d.id); } }, 'Remove')),
+        h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${d.name}`, onclick: async () => { if (await confirmAction(`Remove ${d.name} from this browser?`, { detail: [used ? 'The applications that used it stay, without it, and its lines leave What works.' : '', d.kind === 'resume' ? 'Readings of it under Career stay until you delete them there.' : ''].filter(Boolean).join(' '), yes: 'Remove', danger: true })) remove(d.id); } }, 'Remove')),
       openId === d.id && (d.resume || d.letter) ? pageOf(d) : openId === d.id ? h('div', null, text, h('div', { class: 'row' }, h('button', { class: 'sg sm on', type: 'button', onclick: () => { note = 'Text saved.'; openId = null; patch(d.id, { text: tidy(text.value), textFrom: 'you' }); } }, 'Save text'),
         h('span', { class: 'mut hint' }, 'Used to compare with postings. The file itself does not change.'))) : null,
       openId === d.id && d.kind === 'resume' && d.text ? discOf(d) : null);

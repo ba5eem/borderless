@@ -20,6 +20,7 @@
 //      which provider found an employer are not sent.
 
 import { h, usd, fmtDay, num } from '../dom.ts';
+import { confirmAction } from '../ask.ts';
 import * as store from '../store.ts';
 import { keep } from '../keeper.ts';
 import * as vault from '../vault.ts';
@@ -708,7 +709,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       visitor ? null : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: p.readOnlyOnly, onchange: (e: ChangeOf<HTMLInputElement>) => update(p.id, { readOnlyOnly: e.target.checked }) }), ' Read-only tools only'),
       h('p', { class: 'mut hint' }, 'Tools that can apply, save, change a profile or spend money are never allowed, whatever this says.', p.reviewedTools ? ' For this provider only its reviewed job-search tools can be turned on.' : ''),
       h('div', { class: 'tools' }, toolRows),
-      p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: () => { if (confirm(`Remove ${p.name}? Its settings and run history go.`)) { detail = null; delete tokens[p.id]; tab.del(tokenSlot(p.id)); saveToken(p.id); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
+      p.preset ? null : h('button', { class: 'sg reset-btn', type: 'button', onclick: async () => { if (await confirmAction(`Remove ${p.name}?`, { detail: 'Its settings and run history go.', yes: 'Remove', danger: true })) { detail = null; delete tokens[p.id]; tab.del(tokenSlot(p.id)); saveToken(p.id); act(() => api('POST', `/api/research/providers/${p.id}/remove`, {}), 'Removed.'); } } }, 'Remove this server'));
   }
 
   function addForm() {

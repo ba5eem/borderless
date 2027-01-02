@@ -6,6 +6,7 @@
 //   kv 'workspace'  { [jobKey]: { resume: { base, text }, cover: { base, text }, posting?, at } }   unsaved edits
 
 import { h, ext, safeUrl } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import * as store from './store.ts';
 import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
 import { jobKey } from './tracker.ts';
@@ -167,11 +168,13 @@ export function createWorkspace(ctx: WorkspaceContext) {
     }
 
     const docs = ctx.docs.list(W!.kind);
-    const pick = h('select', { class: 'se', 'aria-label': isResume ? 'Start from a résumé' : 'Start from a letter', onchange: (e: Event & { target: HTMLSelectElement }) => {
+    const pick = h('select', { class: 'se', 'aria-label': isResume ? 'Start from a résumé' : 'Start from a letter', onchange: async (e: Event & { target: HTMLSelectElement }) => {
       if (e.target.value === '+') { e.target.value = cur.base ?? ''; ctx.docs.open(); return; }
       const base = cur.base ? ctx.docs.get(cur.base)?.text ?? '' : '';
-      if (cur.text.trim() && cur.text !== base && !confirm('Replace the text you edited here?')) { e.target.value = cur.base ?? ''; return; }
-      use(W!.kind, e.target.value); keep(); render();
+      const now = W!, kind = now.kind, id = e.target.value, text = cur.text, el = e.target;
+      // Not when another text came into its place while this was asked.
+      if (cur.text.trim() && cur.text !== base && (!await confirmAction('Replace the text you edited here?', { yes: 'Replace it', danger: true }) || W !== now || now[kind] !== cur || cur.text !== text)) { el.value = cur.base ?? ''; return; }
+      use(kind, id); keep(); render();
     } }, h('option', { value: '' }, isResume ? 'Pick a résumé…' : 'Pick a letter…'), docs.map((x) => h('option', { value: x.id, selected: x.id === cur.base }, x.name + (x.text ? '' : ' (no text yet)'))), h('option', { value: '+' }, 'Add or manage files…'));
     const verName = `${J.companyName || J.title} · ${isResume ? 'résumé' : 'cover letter'}`;
     const saveVersion = async () => {

@@ -4,6 +4,7 @@
 // anywhere unless you press ✦ and then Send.
 
 import { ext, h, usd, fmtDay } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import { DIMS, DIM_ABOUT, DIM_KEYS, TRAITS, TRAIT_KEYS, analyze, combine, compare, inputOf, numbersLine, readingOf, styleName, tipsFor } from './disc.ts';
 import { LINKEDIN, newest } from './disc-store.ts';
 import { localDay } from './tracker.ts';
@@ -155,7 +156,7 @@ export function createDiscPart(ctx: DiscContext) {
       h('div', { class: 'row' }, pick, h('label', { class: 'sg sm', for: 'dx-file' }, 'Pick a file')),
       h('label', { class: 'fld', for: 'dx-li' }, h('span', { class: 'lbl' }, 'The text that is kept and read'), area),
       h('div', { class: 'row' }, save, button('Cancel', () => set({ linkedin: null, note: '', error: '' })),
-        have ? button('Remove it and its readings', async () => { if (confirm('Remove your LinkedIn text and every reading of it from this browser?')) { await ctx.disc.removeLinkedIn(); set({ linkedin: null, note: 'Your LinkedIn text and its readings are gone from this browser.' }); } }, 'lk') : null,
+        have ? button('Remove it and its readings', async () => { if (await confirmAction('Remove your LinkedIn text and every reading of it from this browser?', { yes: 'Remove', danger: true })) { await ctx.disc.removeLinkedIn(); set({ linkedin: null, note: 'Your LinkedIn text and its readings are gone from this browser.' }); } }, 'lk') : null,
         h('span', { class: 'mut' }, 'Kept in this browser only.')));
   }
 
@@ -223,7 +224,7 @@ export function createDiscPart(ctx: DiscContext) {
       h('ul', null, show.map((s) => h('li', null, h('span', { class: 'dx-name' }, s.name), stack(s.result), h('span', { class: 'mut' }, `${when(s)} · ${s.by === 'ai' ? `AI (${s.version})` : `fixed rules (${s.version})`} · text ${s.input.slice(0, 4)}`),
         button('Delete', async () => { await ctx.disc.remove(s.id); set({ note: '' }); }, 'lk', { 'aria-label': `Delete the reading of ${s.name}, ${when(s)}` }),
         fold(F, `scan:${s.id}`, 'Look at it', () => [title(s.result), s.result.shares ? bars(s.result) : null, limits(s.result), traits(s.result, F, s.id), h('h4', null, 'Show more clearly what is true'), tips(s.result)])))),
-      h('div', { class: 'row' }, all.length > HISTORY ? button(U.all ? 'Show fewer' : `Show all ${all.length}`, () => set({ all: !U.all })) : null, button('Delete all readings', async () => { if (confirm(`Delete all ${all.length} readings from this browser? Your résumés and LinkedIn text stay.`)) { await ctx.disc.removeAll(); set({ note: '' }); } }, 'lk')));
+      h('div', { class: 'row' }, all.length > HISTORY ? button(U.all ? 'Show fewer' : `Show all ${all.length}`, () => set({ all: !U.all })) : null, button('Delete all readings', async () => { if (await confirmAction(`Delete all ${all.length} readings from this browser?`, { detail: 'Your résumés and LinkedIn text stay.', yes: 'Delete them', danger: true })) { await ctx.disc.removeAll(); set({ note: '' }); } }, 'lk')));
   }
   return {
     /** The reading of everything together, for the page's head. */

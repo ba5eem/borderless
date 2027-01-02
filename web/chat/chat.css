@@ -3,8 +3,8 @@
 @font-face { font-family: 'Figtree'; font-style: normal; font-weight: 300 900; font-display: swap; src: url(../fonts/figtree-latin.woff2) format('woff2'); }
 
 html.chat-on, html.chat-on body { overflow: hidden; }
-/* The rest of the page waits behind it. Its dialogs are children of #app too, and still open. */
-html.chat-on #app > :not(dialog, .on-demand, .owner-dialogs, .ct) { display: none !important; }
+/* The rest of the page waits behind it. Its dialogs are in #dialogs, outside it, and still open. */
+html.chat-on #app > :not(.ct) { display: none !important; }
 
 .ct { --bg: #FFFFFF; --ink: #13203A; --mut: #4B5A77; --line: #DBE2EE; --soft: #EEF2F8; --sel: #DDE8FF; --blue: #1557F0; --link: #1146C9; --wall: #E8EEF9; --bub: #FFFFFF; --heart: #E0284F; --dark: #13203A; --on-dark: #FFFFFF; --shade: 0 1px 3px rgba(19, 32, 58, .18);
   --doodle: url(doodle.svg);

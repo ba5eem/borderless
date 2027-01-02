@@ -7,7 +7,7 @@
 // Everything about you stays in this browser (store.ts). The only requests are for a posting and its
 // public form, by the posting's number. Loaded when it is first used.
 
-import { ext, h, fmtDay, safeUrl } from '../dom.ts';
+import { ext, h, fmtDay, safeUrl, mountDialog } from '../dom.ts';
 import { toast } from '../issue.ts';
 import { workspace } from '../applications.ts';
 import { limitOf, limitText } from '../avoid.ts';
@@ -54,7 +54,7 @@ const STEPS: [1 | 2 | 3, string][] = [[1, 'Your résumé'], [2, 'What the form a
 export function createQuickApply(ctx: QuickApplyContext) {
   const el = h('div', { class: 'qa' });
   const dialog = h('dialog', { class: 'settings qa-dlg', 'aria-label': 'Quick apply' });
-  document.body.append(dialog);
+  mountDialog(dialog);
   // details: where the details form is open, on the page or in the application of this key. walk: the role in the dialog.
   const U: { walk: Job | null; reading: boolean; details: string; answers: boolean; picked: Set<string> | null; busy: { done: number; of: number } | null; stop: boolean; note: string; again: Set<string>; draft: Partial<Details> | null; sent: Record<string, string>; ready: boolean; failed: boolean } =
     { walk: null, reading: false, details: '', answers: false, picked: null, busy: null, stop: false, note: '', again: new Set(), draft: null, sent: {}, ready: false, failed: false };
@@ -131,7 +131,7 @@ export function createQuickApply(ctx: QuickApplyContext) {
     return 'This form opens empty: it could not be read here, so nothing can fill it for you.';
   }
   const how = h('dialog', { class: 'settings qa-how', 'aria-label': 'What happens next' });
-  document.body.append(how);
+  mountDialog(how);
   /** The steps from here to an application that is sent, and the button that starts them. go: what that button does; href: where it leads, when you fill the form yourself. */
   function showSteps(p: Prepared, kind: HowTo, go: () => unknown, href: string | null) {
     const steps: Kid[] = kind === 'fill' ? [

@@ -12,6 +12,8 @@
 // last scan; counts always come from the same list that is shown.
 
 import { h, ext, fmtDay } from './dom.ts';
+import { confirmAction } from './ask.ts';
+import { createLast } from './last.ts';
 import { flagEl } from './flags.ts';
 import { startupEl } from './startup.ts';
 import { roleReach, REACH } from './evidence.ts';
@@ -116,18 +118,19 @@ export function unread(items: Change[], dismissed: Record<string, Day>) {
 export type WatchlistContext = IntelContext & { compare?: Compare | null };
 export function createWatchlist({ companies, pulse, mine, save, details, loadDetail, tracker, profile, select, rerender, compare }: WatchlistContext) {
   let W: WatchlistData = { v: 1, marks: Object.create(null), dismissed: Object.create(null) };
-  let loaded = false;
+  let loaded = false, revision = 0; // revision: another number when W changes
+  const total = createLast<number>();
   const V: { kind: ChangeKind | 'all'; quiet: boolean } = { kind: 'all', quiet: true };
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   // First marks are set only once the stored ones are known, and nothing is written before (#460).
   const keeper = createKeeper(KEY, {
     take(saved) {
       if (saved && typeof saved === 'object') W = { v: 1, marks: Object.assign(Object.create(null), saved.marks ?? {}, W.marks), dismissed: Object.assign(Object.create(null), saved.dismissed ?? {}, W.dismissed) };
-      loaded = true;
+      loaded = true; revision++;
     },
     value: () => W,
   });
-  const persist = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 300); };
+  const persist = () => { revision++; clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 300); };
 
   async function load() {
     await keeper.load();
@@ -143,6 +146,8 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
     queue = Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => { while (i < todo.length) await loadDetail(todo[i++].id).catch(() => {}); }))
       .finally(() => { queue = null; });
   }
+  /** Gets what the number needs, once after the start: count() itself asks the server for nothing (#529). */
+  function warm(): Promise<unknown> { loadAll(watchedList()); return queue ?? Promise.resolve(); }
 
   function digest() {
     const P = pulse(), list = watchedList();
@@ -165,9 +170,11 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
     for (const x of row.list) if (x.kind === 'coverage' || x.kind === 'followup') W.dismissed[x.key] = P.asOf;
     persist(); rerender();
   }
-  function markAllRead(rows: Row[]) {
-    if (!confirm(`Mark every change at ${rows.length} employer${rows.length === 1 ? '' : 's'} as read?`)) return;
-    rows.forEach((r) => { const P = pulse(); W.marks[r.c.id] = { at: P.asOf, snap: policySnap(r.c), added: r.mark?.added ?? P.asOf }; for (const x of r.list) if (x.kind === 'coverage' || x.kind === 'followup') W.dismissed[x.key] = P.asOf; });
+  async function markAllRead(rows: Row[]) {
+    // Only what was on the screen when it was asked: a newer scan that came meanwhile is not read yet.
+    const P = pulse();
+    if (!await confirmAction(`Mark every change at ${rows.length} employer${rows.length === 1 ? '' : 's'} as read?`, { yes: 'Mark all read' })) return;
+    rows.forEach((r) => { W.marks[r.c.id] = { at: P.asOf, snap: policySnap(r.c), added: r.mark?.added ?? P.asOf }; for (const x of r.list) if (x.kind === 'coverage' || x.kind === 'followup') W.dismissed[x.key] = P.asOf; });
     persist(); rerender();
   }
   // Dismissed keys of changes that can no longer appear are dropped after 90 days.
@@ -234,7 +241,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
       h('div', { class: 'vhead' }, h('strong', null, `Watchlist · ${list.length} employer${list.length === 1 ? '' : 's'}`),
         h('span', { class: 'mut' }, ` · ${g.total} unread change${g.total === 1 ? '' : 's'} · last scan ${P.lastScan ? new Date(P.lastScan.finishedAt!).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not finished yet'}`),
         h('span', { class: 'r' }, g.total ? h('button', { class: 'lk sm', type: 'button', onclick: () => markAllRead(g.rows.filter((r) => r.total)) }, 'Mark all read') : null,
-          h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: () => { if (!confirm(`Remove all ${list.length} companies from your watchlist?`)) return; for (const c of list) delete mine.watch[c.id]; save({ now: true }); rerender(); } }, 'Clear'))),
+          h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: async () => { if (!await confirmAction(`Remove all ${list.length} companies from your watchlist?`, { yes: 'Remove all', danger: true })) return; for (const c of list) delete mine.watch[c.id]; save({ now: true }); rerender(); } }, 'Clear'))),
       h('div', { class: 'segs wkinds', role: 'group', 'aria-label': 'Kind of change' }, chip('all', 'All', g.total), KINDS.map(([k, t]) => chip(k, t, g.counts[k]))),
       pending ? h('p', { class: 'mut note' }, `Loading roles and news for ${pending} employer${pending === 1 ? '' : 's'}…`) : null,
       changed.length ? changed.map((r) => employerEl(r, { quiet: false }))
@@ -245,6 +252,11 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
   }
 
   /** Unread total, for the button label. */
-  const count = () => { const list = watchedList(); if (!list.length || !loaded) return 0; loadAll(list); return digest().total; };
-  return { load, view, count, digest };
+  /** Unread changes at the employers you watch, as far as their details are here. Asked at every drawing, so only worked out when something it says has changed (#529). */
+  const count = () => {
+    const list = watchedList();
+    if (!list.length || !loaded) return 0;
+    return total([companies(), pulse(), profile(), tracker.data, tracker.revision, revision, localDay(), ...list.flatMap((c) => [c.id, details.get(c.id)])], () => digest().total);
+  };
+  return { load, view, count, digest, warm };
 }

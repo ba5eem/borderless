@@ -7,7 +7,7 @@
 // Explanations live here, next to nothing else, so they are easy to keep in step with the code
 // they describe (web/app.ts, web/views.ts, web/mobile.ts, web/trends.ts, scanner/src/api.ts).
 
-import { h } from './dom.ts';
+import { h, mountDialog } from './dom.ts';
 
 export interface HelpEntry { key: string; title: string; body: string[] }
 /** What an event path holds: elements, but also the document, shadow roots and the window. */
@@ -120,7 +120,8 @@ export function createHelpMode(ctx: HelpModeContext = {}) {
     ctx.guide ? h('button', { class: 'lk sm', type: 'button', onclick: () => { toggle(false); ctx.guide!(); } }, 'How to use Borderless') : null,
     h('button', { class: 'sg sm', type: 'button', onclick: () => toggle(false) }, 'Done'));
   const button = h('button', { class: 'sg sm helpmode-btn', type: 'button', 'aria-pressed': 'false', title: 'How is this worked out? Click, then click any chart', 'aria-label': 'Explain a chart', onclick: () => toggle() }, '?');
-  document.body.append(banner, dialog);
+  document.body.append(banner);
+  mountDialog(dialog);
 
   const roots = () => [document, ...(ctx.roots?.() ?? [])];
   const light = (el: Element | null) => { lit?.classList.remove('helpmode-lit'); lit = el; el?.classList.add('helpmode-lit'); };

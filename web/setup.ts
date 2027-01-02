@@ -8,6 +8,7 @@
 // versions saved three examples on every first visit; people who visited before keep them.
 
 import { h, num } from './dom.ts';
+import { keepFocus } from './keepfocus.ts';
 import * as store from './store.ts';
 import { CATEGORIES } from './categories.ts';
 import { LEVELS, URGENCY } from './seeker.ts';
@@ -146,22 +147,27 @@ export function createSetup(ctx: SetupContext) {
           h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Your level'), choice('su-level', 'Your level', LEVELS, draft.level, (v) => { draft.level = v; })),
           h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'How badly do you need a job?'), choice('su-urgency', 'How badly do you need a job', URGENCY, draft.urgency, (v) => { draft.urgency = v; })))];
     } else {
-      const q = query.trim().toLowerCase();
-      const found = q ? C.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6) : [];
       const samples = SAMPLE_EMPLOYERS.map((id) => C.find((c) => c.id === id)).filter(Boolean) as Company[];
-      const row = (c: Company, sample: boolean) => h('li', null,
+      const row = (c: Company, sample: boolean) => h('li', { 'data-scope': c.id },
         h('span', { class: 'nm' }, c.name, sample ? h('span', { class: 'tag unk', title: 'An example, not saved until you watch it' }, 'Suggestion') : null),
         h('span', { class: 'mut m' }, c.open === null ? 'openings unknown' : c.open === 0 ? 'no openings now' : `${num(c.open)} open`),
-        h('button', { class: 'jb', type: 'button', 'aria-pressed': String(watched(c.id)), onclick: async () => { await toggleWatch(c.id); if (watched(c.id) && !done.includes('watch')) done.push('watch'); draw(); } }, watched(c.id) ? '★ Watching' : '☆ Watch'));
+        h('button', { class: 'jb', type: 'button', 'data-act': 'watch', 'aria-pressed': String(watched(c.id)), onclick: () => { toggleWatch(c.id); if (watched(c.id) && !done.includes('watch')) done.push('watch'); results(); } }, watched(c.id) ? '★ Watching' : '☆ Watch'));
       const search = h('input', { class: 'inp', id: 'su-find', type: 'search', value: query, placeholder: `Find any of ${num(C.length)} employers`,
-        oninput: (e: Event & { target: HTMLInputElement }) => { query = e.target.value; draw(); const n = dialog.querySelector<HTMLInputElement>('#su-find'); n?.focus(); n?.setSelectionRange(query.length, query.length); } });
-      const n = Object.keys(ctx.mine.watch).length;
+        oninput: (e: Event & { target: HTMLInputElement }) => { query = e.target.value; results(); } });
+      // Only what was found is drawn again as you type: the field stays, with its caret, its undo and a word half composed (#558).
+      const list = h('div'), count = h('p', { class: 'mut', role: 'status' });
+      const results = () => keepFocus([list], () => {
+        const q = query.trim().toLowerCase(), found = q ? C.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6) : [], n = Object.keys(ctx.mine.watch).length;
+        list.replaceChildren(...[
+          found.length ? h('ul', { class: 'su-list' }, found.map((c) => row(c, false))) : q ? h('p', { class: 'mut' }, 'No employer by that name.') : null,
+          ...(samples.length ? [h('p', { class: 'lbl', style: { marginTop: '10px' } }, 'Suggestions'), h('ul', { class: 'su-list' }, samples.map((c) => row(c, true)))] : [])].filter((x) => x !== null));
+        count.textContent = n ? `${n} on your watchlist.` : 'Nothing on your watchlist yet.';
+      });
+      results();
       body = [h('h3', null, 'Watch an employer'),
         h('p', { class: 'mut' }, 'Watched employers show at the top with their open roles, including those with no openings right now. Saved in this browser only.'),
         h('label', { class: 'fld', for: 'su-find' }, h('span', { class: 'lbl' }, 'Find an employer'), search),
-        found.length ? h('ul', { class: 'su-list' }, found.map((c) => row(c, false))) : q ? h('p', { class: 'mut' }, 'No employer by that name.') : null,
-        samples.length ? [h('p', { class: 'lbl', style: { marginTop: '10px' } }, 'Suggestions'), h('ul', { class: 'su-list' }, samples.map((c) => row(c, true)))] : null,
-        h('p', { class: 'mut', role: 'status' }, n ? `${n} on your watchlist.` : 'Nothing on your watchlist yet.')];
+        list, count];
     }
     dialog.replaceChildren(h('div', { class: 'sform' }, head,
       h('section', { class: 'setup-body' }, body,
