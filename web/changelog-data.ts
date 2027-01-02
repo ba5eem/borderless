@@ -8,6 +8,9 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.21.3', date: '2027-01-02', title: 'Your Claude key, all at once', items: [
+    ['fixed', 'While a Claude key from an older version or a backup was still being encrypted, Ask was offered but “Refine with AI” said you had no key. Now every feature gets the key at the same moment.'],
+  ] },
   { version: '1.21.2', date: '2027-01-02', title: 'Breaks that are breaks', items: [
     ['better', 'A break now starts by itself and lasts its five minutes: a minute of breathing, a stretch, then something else to do each minute. It cannot be skipped, closed or put off, and a reload does not end it.'],
     ['better', 'A break still waits while you are typing or have a window open. How often breaks come, how long they are, and whether you want them at all is under Focus.'],

@@ -4445,6 +4445,38 @@ journey('Refine with AI: the words go in to read and change, can be put back, an
   clean(problems);
 });
 
+journey('a key still being encrypted is there for everything or for nothing: Refine with AI is offered as soon as Ask is', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  await signedIn(page);
+  // A key from before keys were encrypted, and its encryption held until the page says so.
+  await page.addInitScript(() => {
+    const real = crypto.subtle.encrypt.bind(crypto.subtle), w = window as unknown as { release?: () => void };
+    crypto.subtle.encrypt = async (...a) => { await new Promise<void>((r) => { w.release = r; }); return real(...a); };
+  });
+  await page.evaluate(() => new Promise<void>((done, fail) => {
+    const o = indexedDB.open('borderless');
+    o.onerror = () => fail(o.error);
+    o.onsuccess = () => {
+      const t = o.result.transaction('kv', 'readwrite');
+      t.objectStore('kv').put({ keyMode: 'device', apiKey: 'sk-ant-test-0000' }, 'settings');
+      t.oncomplete = () => { o.result.close(); done(); };
+    };
+  }));
+  await page.reload();
+  await signedIn(page);
+  await until(() => page.evaluate(() => 'release' in window), 'the key is being encrypted');
+  // The page is drawn again meanwhile.
+  await page.locator('header .search').fill('globex');
+  await page.getByText('Showing 1 of 11 companies').waitFor();
+  const ask = page.getByRole('button', { name: '✦ Ask' });
+  assert.equal(await ask.isVisible(), false, 'no key yet, for anything');
+  await page.evaluate(() => (window as unknown as { release(): void }).release());
+  await ask.waitFor();
+  await page.keyboard.press('Alt+Shift+KeyI');
+  await page.getByRole('dialog', { name: 'New issue' }).getByRole('button', { name: '✦ Refine with AI' }).waitFor();
+  clean(problems);
+});
+
 journey('the age filter, in the panel and the header, and a Where choice that stays in the panel (#510, #512)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await pick(page, 'Northwind Remote');
