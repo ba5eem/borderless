@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 
 const root = path.join(import.meta.dirname, '..');
 const need = createRequire(path.join(root, 'scanner', 'package.json'));
-const PARTS = ['background', 'bridge', 'filler'];
+const PARTS = ['background', 'bridge', 'filler', 'popup'];
 
 /** A site's address as a match pattern: its pages, whatever the port. Throws on anything that is not a plain http(s) origin. */
 export function sitePattern(site: string): string {
@@ -28,6 +28,7 @@ export async function buildExtension({ to = path.join(root, 'dist', 'extension')
   fs.rmSync(to, { recursive: true, force: true });
   fs.mkdirSync(to, { recursive: true });
   await build({ entryPoints: PARTS.map((p) => path.join(from, 'src', `${p}.ts`)), outdir: to, bundle: true, format: 'iife', target: 'chrome116', charset: 'utf8', legalComments: 'none', logLevel: 'warning' });
+  fs.copyFileSync(path.join(from, 'popup.html'), path.join(to, 'popup.html'));
   const manifest = JSON.parse(fs.readFileSync(path.join(from, 'manifest.json'), 'utf8'));
   manifest.version = /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(root, 'web', 'version.js'), 'utf8'))![1];
   const bridge = manifest.content_scripts.find((c: { js: string[] }) => c.js.includes('bridge.js'));

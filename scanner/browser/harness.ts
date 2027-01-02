@@ -246,7 +246,7 @@ export async function openApp(browser: Browser, base: string, { width = 1400, he
   const problems: Problems = { errors: [], outside: [] };
   await context.route('**/*', (route) => {
     const u = route.request().url();
-    if (u.startsWith(base + '/') || u.startsWith('blob:') || u.startsWith('data:')) return route.continue();
+    if (u.startsWith(base + '/') || u.startsWith('blob:') || u.startsWith('data:') || u.startsWith('chrome-extension:')) return route.continue();
     problems.outside.push(u);
     return route.abort('blockedbyclient');
   });

@@ -14,8 +14,9 @@ import { summaryControl } from './summary.ts';
 import { eligibility, textLabel } from './filters.ts';
 import { activityKey, foldSection, newsKey, profileKey, rolesTitle } from './fold.ts';
 import { projectBlock, projectBrief, projectKey } from './project.ts';
-import { FOR_ME_LABEL, listedShows, whereTally, whereControl, whereNote } from './where.ts';
-import { isRemoteRole, officeOnly, applyControl, jobFrom, quickApplyBtn } from './jobui.ts';
+import { FOR_ME_LABEL, listedShows, panelWhere, whereTally, whereControl, whereNote } from './where.ts';
+import { AGE_NAME, AGES, ageShows, daysOld } from './age.ts';
+import { ageSelect, isRemoteRole, applyControl, jobFrom, quickApplyBtn } from './jobui.ts';
 import { CATEGORIES, categoriesOf } from './categories.ts';
 import { postedLabel, PLATFORM as JOB_SYSTEMS, customizeResume, customizeTip } from './jobui.ts';
 import { AREAS, LEGACY_TABS, loadPrefs, savePrefs, viewFor, areaOf } from './nav.ts';
@@ -181,8 +182,9 @@ export async function startMobile(ctx: MobileContext) {
   const landing = createLanding({ kind: 'phone', label: (k: string) => TABS.find(([t]) => t === k)?.[1] ?? k, valid: (k: string) => TABS.some(([t]) => t === k) });
   const U: { tab: Area; filtersOpen: boolean; lim: number; charts: boolean; opp: string; intel: string; ahead?: boolean; askOpen?: boolean } = { tab: 'discover', filtersOpen: false, lim: 80, charts: false, opp: viewFor('opportunities', prefs), intel: viewFor('intelligence', prefs) };
   const pick = (view: string) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; savePrefs(prefs); update(); };
-  const M = { sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
-  const PS = { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false, showReported: false };
+  const M = { sort: 'best', age: 'all', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
+  const ownWhere = panelWhere(); // the Where choice made on a company's page (#510)
+  const PS = { roleCat: 'all', age: null as string | null, lim: 25, showClosed: false, showReported: false };
   const isHidden = (job: Job & { companies?: string[] | null }) => !!ctx.isHidden?.(job);
   const activeFilters = () => (Object.keys(FILTERS) as (keyof Filters)[]).filter((k) => k !== 'sort' && S[k] !== FILTERS[k]);
   const clearFilters = () => { Object.assign(S, FILTERS, { sort: S.sort }); U.lim = 80; update(); };
@@ -271,14 +273,15 @@ export async function startMobile(ctx: MobileContext) {
       (panel.firstChild as HTMLElement).replaceChildren(
         h('div', { class: 'fgrid' },
           sel('Role type', 'fCat', [['all', 'Any role type'], ...CATEGORIES.filter((c) => catCount[c.key]).map((c) => [c.key, `${c.label} · ${catCount[c.key]}`])]),
+          sel(AGE_NAME, 'fAge', AGES),
           sel('Stack', 'fTech', [['all', 'Any stack'], ...Object.keys(techCount).sort((a, b) => techCount[b] - techCount[a]).slice(0, 16).map((t) => [t, t])]),
           sel('Company size', 'fSize', [['all', 'Any size'], ...SIZES.map((s) => [s, s])]),
           sel('Remote model', 'fRemote', REMOTE_FILTER),
           // The job system filter set on the desktop comes along when you rotate (#149).
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${(JOB_SYSTEMS as Record<string, string>)[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
-        h('details', { class: 'fmore', open: U.askOpen || filtersOn(S).length > 0, ontoggle: (e: Event & { currentTarget: HTMLDetailsElement }) => { U.askOpen = e.currentTarget.open; } },
+        h('details', { class: 'fmore', open: U.askOpen || filtersOn(S).some((k) => k !== 'fAge'), ontoggle: (e: Event & { currentTarget: HTMLDetailsElement }) => { U.askOpen = e.currentTarget.open; } },
           h('summary', null, 'Has a role with: difficulty, time, match…'),
-          h('div', { class: 'fgrid' }, EFFORT_FILTERS.map(([key, name, opts]) => sel(name, key, opts)))),
+          h('div', { class: 'fgrid' }, EFFORT_FILTERS.filter(([key]) => key !== 'fAge').map(([key, name, opts]) => sel(name, key, opts)))),
         h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fListed', FOR_ME_LABEL), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fDirect', 'Applies direct'), tog('fWatch', '★ Watchlist'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
       const pool = C.filter((c) => hiringShows(c, S) && listedShows(ctx.nothing(c), S));
@@ -484,6 +487,7 @@ export async function startMobile(ctx: MobileContext) {
       if (M.hideApplied && mine.applied[p.id]) continue;
       if (!M.showHidden && (mine.hidden[p.id] || isHidden({ id: p.id, companies: p.companies }))) continue;
       if (M.newOnly && !isNew(p)) continue;
+      if (!ageShows(p, M.age)) continue;
       rows.push({ p, e, fit });
     }
     const rank = { yes: 0, maybe: 1, no: 2 };
@@ -503,7 +507,8 @@ export async function startMobile(ctx: MobileContext) {
       h('div', { class: 'chips' }, h('label', { style: { flex: 'none' } }, h('span', { class: 'vh' }, 'Sort'),
         h('select', { class: 'se', style: { height: '30px', fontSize: '13px', width: 'auto' }, onchange: (e: Event & { target: HTMLSelectElement }) => { M.sort = e.target.value; update(); } },
           [['best', 'Best match'], ['new', 'Newest'], ['company', 'Company']].map(([v, t]) => h('option', { value: v, selected: M.sort === v }, t)))),
-        scoredN ? tog('scored', 'Scored') : null, tog('newOnly', 'New'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden')));
+        scoredN ? tog('scored', 'Scored') : null, tog('newOnly', 'New'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden')),
+      ageSelect(M.age, (v) => { M.age = v; M.lim = 40; update(); }, 'se'));
     const body = h('div', { class: 'mlist' });
     let shown = 0;
     const moreBtn = h('button', { class: 'more', type: 'button', onclick: () => grow() });
@@ -703,15 +708,14 @@ export async function startMobile(ctx: MobileContext) {
       c.atsWarning ? h('div', { class: 'warn' }, icon('warn'), h('span', null, h('b', null, 'ATS warning. '), 'Applications go through a third-party platform; your résumé is parsed by software before a person sees it.')) : null);
     const hasBoard = c.tracked === 'board';
     const kpi = h('div', { class: 'kpi4' },
-      h('div', null, h('div', { class: 'k' }, 'Open'), h('div', { class: 'v' }, c.open ?? '?'),
-        // Office and on-site roles count as open but are never listed (#223).
-        d?.open?.length && d.open.some((j) => !isRemoteRole(j)) ? h('div', { class: 'mut', style: { fontSize: '11.5px' } }, `${d.open.filter(isRemoteRole).length} remote`) : null),
+      h('div', null, h('div', { class: 'k' }, 'Open'), h('div', { class: 'v' }, hasBoard && d?.open ? d.open.filter(isRemoteRole).length : c.open ?? '?')),
       h('div', null, h('div', { class: 'k' }, 'New 30d'), h('div', { class: 'v', style: { color: hasBoard ? 'var(--green2)' : 'var(--mut)' } }, hasBoard ? c.new30 : '–')),
       h('div', null, h('div', { class: 'k' }, 'Closed 30d'), h('div', { class: 'v', style: { color: hasBoard ? 'var(--red2)' : 'var(--mut)' } }, hasBoard ? c.closed30 : '–')),
       h('div', null, h('div', { class: 'k' }, 'Source'), h('div', { class: 'v', style: { fontSize: '13px', marginTop: '10px' } }, hasBoard ? 'Job board' : c.tracked === 'page' ? 'Careers pg' : 'None')));
 
     // Roles: the detail endpoint when loaded, else the open list from the last scan.
-    const roles: ProfileRole[] = d ? (d.open ?? []) : postsOf(c.id).map((x) => ({ ...x, state: 'open' as const }));
+    // Remote roles only, and the others count nowhere (#511).
+    const roles: ProfileRole[] = (d ? (d.open ?? []) : postsOf(c.id).map((x) => ({ ...x, state: 'open' as const }))).filter((j) => isRemoteRole(j) && ai.labelOf(j.id)?.scope !== 'onsite_or_hybrid');
     const geo = { yes: 0, maybe: 0, no: 0 };
     let anyReal = false;
     roles.forEach((j) => { const e = eligOf(j); geo[e.you]++; if (e.l.src !== 'text') anyReal = true; });
@@ -767,36 +771,39 @@ export async function startMobile(ctx: MobileContext) {
     // Roles list
     let rolesSec: HTMLElement | null = null;
     if (roles.length || hasBoard) {
-      const cats: Record<string, number> = {};
-      roles.forEach((j) => (j.cats ?? []).forEach((k) => { cats[k] = (cats[k] || 0) + 1; }));
       const reportedN = roles.filter((j) => isHidden({ id: j.id ?? null, url: j.url })).length;
-      const where = whereTally(profile());
-      const shownRoles = roles.filter((j) => (!PS.remoteOnly || isRemoteRole(j)) && (PS.showReported || !isHidden({ id: j.id ?? null, url: j.url })) && (PS.roleCat === 'all' || (j.cats ?? []).includes(PS.roleCat))
-        && (!isRemoteRole(j) || where.keep({ label: ai.labelOf(j.id), location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? j.limit ?? null })));
-      const hiddenOffice = roles.filter((j) => !isRemoteRole(j)).length;
-      const allOffice = PS.remoteOnly && roles.length > 0 && hiddenOffice === roles.length;   // #223
+      const pf = ownWhere.profile(profile()), where = whereTally(pf), age = PS.age ?? S.fAge, cats: Record<string, number> = {};
+      const placed = roles.filter((j) => where.keep({ label: ai.labelOf(j.id), location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? j.limit ?? null }));
+      const ofAge = placed.filter((j) => (PS.showReported || !isHidden({ id: j.id ?? null, url: j.url })) && ageShows(j, age, p.asOf));
+      // The role types count what the list would show (#511).
+      ofAge.forEach((j) => (j.cats ?? []).forEach((k) => { cats[k] = (cats[k] || 0) + 1; }));
+      const cat = PS.roleCat !== 'all' && cats[PS.roleCat] ? PS.roleCat : 'all';
+      const shownRoles = ofAge.filter((j) => cat === 'all' || (j.cats ?? []).includes(cat));
+      const undated = age === 'all' ? 0 : placed.filter((j) => daysOld(j, p.asOf) === null).length;
       rolesSec = sec('Open roles', null,
-        !allOffice && Object.keys(cats).length > 1 ? h('select', { class: 'se', style: { marginBottom: '6px' }, 'aria-label': 'Role type', onchange: (e: Event & { target: HTMLSelectElement }) => { PS.roleCat = e.target.value; renderProfile(); } },
-          h('option', { value: 'all' }, `Every role type · ${roles.length}`), CATEGORIES.filter((k) => cats[k.key]).map((k) => h('option', { value: k.key, selected: PS.roleCat === k.key }, `${k.label} · ${cats[k.key]}`))) : null,
+        roles.length ? h('div', { class: 'rpick' }, Object.keys(cats).length > 1 || cat !== 'all' ? h('select', { class: 'se', 'aria-label': 'Role type', onchange: (e: Event & { target: HTMLSelectElement }) => { PS.roleCat = e.target.value; renderProfile(); } },
+          h('option', { value: 'all' }, `Every role type · ${ofAge.length}`), CATEGORIES.filter((k) => cats[k.key]).map((k) => h('option', { value: k.key, selected: cat === k.key }, `${k.label} · ${cats[k.key]}`))) : null,
+          ageSelect(age, (v) => { PS.age = v; renderProfile(); }, 'se')) : null,
         // Above the roles, as on the desktop (#441).
-        roles.length && !allOffice ? h('div', { style: { margin: '8px 0' } }, whereControl(profile(), (patch: Partial<Profile>) => ai.updateProfile(patch).then(() => renderProfile()), where.hidden, { chips: true }),
-          whereNote(profile(), where.hidden) ? h('p', { class: 'hint' }, whereNote(profile(), where.hidden)) : null) : null,
+        roles.length ? h('div', { style: { margin: '8px 0' } }, whereControl(pf, (patch) => { ownWhere.set(profile(), patch.where); renderProfile(); }, where.hidden, { chips: true }),
+          whereNote(pf, where.hidden) ? h('p', { class: 'hint' }, whereNote(pf, where.hidden)) : null,
+          ownWhere.own() ? h('p', { class: 'hint' }, 'For this page only. ', h('button', { class: 'lk', type: 'button', onclick: () => { const own = ownWhere.own(); ownWhere.clear(); if (own) void ai.updateProfile({ where: own }).then(() => update()); } }, 'Use it in every list')) : null) : null,
         shownRoles.slice(0, PS.lim).map((j) => roleRow(j, c)),
         shownRoles.length > PS.lim ? h('button', { class: 'more', type: 'button', onclick: () => { PS.lim += 50; renderProfile(); } }, `Show more · ${shownRoles.length - PS.lim} left`) : null,
-        allOffice ? h('p', { class: 'hint' }, officeOnly(roles.length)) : null,
-        PS.remoteOnly && hiddenOffice && !allOffice ? h('p', { class: 'hint' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
+        !shownRoles.length && d ? h('p', { class: 'hint' }, roles.length ? 'No roles match these filters.' : 'No remote roles open right now.') : null,
+        undated ? h('p', { class: 'hint' }, `${undated} role${undated === 1 ? '' : 's'} with no known date left out.`) : null,
         reportedN ? h('p', { class: 'hint' }, PS.showReported ? `Showing ${reportedN} you reported or hid. ` : `${reportedN} you reported or hid, hidden. `,
           h('button', { class: 'lk', type: 'button', onclick: () => { PS.showReported = !PS.showReported; renderProfile(); } }, PS.showReported ? 'Hide them' : 'Show them')) : null,
         d?.closed?.length ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { PS.showClosed = !PS.showClosed; renderProfile(); } }, `${PS.showClosed ? 'Hide' : 'Show'} closed in 30 days (${d.closed.length})`) : null,
         PS.showClosed && d ? d.closed.map((j) => roleRow(j, c)) : null,
         !d ? h('div', { class: 'loading' }, 'Loading posted dates and links…') : null);
-      rolesSec.querySelector('h2')!.textContent = rolesTitle(shownRoles.length, roles.length || c.open);
+      rolesSec.querySelector('h2')!.textContent = rolesTitle(shownRoles.length, d ? roles.length : roles.length || c.open);
     } else if (c.tracked === 'page') {
       const pr = d?.page?.roles;
       const claude = ai.pageRoles(c);
       const list: { title: string; url?: string | null }[] | null | undefined = claude?.roles?.length ? claude.roles.map((r) => ({ title: r.title, url: claude.url })) : pr;
       rolesSec = sec('Open roles', tagUnk(claude ? 'Read by Claude' : 'Careers page'), list?.length ? list.map((r) => h('div', { class: 'role' }, h('a', { class: 'rt', href: safeUrl(r.url) ?? safeUrl(d?.page?.finalUrl) ?? safeUrl(d?.page?.url) ?? safeUrl(c.page?.url) ?? safeUrl(c.careers) ?? '#', target: '_blank', rel: 'noopener noreferrer' }, r.title, icon('ext'))))
-        : h('p', { class: 'src' }, d?.page?.none ? 'The careers page says there are no openings right now.' : 'The roles on this page could not be read without AI. Open the careers page to see them.'));
+        : h('p', { class: 'src' }, d?.page?.none ? 'The careers page says there are no openings right now.' : pr ? 'No open remote roles on its careers page right now. Ones in an office, and ones posted over a year ago, are left out.' : 'The roles on this page could not be read without AI. Open the careers page to see them.'));
     }
 
     const season = whenTheyHire(c, companies(), p);
@@ -989,7 +996,7 @@ export async function startMobile(ctx: MobileContext) {
     }
     if (!TABS.some(([k]) => k === hash) && byId().has(hash)) {
       if (!cur) render(false);
-      if (profId !== hash) { ctx.tracker?.viewCompany?.(hash); profId = hash; Object.assign(PS, { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false }); renderProfile(); profEl.scrollTop = 0; }
+      if (profId !== hash) { ctx.tracker?.viewCompany?.(hash); profId = hash; ownWhere.clear(); Object.assign(PS, { roleCat: 'all', age: null, lim: 25, showClosed: false }); renderProfile(); profEl.scrollTop = 0; }
       const first = !profEl.classList.contains('open');
       if (first) profBack = holdFocus();
       profEl.classList.add('open'); document.documentElement.style.overflow = 'hidden';

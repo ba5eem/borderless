@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { onlyYours, notInResume, gather, fit, fileName, roughCost } from '../../web/customize.ts';
-import { resumeDocx, resumeText, textDocx } from '../../web/resume-file.ts';
-import { resumePdf, notInPdf, pdfOf, readFont } from '../../web/resume-pdf.ts';
+import { linksIn, resumeDocx, resumeText, textDocx } from '../../web/resume-file.ts';
+import { fitPages, resumePdf, notInPdf, pdfOf, readFont } from '../../web/resume-pdf.ts';
 import { pdfText } from '../../web/pdf-text.ts';
 import { GlobalWorkerOptions } from '../../web/vendor/pdfjs/pdf.js';
 import { textOf } from '../../web/documents.ts';
@@ -220,4 +220,44 @@ test('the cost said before anything is sent: three rounds cost more than one, a 
     setActive({ provider: 'openrouter', strong: 'some/model' });
     assert.equal(roughCost(ai, sent), null);
   } finally { setActive(null); }
+});
+
+test('addresses are links in the PDF and the Word file, over the same words (#505)', async () => {
+  const at = (t: string) => linksIn(t).map((l) => l.href);
+  assert.deepEqual(at('jo@example.org | github.com/jo | www.jo.dev | +63 912 345 6789 | Cebu'), ['mailto:jo@example.org', 'https://github.com/jo', 'https://www.jo.dev/']);
+  assert.deepEqual(at('Live (https://a.example/x_(y)), and borderless.cyclebyte.dev. See GitHub.com/jo/app; done'), ['https://a.example/x_(y)', 'https://borderless.cyclebyte.dev/', 'https://github.com/jo/app']);
+  for (const t of ['Node.js, React.js and ASP.NET/C#', 'Socket.io, Vue.js/Nuxt, main.py', 'Worked at Booking.com on v2.0', 'e.g. 3.5/5 or U.S. clients', '@jo on X', 'javascript:alert(1)']) assert.deepEqual(at(t), [], t);
+  const r = onlyYours(draft({ contact: ['jordan@samplemail.org', 'github.com/jordan'], other: [{ title: 'Projects', items: ['Conspectus, maps & alerts: conspectus.example.dev/a?b=1&c=(2).'] }] }), ORIGINAL).resume;
+  const raw = Buffer.from(resumePdf(r)).toString('latin1');
+  assert.deepEqual([...raw.matchAll(/\/URI \(((?:\\.|[^\\)])*)\)/g)].map((m) => m[1].replace(/\\(.)/g, '$1')), ['mailto:jordan@samplemail.org', 'https://github.com/jordan', 'https://conspectus.example.dev/a?b=1&c=(2)']);
+  for (const m of raw.matchAll(/\/Rect \[(\S+) (\S+) (\S+) (\S+)\]/g)) assert.ok(+m[1] >= 50 && +m[1] < +m[3] && +m[3] <= 562 && +m[2] < +m[4], m[0]);
+  const doc = resumeDocx(r), xml = Buffer.from(doc).toString('utf8');
+  assert.match(xml, /<w:hyperlink r:id="rLink3"[^>]*><w:r>.*?conspectus\.example\.dev\/a\?b=1&amp;c=\(2\)<\/w:t>/);
+  assert.match(xml, /Id="rLink3"[^>]*Target="https:\/\/conspectus\.example\.dev\/a\?b=1&amp;c=\(2\)" TargetMode="External"/);
+  const plain = (t: string) => t.replace(/\s+/g, ' ');
+  assert.equal(plain(await textOf('r.docx', doc as any)), plain(resumeText(r)), 'the text is what it was');
+  assert.match(await readBack(resumePdf(r)), /maps & alerts: conspectus\.example\.dev/);
+});
+
+test('a résumé is set closer together to fit, and one that is too long says how long (#505)', async () => {
+  const of = (jobs: number) => onlyYours(draft({ experience: Array.from({ length: jobs }, () => ({ role: 'Backend Engineer', company: 'Umbrella Health', location: 'Lisbon', dates: '2020', bullets: Array(4).fill('Built a Node.js billing API for 2,000,000 invoices a month.') })) }), ORIGINAL).resume;
+  const count = (r: ResumeParts, tight: 0 | 1 | 2) => Number(/\/Count (\d+)/.exec(Buffer.from(resumePdf(r, null, tight)).toString('latin1'))![1]);
+  assert.deepEqual(await fitPages(of(2), 1), { tight: 0, took: 1 }, 'nothing changes when it fits');
+  const snug = of(6), s = await fitPages(snug, 1);
+  assert.equal(count(snug, 0), 2); assert.ok(s.tight > 0); assert.equal(s.took, 1); assert.equal(count(snug, s.tight), 1);
+  const long = await fitPages(of(30), 1);
+  assert.ok(long.took > 1 && long.tight === 2);
+  // No letter under nine points, in either file.
+  assert.ok([...Buffer.from(resumePdf(snug, null, 2)).toString('latin1').matchAll(/\/F\d (\S+) Tf/g)].every((m) => +m[1] >= 9));
+  assert.ok([...Buffer.from(resumeDocx(snug, 2)).toString('utf8').matchAll(/<w:sz w:val="(\d+)"/g)].every((m) => +m[1] >= 18));
+});
+
+test('rounds with a length: the next one hears how long the draft is, and one that fits wins over a better score (#505)', async () => {
+  const jobs = (n: number) => draft({ experience: Array.from({ length: n }, () => ({ ...draft().experience[0], bullets: Array(8).fill(draft().experience[0].bullets[0]) })) });
+  const drafts = [jobs(30), jobs(2), jobs(30)], told: (EarlierDraft | null)[] = [], scores = [40, 95, 60, 95];
+  const r = await fit({ texts: [ORIGINAL], posting: POSTING, pages: 1, count: fitPages, score: async () => ({ score: scores.shift()!, missing: [], notes: [] }) as AtsDigest,
+    write: async (earlier) => { told.push(earlier); return { resume: drafts.shift()!, missing: [], conflicts: [], usd: 0 }; } });
+  assert.ok(told[1]!.pages! > 1); assert.equal(told[2]!.pages, undefined, 'the second fits');
+  assert.deepEqual([r.score, r.size!.took], [60, 1]);
+  assert.equal((await fit({ texts: [ORIGINAL], posting: POSTING, score: async () => ({ score: 95, missing: [], notes: [] }) as AtsDigest, write: async () => ({ resume: draft(), missing: [], conflicts: [], usd: 0 }) })).size, null);
 });

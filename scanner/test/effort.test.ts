@@ -12,7 +12,7 @@ const role = (o: Partial<EffortRole> = {}): EffortRole => ({ id: 1, title: 'Soft
 const small = { sizeIdx: 1, size: '11-50', open: 3 }, big = { sizeIdx: 6, size: '10000+', open: 300 }, unsized = { sizeIdx: 7, size: 'unknown', open: null };
 const profile = { stack: ['React', 'Postgres', 'NodeJS'], level: 'senior', categories: [], languages: [], citizenship: [], livesIn: 'Cebu, Philippines' } as unknown as SomeProfile;
 const ctx: EffortContext = { profile, today: TODAY };
-const off: EffortFilters = { fDiff: 'all', fDegree: 'all', fYears: 'all', fLetter: 'all', fTest: 'all', fTime: 'all', fMatch: 'all', fPlace: 'all' };
+const off: EffortFilters = { fDiff: 'all', fDegree: 'all', fYears: 'all', fLetter: 'all', fTest: 'all', fTime: 'all', fMatch: 'all', fPlace: 'all', fAge: 'all' };
 const diff = (r: EffortRole, c = small) => scoreRole(r, c, ctx).difficulty.value!;
 
 test('what a posting asks makes it harder; a big employer alone does not make it hard', () => {
@@ -88,6 +88,9 @@ test('filters: one role must pass them all; an unread posting passes none that a
   assert.ok(!pass(role({ asks: asks({ degree: { level: 'master', need: 'required' } }) }), { fDegree: 'bachelor' }));
   assert.ok(pass(role({ asks: asks({ test: 'test' }) }), { fTest: 'yes' }));
   assert.ok(pass(role(), { fPlace: 'worldwide' }) && !pass(role({ location: 'Remote, Germany only', limit: { where: 'Germany' } }), { fPlace: 'you' }));
+  // Posted in the last day (#512): the employer's day goes before the first-seen one, and an unknown day is not new.
+  assert.ok(pass(role(), { fAge: '1' }) && !pass(role({ posted: '2026-12-20' }), { fAge: '7' }) && pass(role({ posted: '2026-12-20' }), { fAge: '14' }));
+  assert.ok(!pass(role({ asks: asks({ baseline: true }) }), { fAge: '30' }) && !pass(role({ asks: null }), { fAge: '30' }));
   assert.ok(!pass(role({ asks: asks({ cover: 'asked' }) }), { fTime: '30' }) && pass(role(), { fTime: '15' }));
 });
 

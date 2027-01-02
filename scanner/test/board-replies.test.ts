@@ -139,6 +139,31 @@ test('one careers page that cannot be saved costs that page, not the scan (#454)
   await db.query('ALTER TABLE page_snapshots DROP CONSTRAINT refuses');
 });
 
+test('the day of each Zoho role is read once from its own page, and one opened over a year ago is not listed (#503)', { skip }, async () => {
+  const at = 'https://acme.zohorecruit.com/jobs/Careers', ids = ['687437000017888001', '687437000017888002', '687437000017888003'], day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+  const jobs = ids.map((id, i) => ({ Remote_Job: true, Posting_Title: `Engineer ${'ABC'[i]}`, id, Publish: true })), opened: Record<string, string> = { [ids[0]]: day(900), [ids[1]]: day(5) };
+  const asked: string[] = [];
+  answer = (u) => { const id = ids.find((x) => u.pathname.endsWith(x)); if (id) asked.push(id); return html(id ? (opened[id] ? `\\x22Date_Opened\\x22:\\x22${opened[id].replaceAll('-', '\\-')}\\x22` : '') : `<input value="${JSON.stringify(jobs).replaceAll('"', '&#34;')}" id="jobs">`); };
+  await syncCatalog(db, [co('zoho')], { zoho: { boards: [], careers_page: { url: at } } });
+  await runScan(db, { ...quiet, only: ['zoho'] });
+  assert.deepEqual([...asked].sort(), ids);
+  assert.deepEqual((await companyDetail(db, 'zoho'))!.page!.roles!.map((r) => [r.title, r.posted]), [['Engineer B', day(5)], ['Engineer C', null]], 'no day found is not old');
+  await runScan(db, { ...quiet, only: ['zoho'] });
+  assert.equal(asked.length, 3, 'not read again');
+});
+
+test('what the employer’s own page says about the office fills in where its postings say nothing (#508)', { skip }, async () => {
+  await syncCatalog(db, [co('stripe'), co('other')], { stripe: board('greenhouse', 'stripe'), other: board('greenhouse', 'other') });
+  const job = (id: number, title: string, place: string) => ({ id, title, absolute_url: `https://x.test/${id}`, location: { name: place } });
+  answer = () => json({ jobs: [job(1, 'Frontend Engineer', 'N/A'), job(2, 'Support Agent', 'Remote in Ireland'), job(3, 'Engineer (Remote)', 'N/A')] });
+  await runScan(db, { ...quiet, only: ['stripe', 'other'] });
+  const { rows } = await db.query(`SELECT b.token, p.external_id AS id, p.workplace FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.token IN ('stripe', 'other') ORDER BY 1, 2`);
+  const of = (t: string) => rows.filter((r) => r.token === t).map((r) => r.workplace);
+  assert.deepEqual([of('stripe')[0], of('other')[0]], ['hybrid', null], 'only for the board that was checked');
+  assert.ok(of('stripe').slice(1).every((w) => w !== 'hybrid'), 'one that says remote stays remote');
+  assert.deepEqual((await companyDetail(db, 'stripe'))!.open.map((j) => j.title).sort(), ['Engineer (Remote)', 'Support Agent'], 'an office role is in no list (#511)');
+});
+
 test('a careers page longer than is read does not say there are no openings (#455)', { skip }, async () => {
   await syncCatalog(db, [co('long'), co('short')], { long: { boards: [], careers_page: { url: 'https://long.example/careers' } }, short: { boards: [], careers_page: { url: 'https://short.example/careers' } } });
   answer = (u) => html(`<p>There are currently no open positions in sales.</p>${u.hostname === 'long.example' ? '<i></i>'.repeat(450_000) : ''}`);

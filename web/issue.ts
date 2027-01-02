@@ -13,11 +13,19 @@ import type { Camera } from './capture.ts';
 import type { Kid } from './dom.ts';
 import type { Pick as Picked } from './picker.ts';
 
-export interface IssueContext { signedIn(): boolean; page?(): string }
+export interface IssueContext {
+  signedIn(): boolean;
+  page?(): string;
+  /** Your Claude key, or '': Refine with AI asks Claude Haiku with it (#514). */
+  getKey?(): string;
+  addSpend?(usd: number): unknown;
+}
+/** What the server said about an issue it filed. */
+interface Filed { issue: { url: string; number: number }; already?: boolean }
 /** A picked part of the page, with what you wrote about it. */
 type PagePick = Picked & { note?: string };
 /** The issue being written. Pictures are data URLs. */
-interface IssueDraft { kind: string; tags: string[]; /** Typed as a tag, not added yet. */ tagText: string; title: string; body: string; picks: PagePick[]; pictures: string[]; /** Names this draft to the server, so that pressing twice files it once. */ ref: string; /** It was sent before, and may have arrived. */ again: boolean }
+interface IssueDraft { kind: string; tags: string[]; /** Typed as a tag, not added yet. */ tagText: string; title: string; body: string; picks: PagePick[]; pictures: string[]; /** Names this draft to the server, so that pressing twice files it once. */ ref: string; /** It was sent before, and may have arrived. */ again: boolean; /** What you wrote, while the form shows Claude's version of it. */ original?: { title: string; body: string } | null; /** What Claude last gave, so that the same text is not sent to it again. */ refined?: string }
 type KeyPress = Pick<KeyboardEvent, 'code' | 'altKey' | 'shiftKey' | 'metaKey' | 'ctrlKey'>;
 type InputEventOf<E> = Event & { target: E };
 
@@ -54,12 +62,30 @@ export function toast(content: Kid, { ms = 3500 } = {}) {
   return el;
 }
 
+/** Sends an issue to the server, which files it. An error says with `lost` when no answer tells what became of it, so it may have arrived (#492). */
+export async function sendIssue(issue: object): Promise<Filed> {
+  let lost = true;
+  try {
+    const r = await fetch('/api/issues', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(issue) });
+    const data = await r.json().catch(() => ({}));
+    lost = r.status === 502 || r.status === 504;
+    if (!r.ok) throw new Error(data.error || `The server answered ${r.status}`);
+    return data;
+  } catch (err) { throw Object.assign(err as Error, { lost }); }
+}
+
+// Refine before filing (#514): your choice, kept in this browser.
+const AUTO_KEY = 'borderless.refineIssues';
+const autoOn = () => { try { return localStorage.getItem(AUTO_KEY) === '1'; } catch { return false; } };
+const setAuto = (on: boolean) => { try { if (on) localStorage.setItem(AUTO_KEY, '1'); else localStorage.removeItem(AUTO_KEY); } catch { /* it holds for this page only */ } };
+
 /** ctx: { signedIn() → bool, page() → where in the app, e.g. "matrix" or a company id }. */
 export function createIssueForm(ctx: IssueContext) {
   const dialog = h('dialog', { class: 'settings issue-dlg', 'aria-label': 'New issue' });
   // Kept for the phone layout and older callers; the desktop opens the form from the menu.
   const button = h('button', { class: 'sg sm issue-btn', type: 'button', title: `Report a bug or suggest something (${SHORTCUT})`, hidden: true, onclick: () => open() }, '+ New issue');
-  let busy = false;
+  let busy = false, auto = autoOn();
+  const sameText = (d: { title: string; body: string }) => `${d.title}\n${d.body}`;
   // What you have typed and picked stays while you pick, and until the issue is filed.
   const fresh = (): IssueDraft => ({ kind: 'bug', tags: [], tagText: '', title: '', body: '', picks: [], pictures: [], ref: newId(), again: false });
   let draft = fresh();
@@ -69,7 +95,7 @@ export function createIssueForm(ctx: IssueContext) {
   function draw(note = '', { picked = false } = {}) {
     const kind = h('select', { class: 'inp', id: 'is-kind', 'aria-label': 'Kind', onchange: (e: InputEventOf<HTMLSelectElement>) => { draft.kind = e.target.value; } },
       KINDS.map(([k, t]) => h('option', { value: k, selected: draft.kind === k }, t)));
-    const title = h('input', { class: 'inp', id: 'is-title', maxlength: 120, required: true, placeholder: 'Short summary', autocomplete: 'off', value: draft.title, oninput: (e: InputEventOf<HTMLInputElement>) => { draft.title = e.target.value; } });
+    const title = h('input', { class: 'inp', id: 'is-title', maxlength: 120, required: !(auto && ctx.getKey?.()), placeholder: 'Short summary', autocomplete: 'off', value: draft.title, oninput: (e: InputEventOf<HTMLInputElement>) => { draft.title = e.target.value; } });
     const body = h('textarea', { class: 'inp', id: 'is-body', rows: 6, maxlength: 5000, placeholder: 'What happened, what you expected, or what you would like', oninput: (e: InputEventOf<HTMLTextAreaElement>) => { draft.body = e.target.value; } });
     body.value = draft.body;
     // Tags (#424): pressed ones go with the issue as labels. Redrawn by themselves, so what you type elsewhere stays.
@@ -101,6 +127,38 @@ export function createIssueForm(ctx: IssueContext) {
     }
     drawTags();
     const status = h('p', { class: 'snote', role: 'status', hidden: !note }, note);
+    const tell = (text: string) => { status.hidden = !text; status.textContent = text; };
+    /** Claude Haiku tidies the words (#514). They go into the form, to read, change or put back; nothing is filed here. True when they are there. */
+    async function refine(): Promise<boolean> {
+      const key = ctx.getKey?.() ?? '', mine = draft, was = { title: draft.title, body: draft.body };
+      if (!key || busy) return false;
+      if (!sameText(was).trim()) { tell('Write something first.'); return false; }
+      busy = true; form.classList.add('refining');
+      for (const b of [submit, ai.button]) b.disabled = true;
+      title.readOnly = body.readOnly = true;
+      tell('✦ Claude is tidying it…');
+      let text = '', done = false;
+      const [{ makeClient, refineIssue, describeError }, { redact }] = await Promise.all([import('./claude.ts'), import('./redact.ts')]).catch(() => [{}, {}] as never);
+      try {
+        if (!refineIssue) throw new Error('This part could not be loaded. Check your connection.');
+        const r = await refineIssue(await makeClient(key, 'anthropic'), { kind: KINDS.find(([k]) => k === mine.kind)?.[1] ?? mine.kind, ...was }, { signal: AbortSignal.timeout(60_000) });
+        ctx.addSpend?.(r.usd);
+        if (!r.title.trim() || !(r.body.trim() || !was.body.trim())) throw new Error('The answer was empty.');
+        mine.original ??= was;
+        Object.assign(mine, { title: r.title, body: r.body, refined: sameText(r) });
+        text = `✦ Refined by Claude ($${r.usd.toFixed(4)}). Read it over: you can change it, or go back to what you wrote.`; done = true;
+      } catch (err) {
+        if ((err as { usd?: number })?.usd) ctx.addSpend?.((err as { usd: number }).usd);
+        text = `Claude could not refine it: ${describeError ? redact((await describeError(err)).text, [key]) : (err as Error).message} You can file it as it is.`;
+      } finally { busy = false; }
+      if (draft === mine && dialog.open) draw(text);
+      return done;
+    }
+    const ai = { button: h('button', { class: 'sg sm', type: 'button', title: 'Claude Haiku tidies the title and description, with your own key (about $0.001)', onclick: () => refine() }, '✦ Refine with AI') };
+    const revert = draft.original ? h('button', { class: 'lk', type: 'button', onclick: () => { Object.assign(draft, draft.original, { original: null }); draft.refined = sameText(draft); draw('This is what you wrote.'); } }, 'Back to what I wrote') : null;
+    const refineRow = ctx.getKey?.() ? h('div', { class: 'row refine-row' }, ai.button, revert,
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: auto, onchange: (e: InputEventOf<HTMLInputElement>) => { auto = e.target.checked; setAuto(auto); title.required = !auto; } }), ' Refine before filing'))
+      : h('p', { class: 'mut hint' }, 'With a Claude key (☰ More → ✦ AI), Claude can tidy the wording here before you file.');
     const submit = h('button', { class: 'sg on', type: 'submit', title: `File it (${SUBMIT_SHORTCUT})` }, 'File issue');
     const add = async (files: Iterable<File>) => {
       let bad = '';
@@ -126,22 +184,24 @@ export function createIssueForm(ctx: IssueContext) {
     const form = h('form', { class: 'sform', onsubmit: async (e: SubmitEvent) => {
       e.preventDefault();
       if (busy || !addOwn()) return; // a tag typed but not added goes along
+      // Refined first when you asked for that, and shown: you press File once more when it reads right. A failed try files nothing either, and is not repeated.
+      if (auto && !draft.again && ctx.getKey?.() && draft.refined !== sameText(draft)) {
+        const tried = sameText(draft);
+        if (!await refine()) draft.refined = tried;
+        return;
+      }
       busy = true; submit.disabled = true; status.hidden = false; status.textContent = 'Filing…';
       const mine = draft, again = draft.again;
-      let lost = true; // no answer says what became of it, so it may have arrived (#492)
       try {
         const pictures = [...draft.pictures];
         const items = draft.picks.map(({ shot, shooting, ...p }) => (shot ? { ...p, picture: pictures.push(shot) - 1 } : p));
         const context = items.length || pictures.length ? { ...environment(), items } : null;
-        const r = await fetch('/api/issues', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: draft.kind, tags: draft.tags, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context, pictures, ref: draft.ref, again }) });
-        const data = await r.json().catch(() => ({}));
-        lost = r.status === 502 || r.status === 504;
-        if (!r.ok) throw new Error(data.error || `The server answered ${r.status}`);
+        const data = await sendIssue({ kind: draft.kind, tags: draft.tags, title: draft.title, body: draft.body, page: ctx.page?.() ?? '', context, pictures, ref: draft.ref, again });
         draft = fresh();
         dialog.close();
         toast([h('strong', null, data.already ? `Your first try had arrived, as #${data.issue.number}` : `Filed as #${data.issue.number}`), ' ', h('a', { href: data.issue.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')]);
       } catch (err) {
+        const lost = !!(err as { lost?: boolean }).lost;
         mine.again = again || lost;
         status.textContent = `${lost ? 'No answer' : 'Not filed'}: ${(err as Error).message}`;
         submit.disabled = false;
@@ -155,6 +215,7 @@ export function createIssueForm(ctx: IssueContext) {
           h('div', { class: 'row new-tag' }, ownTag, h('button', { class: 'sg sm', type: 'button', onclick: () => { addOwn(); ownTag.focus(); } }, 'Add tag'))),
         h('label', { class: 'fld', for: 'is-title' }, h('span', { class: 'lbl' }, 'Title'), title),
         h('label', { class: 'fld', for: 'is-body' }, h('span', { class: 'lbl' }, 'Description'), body),
+        refineRow,
         picks,
         h('div', { class: 'row' }, submit, h('span', { class: 'mut hint' }, `${SUBMIT_SHORTCUT} files it. Filed as a public GitHub issue; don’t include personal details.`))));
     dialog.replaceChildren(

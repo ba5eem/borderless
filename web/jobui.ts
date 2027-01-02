@@ -4,6 +4,7 @@
 // Open posting, Read, Prep timer, Open in Éleve, Applied and what came back (#72, #74, #77).
 
 import { h, safeUrl, fmtDay } from './dom.ts';
+import { AGE_NAME, AGE_TIP, AGES } from './age.ts';
 import { limitOf, limitText } from './avoid.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
 import { OUTCOMES, REJECT_WHY, durText, agoText, eventsOf, outcomePick, outcomeText } from './tracker.ts';
@@ -116,6 +117,10 @@ export function postedLabel(j: Dated): { text: string; tip: string; source: Post
   return { text: fmtDay(day), tip: 'Posted date from the job board.', source };
 }
 
+/** The choice of how recent a role must be (#512), the same in every list. */
+export const ageSelect = (age: string, pick: (age: string) => void, cls = 'se sm') => h('select', { class: cls, 'aria-label': AGE_NAME, title: AGE_TIP, 'data-age': '', onchange: (e: Event & { target: HTMLSelectElement }) => pick(e.target.value) },
+  AGES.map(([v, t]) => h('option', { value: v, selected: age === v }, t)));
+
 // ---------- coverage (issue #132) ----------
 const when = (t: IsoTime | null) => (t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 /** What a company's numbers rest on: when its board or careers page was last read, and how that went. */
@@ -148,8 +153,6 @@ export function workplaceOf(j: Pick<Job, 'workplace' | 'location'> | null | unde
 }
 /** For "Remote only": hides hybrid and office roles; a role with no workplace stated stays. */
 export const isRemoteRole = (j: Pick<Job, 'workplace' | 'location'> | null | undefined) => { const w = workplaceOf(j); return w !== 'hybrid' && w !== 'onsite'; };
-/** Why a company with open roles lists none (#223): every one is in an office. */
-export const officeOnly = (n: number) => `All ${n.toLocaleString('en-US')} open role${n === 1 ? ' is' : 's are'} in an office, on-site or hybrid, so none are listed: Borderless lists remote roles only. The Where filter cannot change that.`;
 
 // ---------- remote limits (issue #83) ----------
 const norm = (s: unknown) => String(s || '').toLowerCase().trim();

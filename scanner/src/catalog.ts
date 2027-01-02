@@ -9,7 +9,7 @@ import { syncCatalog } from './sync.ts';
 import { exclusions } from './curate.ts';
 import { keepLastGood } from './discover.ts';
 import { ownEntries } from './ownboards.ts';
-import type { Day, IsoTime } from '../../web/types.ts';
+import type { Day, IsoTime, Workplace } from '../../web/types.ts';
 import type { BoardEntry, BoardOverride, CompanyLinks, JobBoards, Pool, Queryable, SeedCompany } from './types.ts';
 
 /** The owner's own check of a company's worldwide status, as company_edits.worldwide holds it. */
@@ -48,6 +48,10 @@ const readJson = <T>(p: string, fallback: { companies?: Record<string, T> }): { 
 export const readManualExclusions = () => readJson<string>(repoFile('data', 'company_exclusions.json'), {}).companies ?? {};
 /** Hand-checked corrections of found boards (see discover.ts applyOverride). */
 export const readOverrides = () => readJson<BoardOverride>(repoFile('data', 'job_board_overrides.json'), {}).companies ?? {};
+/** An employer's own rule about the office, which its postings leave out (#508). */
+export interface OfficePolicy { workplace: Exclude<Workplace, 'remote'>; url: string; quote: string; checked_on: Day }
+/** By board, as platform:token. */
+export const readOfficePolicies = (): Record<string, OfficePolicy> => { const p = repoFile('data', 'office_policies.json'); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')).boards ?? {} : {}; };
 /** Culture page, news feeds and headquarters per company, from `cli.js enrich`. */
 export const companyLinksPath = () => process.env.COMPANY_LINKS_FILE || repoFile('data', 'company_links.json');
 export const readCompanyLinks = () => readJson<CompanyLinks>(companyLinksPath(), {}).companies ?? {};

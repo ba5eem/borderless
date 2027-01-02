@@ -52,7 +52,7 @@ summary.evh:hover strong { text-decoration: underline; }
 .wi .wt { min-width: 0; } .wi .wt .fx { margin-left: 6px; }
 .wi .wd { font-size: 11px; }
 .wmeta { margin: 6px 0 0; }
-.wnote { color: var(--fg2); }
+.wnote, .wown { color: var(--fg2); }
 .wquiet { margin-top: 14px; } .wquiet > summary { cursor: pointer; color: var(--fg2); font-weight: 600; }
 
 /* Compare */
@@ -248,7 +248,7 @@ aside > section > .fold > summary { margin: 0 -16px; padding: 9px 16px; border-b
 aside > section > .fold > summary:hover { background: var(--hover); }
 aside > section > .fold > summary .h { color: var(--fg); font-weight: 700; margin: 0; }
 aside > section > .fold > .fold-body { padding: 10px 0 18px; }
-.where-top { margin: 6px 0; } .where-top .wnote { display: block; margin-top: 4px; }
+.where-top { margin: 6px 0; } .where-top .wnote, .where-top .wown { display: block; margin-top: 4px; }
 .about-co > :first-child { margin-top: 0; }
 .pj p { margin: 0 0 8px; line-height: 1.5; } .pj-t { margin: 10px 0 4px; font-size: 15px; } .pj-steps, .pj-show { margin: 6px 0 10px; padding-left: 20px; line-height: 1.5; } .pj-steps li { margin: 4px 0; } .row-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .ats-tips ul { margin: 4px 0 6px; padding-left: 18px; } .ats-tips li { margin: 4px 0; } .ats-tips .sg { margin-bottom: 4px; }

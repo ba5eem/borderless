@@ -18,7 +18,7 @@ import { NOTE } from '../disc-ui.ts';
 import { textDocx } from '../resume-file.ts';
 import { DETAIL_FIELDS, LINK_NAME, detailsCount, detailsMissing, knownDetails, suggestDetails, wrongLinks } from './details.ts';
 import { FROM_LABEL, WORK, blocks, learned, toSend, type Filled } from './fill.ts';
-import { CHANNEL, cannotFill, packetOf, type FillReport, type FromExtension, type FromPage, type PacketFile } from './packet.ts';
+import { CHANNEL, FILLS, cannotFill, packetOf, type FillReport, type FromExtension, type FromPage, type PacketFile } from './packet.ts';
 import { followed, prepareMany, prepareOne, type PrepareContext } from './batch.ts';
 import { STATUS, alreadyApplied, nextStep, readiness, type Check, type NextStep, type Readiness, type Status } from './ready.ts';
 import { logged, type ApplyStore } from './store.ts';
@@ -27,7 +27,7 @@ import type { Documents } from '../documents.ts';
 import type { Kid } from '../dom.ts';
 import type { Tracker } from '../tracker.ts';
 import type { Doc, Job, JobRecord, PostingDetail, PostingForm, SomeProfile } from '../types.ts';
-import type { Details, Prepared } from './types.ts';
+import type { Details, HowTo, Prepared } from './types.ts';
 
 export interface QuickApplyContext {
   store: ApplyStore;
@@ -119,6 +119,45 @@ export function createQuickApply(ctx: QuickApplyContext) {
     if (!packet) { toast(cannotFill(p, s.approved) ?? 'This application cannot be handed to the extension.', { ms: 8000 }); return; }
     tell({ type: 'fill', packet });
   }
+
+  // ---------- what happens once the form opens (#506) ----------
+  const GET_IT = 'https://github.com/ba5eem/borderless/blob/main/docs/QUICK-APPLY.md#installing-it', onPhone = () => matchMedia('(pointer: coarse)').matches;
+  const systemOf = (p: Prepared) => (p.system && Object.hasOwn(SYSTEMS, p.system) ? SYSTEMS[p.system].name : 'this employer');
+  const FORMS = FILLS.map((k) => SYSTEMS[k].name).join(' and ');
+  /** Why the form opens empty, in words; null where the extension fills it. */
+  function byHand(p: Prepared): Kid {
+    if (!cannotFill(p, true)) return filler || onPhone() ? null : ['The Borderless browser extension can fill this form for you, and it is not in this browser. ', h('a', { href: GET_IT, target: '_blank', rel: 'noopener noreferrer' }, 'How to get it ↗')];
+    if (p.form || (p.system && !(FILLS as readonly string[]).includes(p.system))) return `The form of ${systemOf(p)} opens empty: ${filler ? `the Borderless extension fills only ${FORMS} forms, so its button does nothing there` : `nothing can fill it for you, as the Borderless extension knows only ${FORMS} forms`}.`;
+    return 'This form opens empty: it could not be read here, so nothing can fill it for you.';
+  }
+  const how = h('dialog', { class: 'settings qa-how', 'aria-label': 'What happens next' });
+  document.body.append(how);
+  /** The steps from here to an application that is sent, and the button that starts them. go: what that button does; href: where it leads, when you fill the form yourself. */
+  function showSteps(p: Prepared, kind: HowTo, go: () => unknown, href: string | null) {
+    const steps: Kid[] = kind === 'fill' ? [
+      ['Press ', h('strong', null, 'Open the form and fill it'), '. It opens in a new tab.'],
+      'Wait a few seconds there. The extension puts your answers in by itself: you need not press its icon.',
+      'A box in the corner says what it filled, and what is left for you. Read the form and do the rest.',
+      ['Press the form’s own ', h('strong', null, 'Submit'), ' button. Borderless never does.'],
+      ['Come back here and press ', h('strong', null, 'I sent it'), '.'],
+    ] : [
+      ['Press ', h('strong', null, 'Open the form'), '. It opens in a new tab, empty.'],
+      [onPhone() ? 'Go back and forth between the two' : 'Put the two side by side', ': here, each answer has ', h('strong', null, 'Copy'), ' beside it; paste it into its box there.'],
+      ['Attach your résumé there. ', h('strong', null, 'Download'), ' is at the bottom here once the form is open.'],
+      ['Press the form’s own ', h('strong', null, 'Submit'), ' button. Borderless never does.'],
+      ['Come back here and press ', h('strong', null, 'I sent it'), '.'],
+    ];
+    const done = () => { how.close(); go(); };
+    const hide = h('input', { type: 'checkbox', checked: !!D().quiet?.includes(kind), onchange: (e: Event & { target: HTMLInputElement }) => { void store.setQuiet(kind, e.target.checked); } });
+    how.replaceChildren(h('div', { class: 'shead' }, h('h2', { class: 'h' }, kind === 'fill' ? 'The extension fills the form' : 'You fill in the form'), h('button', { class: 'jb', type: 'button', onclick: () => how.close() }, 'Close')),
+      h('div', { class: 'sform' }, kind === 'hand' ? h('p', { class: 'qa-why' }, byHand(p) ?? 'You fill this one in yourself.') : null,
+        h('ol', { class: 'qa-todo' }, steps.map((x) => h('li', null, x))),
+        h('div', { class: 'row' }, href ? h('a', { class: 'sg on', href, target: '_blank', rel: 'noopener noreferrer', onclick: done }, 'Open the form ↗') : h('button', { class: 'sg on', type: 'button', onclick: done }, 'Open the form and fill it'),
+          h('label', { class: 'chk' }, hide, ' Don’t show this again'))));
+    how.showModal();
+    how.querySelector<HTMLElement>('.sg.on')?.focus();
+  }
+  const quiet = (kind: HowTo) => !!D().quiet?.includes(kind);
 
   // ---------- making them ready ----------
   const prep: PrepareContext = {
@@ -388,6 +427,9 @@ export function createQuickApply(ctx: QuickApplyContext) {
     const formLink = (cls: string, text: string, onclick: () => unknown) => h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', onclick }, text);
     // With the extension here, and a form it knows, it can put all of this in for you (packet.ts).
     const fits = !cannotFill(p, true), fills = fits && !!filler;
+    const steps = (kind: HowTo) => h('button', { class: 'lk', type: 'button', onclick: () => (kind === 'fill' ? showSteps(p, kind, () => fillForMe(key), null) : showSteps(p, kind, () => (s.approved ? change(key, 'Opened the application form again', (q) => q) : approve(p, s)), url)) }, 'How this works');
+    /** The link to the form. The first time, the steps come before it. */
+    const openIt = (cls: string, text: string) => h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', onclick: (e: MouseEvent) => { if (quiet('hand')) { approve(p, s); return; } e.preventDefault(); showSteps(p, 'hand', () => approve(p, s), url); } }, text);
     if (s.approved) {
       const filled = [...p.log].reverse().find((l) => l.what.startsWith(FILLED) && l.at >= p.approved!.at);
       const note = h('input', { class: 'inp', 'data-k': `qa-c-${key}`, maxlength: 200, placeholder: 'Confirmation number (optional)', 'aria-label': `Confirmation for ${nameOf(p)}`, value: U.sent[key] ?? '', oninput: (e: Event & { target: HTMLInputElement }) => { U.sent[key] = e.target.value; } });
@@ -395,19 +437,18 @@ export function createQuickApply(ctx: QuickApplyContext) {
         : h('p', null, h('strong', null, 'The form is open in another tab. '), 'Put in what is above (Copy is beside each answer), attach your files, and press its own Submit button. Then come back:'),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', title: 'Marks the role applied, with the résumé and letter that went with it', onclick: () => sent(p) }, 'I sent it'), note,
           fills ? h('button', { class: 'sg', type: 'button', title: FILL_TIP, onclick: () => fillForMe(key) }, filled ? 'Fill it again' : 'Fill the form for me') : null,
-          formLink('lk', 'Open the form again ↗', () => change(key, 'Opened the application form again', (q) => q)), fileOf(p.resume, 'Résumé'), fileOf(p.cover, 'Letter'),
+          steps(fills ? 'fill' : 'hand'), formLink('lk', 'Open the form again ↗', () => change(key, 'Opened the application form again', (q) => q)), fileOf(p.resume, 'Résumé'), fileOf(p.cover, 'Letter'),
           h('button', { class: 'lk', type: 'button', title: 'Unlocks the boxes', onclick: () => change(key, 'Approval taken back', (q) => { const { approved: _, ...rest } = q; return rest; }) }, 'Change something')),
-        fits && !filler && !matchMedia('(pointer: coarse)').matches ? h('p', { class: 'mut hint qa-fill' }, 'On a computer, the Borderless browser extension can put this into the form for you; it never presses the form’s button. ',
-          h('a', { href: 'https://github.com/ba5eem/borderless/blob/main/docs/QUICK-APPLY.md#the-extension', target: '_blank', rel: 'noopener noreferrer' }, 'How to get it ↗')) : null);
+        filled || fills || !byHand(p) ? null : h('p', { class: 'mut hint qa-fill' }, byHand(p)));
     }
     if (n.do !== 'send') return box(warn, h('div', { class: 'row' }, h('button', { class: 'sg on qa-next', type: 'button', onclick: () => go(key) }, n.text), h('span', { class: 'mut hint' }, `${n.left} ${n.left === 1 ? 'thing is' : 'things are'} still yours to do.`)));
     if (fills) {
-      return box(warn, h('div', { class: 'row qa-fill' }, h('button', { class: 'sg on qa-next', type: 'button', title: FILL_TIP, onclick: () => fillForMe(key) }, 'Looks right: fill the form for me'),
-        formLink('lk', 'Open the form and fill it yourself ↗', () => { approve(p, s); }),
+      return box(warn, h('div', { class: 'row qa-fill' }, h('button', { class: 'sg on qa-next', type: 'button', title: FILL_TIP, onclick: () => (quiet('fill') ? fillForMe(key) : showSteps(p, 'fill', () => fillForMe(key), null)) }, 'Looks right: fill the form for me'),
+        openIt('lk', 'Open the form and fill it yourself ↗'), steps('fill'),
         h('span', { class: 'mut hint' }, 'The Borderless extension opens the form and puts this in. A file it attaches goes to the employer’s hiring system at once, as when you pick it yourself. It never presses the form’s button: you check it and send it.')));
     }
-    return box(warn, h('div', { class: 'row' }, formLink('sg on qa-next', n.text, () => { approve(p, s); }),
-      h('span', { class: 'mut hint' }, p.form ? 'Opens in a new tab, where you put this in and press Submit. Nothing is sent from here.' : 'Its own questions are on that page. Nothing is sent from here.')));
+    return box(warn, h('div', { class: 'row' }, openIt('sg on qa-next', n.text), steps('hand'),
+      h('span', { class: 'mut hint' }, p.form ? 'Opens in a new tab, where you put this in and press Submit. Nothing is sent from here. ' : 'Its own questions are on that page. Nothing is sent from here. ', byHand(p))));
   }
   /** Preparing again, taking it out, and the trail of what happened. */
   function tail(p: Prepared) {

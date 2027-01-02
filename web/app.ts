@@ -30,8 +30,9 @@ import { createNewJobs } from './newjobs.ts';
 import { growthEl } from './growth.ts';
 import { CATEGORIES } from './categories.ts';
 import { createTracker } from './tracker.ts';
-import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, isRemoteRole, officeOnly, postedLabel, coverageText, setCustomizer, setQuickApply } from './jobui.ts';
-import { FOR_ME_LABEL, listedShows, nothingToList, whereTally, whereControl, whereNote } from './where.ts';
+import { jobFrom, PLATFORM, companyAts, freshClass, ageText, factChips, jobActions, appliedBefore, ageSelect, isRemoteRole, postedLabel, coverageText, setCustomizer, setQuickApply } from './jobui.ts';
+import { FOR_ME_LABEL, listedShows, nothingToList, whereTally, whereControl, whereNote, panelWhere } from './where.ts';
+import { AGE_NAME, AGE_TIP, AGES, ageShows, daysOld } from './age.ts';
 import { createThemes } from './themes.ts';
 import { createStats } from './stats.ts';
 import { createApplications, workspace } from './applications.ts';
@@ -184,8 +185,8 @@ function companyOf(id: string | null | undefined): Company | null {
 const companyName = (id: string) => companyOf(id)?.name ?? id;
 const details = new Map<string, CompanyDetail | null>(); // null while it loads
 const detailFailed = new Set<string>(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
-const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, fDiff: 'all', fDegree: 'all', fYears: 'all', fLetter: 'all', fTest: 'all', fTime: 'all', fMatch: 'all', fPlace: 'all', fDirect: false, sort: 'open' };
-const S: AppState = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', remoteOnly: true, hideApplied: false, showClosed: false, roleCat: 'all', showReported: false };
+const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, fDiff: 'all', fDegree: 'all', fYears: 'all', fLetter: 'all', fTest: 'all', fTime: 'all', fMatch: 'all', fPlace: 'all', fAge: 'all', fDirect: false, sort: 'open' };
+const S: AppState = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', hideApplied: false, showClosed: false, roleCat: 'all', roleAge: null, showReported: false };
 // Views that list roles rather than companies: the company panel follows your clicks there.
 const jobsView = () => S.view === 'matches' || S.view === 'opportunities' || S.view === 'applications';
 const activeFilters = () => (Object.keys(FILTERS) as (keyof Filters)[]).filter((k) => S[k] !== FILTERS[k]);
@@ -288,7 +289,7 @@ function buildHeader() {
       sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k): [string, string] => [k, `${PLATFORM[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
     h('label', { class: 'chk', title: 'You apply on the employer’s own job board or careers page, not through somebody else’s platform' }, hdr.direct, ' Applies direct to the employer'),
     h('div', { class: 'lbl', title: 'An employer shows when one of its roles passes all of these. Read from the postings with fixed rules; the company’s “Is it worth applying?” shows how.' }, 'Has a role with'),
-    ...EFFORT_FILTERS.map(([key, name, opts]) => h('span', { title: name }, sel(name, key, opts))),
+    ...EFFORT_FILTERS.filter(([key]) => key !== 'fAge').map(([key, name, opts]) => h('span', { title: name }, sel(name, key, opts))),
   ], { cls: 'morefilt', label: 'More filters: stack, size, remote model, job system, and what applying asks' });
   return (headerEl = h('header', null,
     h('a', { class: 'brand', href: '/', title: 'Back to the first view', onclick: (e: MouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); goHome(); } }, 'BORDERLESS ', h('span', null, 'PULSE')),
@@ -297,6 +298,8 @@ function buildHeader() {
     hdr.segs,
     h('span', { title: 'Companies with open roles of this kind right now. Read from job titles, no AI.' },
       sel('Role type', 'fCat', [['all', 'Any role type'], ...CATEGORIES.filter((c) => catCount[c.key]).map((c): [string, string] => [c.key, `${c.label} · ${catCount[c.key]}`])])),
+    // How new a role must be, in view: an old posting is the first thing to leave out (#512).
+    h('span', { class: 'hage', title: AGE_TIP }, sel(AGE_NAME, 'fAge', AGES)),
     hdr.more,
     hdr.togs,
     hdr.clear,
@@ -315,12 +318,12 @@ function renderHeader(list: Company[]) {
   if (search && search.value !== S.q) search.value = S.q;
   const act = activeFilters();
   hdr.direct.checked = S.fDirect;
-  const adv = (['fTech', 'fSize', 'fRemote', 'fAts', 'fDirect', ...EFFORT_FILTERS.map(([k]) => k)] as const).filter((k) => S[k] !== FILTERS[k]).length;
+  const adv = (['fTech', 'fSize', 'fRemote', 'fAts', 'fDirect', ...EFFORT_FILTERS.map(([k]) => k).filter((k) => k !== 'fAge')] as const).filter((k) => S[k] !== FILTERS[k]).length;
   hdr.moreN.textContent = adv ? ` ${adv}` : '';
   hdr.more.summaryEl.classList.toggle('on', adv > 0);
   hdr.clear.textContent = act.length ? `✕ Clear ${act.length} filter${act.length === 1 ? '' : 's'}` : 'No filters';
   hdr.clear.disabled = !act.length;
-  hdr.clear.title = act.length ? 'Reset search, status, role type, stack, size, remote model, job system, what applying asks, toggles and sort' : 'Nothing to clear';
+  hdr.clear.title = act.length ? 'Reset search, status, role type, posting age, stack, size, remote model, job system, what applying asks, toggles and sort' : 'Nothing to clear';
   hdr.growth.replaceChildren(growthEl(P.catalog, C.length));
   hdr.count.textContent = `as of ${fmtDay(P.asOf)} ${P.asOf.slice(0, 4)}`;
   hdr.count.title = P.lastScan ? `Last scan finished ${new Date(P.lastScan.finishedAt!).toLocaleString()}` : 'No scan has finished yet';
@@ -529,9 +532,11 @@ function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
     const jobs = free.map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page!.finalUrl || page!.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
     const hidden = jobs.filter((x) => tracker.isHidden(x.job)).length;
     out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every hour, no AI. Titles only: open the page for details.' }, `${free.length} role${free.length === 1 ? '' : 's'} listed on the careers page`),
-      jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job', 'data-job': `${r.title} ${r.url ?? ''}` }, h('div', null, h('div', { class: 'jt' }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, catChips(r.cats))),
+      jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job', 'data-job': `${r.title} ${r.url ?? ''}` }, h('div', null, h('div', { class: 'jt' }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, r.posted ? `posted ${fmtDay(r.posted)} ` : null, catChips(r.cats))),
         h('div', { class: 'jbs' }, jobActions(job, { tracker, onChange: onTracked })))),
       reportedNote(hidden));
+  } else if (free) {
+    out.push(h('p', { class: 'none-note' }, 'No open remote roles on its careers page right now. Ones in an office, and ones posted over a year ago, are left out.'));
   } else if (d) {
     out.push(h('p', { class: 'mut note' }, 'The roles on this page could not be read without AI (they may load with JavaScript). Open the page to see them.'));
   }
@@ -558,6 +563,8 @@ const ago = (day: string) => {
 };
 const NEWS_FRESH_DAYS = 14;
 
+/** The Where choice made in the company panel (#510). */
+const panelPick = panelWhere();
 let asideEl: HTMLElement, globe: ReturnType<typeof createGlobe>;
 /** Beside the list of employers the panel is the one you picked. Elsewhere that is so only once you open one there (#434). */
 let companyHere = false;
@@ -683,9 +690,7 @@ function drawAside() {
         h('div', { class: 'mixl' }, dept.map((x) => h('span', null, `${x.label} `, h('span', { class: 'm' }, Math.round(x.n / dTot * 100) + '%'))))] : null,
       c.coverage ? h('div', { class: 'mut cov' + (c.coverage.state === 'ok' ? '' : ' warn'), style: { fontSize: '11.5px' } }, coverageText(c.coverage)) : null,
       h('div', { class: 'big' },
-        h('span', { title: c.open === null ? coverageText(c.coverage) : 'Open on the job board now' }, h('strong', { class: 'm' }, c.open ?? '?'), ' open',
-          // Office and on-site roles count as open but are never listed (#223): say how many are remote.
-          d?.open?.length && d.open.some((j) => !isRemoteRole(j)) ? h('span', { class: 'mut', title: 'Borderless lists remote roles only' }, ` · ${d.open.filter(isRemoteRole).length} remote`) : null),
+        h('span', { title: c.open === null ? coverageText(c.coverage) : 'Remote roles open on the job board now' }, h('strong', { class: 'm' }, d?.open ? d.open.filter(isRemoteRole).length : c.open ?? '?'), ' open'),
         h('span', { class: 'mut', title: 'Appeared in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--green2)' } }, c.new30 ?? '?'), ' new · 30d'),
         h('span', { class: 'mut', title: 'Taken down in the last 30 days' }, h('strong', { class: 'm', style: { color: 'var(--red2)' } }, c.closed30 ?? '?'), ' closed · 30d')));
   }
@@ -698,37 +703,39 @@ function drawAside() {
     signal('Stack fit', c.fit, c.fit, 'Stack tags vs. yours.', 'How well its tech matches yours')) });
 
   if (hasBoard) {
-    const all = d ? d.open : [];
-    const roleCats: Record<string, number> = {};
-    all.forEach((j) => (j.cats ?? []).forEach((k) => { roleCats[k] = (roleCats[k] || 0) + 1; }));
-    const cat = S.roleCat !== 'all' && roleCats[S.roleCat] ? S.roleCat : 'all';
-    // Worldwide first (where.ts): the same Where filter as Opportunities and Matches.
-    const where = whereTally(ai?.profile);
-    const whereOk = new Map(all.map((j) => [j, !isRemoteRole(j) || where.keep({ label: ai?.labelOf(j.id) ?? null, location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? null })]));
+    // Remote roles only (#511): one in an office, on-site or hybrid is not counted either.
+    const all = d ? d.open.filter((j) => isRemoteRole(j) && ai?.labelOf(j.id)?.scope !== 'onsite_or_hybrid') : [];
+    // Worldwide first (where.ts): starts as in Opportunities and Matches, and what you pick here stays here (#510).
+    const pf = panelPick.profile(ai?.profile), where = whereTally(pf), age = S.roleAge ?? S.fAge;
+    const whereOk = new Map(all.map((j) => [j, where.keep({ label: ai?.labelOf(j.id) ?? null, location: j.location, workplace: j.workplace, limit: j.facts?.limit ?? null })]));
     const limitedOut = (j: DetailPosting) => !whereOk.get(j);
     const isReported = (j: DetailPosting) => tracker.isHidden(jobOf(j, c));
     const hiddenReported = all.filter(isReported).length;
-    const open = all.filter((j) => (!S.remoteOnly || isRemoteRole(j)) && !limitedOut(j) && (S.showReported || !isReported(j)) && (!S.hideApplied || !mine.applied[j.id]) && (cat === 'all' || (j.cats ?? []).includes(cat)));
-    const wNote = whereNote(ai?.profile, where.hidden);
+    const ofAge = all.filter((j) => !limitedOut(j) && (S.showReported || !isReported(j)) && (!S.hideApplied || !mine.applied[j.id]) && ageShows(j, age, P.asOf));
+    // The role types count what the list would show, so none of them says 5 over an empty list.
+    const roleCats: Record<string, number> = {};
+    ofAge.forEach((j) => (j.cats ?? []).forEach((k) => { roleCats[k] = (roleCats[k] || 0) + 1; }));
+    const cat = S.roleCat !== 'all' && roleCats[S.roleCat] ? S.roleCat : 'all';
+    const open = ofAge.filter((j) => cat === 'all' || (j.cats ?? []).includes(cat));
+    const undated = age === 'all' ? 0 : all.filter((j) => !limitedOut(j) && daysOld(j, P.asOf) === null).length;
+    const wNote = whereNote(pf, where.hidden);
     const closed = d ? d.closed : [];
     const tog = (key: Toggle, label: string, title: string) => h('button', { class: 'sg sm' + (S[key] ? ' on' : ''), 'aria-pressed': String(S[key]), title, onclick: () => { S[key] = !S[key]; renderAside(); } }, label);
-    const hiddenOffice = d ? all.filter((j) => !isRemoteRole(j)).length : 0;
-    // Every open role is in an office (#223): nothing the toggles or the Where filter do can list one.
-    const allOffice = all.length > 0 && hiddenOffice === all.length;
     roles = h('section', { 'data-sec': 'roles', 'data-tour': 'roles' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, rolesTitle(d ? open.length : null, d ? all.length : c.open)), h('div', { class: 'segs' },
         tog('hideApplied', 'Hide applied', 'Hide roles you marked as applied'))),
-      d && !allOffice && Object.keys(roleCats).length > 1 ? h('select', { class: 'se sm rcat', 'aria-label': 'Role type', title: 'Show one kind of role', onchange: (e: SelectEv) => { S.roleCat = e.target.value; renderAside(); } },
-        h('option', { value: 'all' }, `Every role type · ${all.length}`),
-        CATEGORIES.filter((k) => roleCats[k.key]).map((k) => h('option', { value: k.key, selected: cat === k.key }, `${k.label} · ${roleCats[k.key]}`))) : null,
+      all.length ? h('div', { class: 'rpick' }, Object.keys(roleCats).length > 1 || cat !== 'all' ? h('select', { class: 'se sm rcat', 'aria-label': 'Role type', title: 'Show one kind of role', onchange: (e: SelectEv) => { S.roleCat = e.target.value; renderAside(); } },
+        h('option', { value: 'all' }, `Every role type · ${ofAge.length}`),
+        CATEGORIES.filter((k) => roleCats[k.key]).map((k) => h('option', { value: k.key, selected: cat === k.key }, `${k.label} · ${roleCats[k.key]}`))) : null, ageSelect(age, (v) => { S.roleAge = v; renderAside(); })) : null,
       d ? [
         // Above the roles: it says why there are so many or so few (#441).
-        all.length && !allOffice ? h('div', { class: 'mut note where-top', title: 'Read from the location line and the description, no AI: e.g. “Remote within the United States”.' }, 
-          whereControl(ai?.profile, (patch) => ai?.updateProfile(patch).then(() => renderAside()), where.hidden, { compact: true }), wNote ? h('span', { class: 'wnote' }, wNote) : null) : null,
+        all.length ? h('div', { class: 'mut note where-top', title: 'Read from the location line and the description, no AI: e.g. “Remote within the United States”.' },
+          whereControl(pf, (patch) => { panelPick.set(ai?.profile, patch.where); renderAside(); }, where.hidden, { compact: true }), wNote ? h('span', { class: 'wnote' }, wNote) : null,
+          panelPick.own() ? h('span', { class: 'wown' }, 'For this panel only. ', h('button', { class: 'lk', type: 'button', onclick: () => { const own = panelPick.own(); panelPick.clear(); if (own) void ai?.updateProfile({ where: own }).then(() => render()); } }, 'Use it in every list')) : null) : null,
         open.slice(0, S.roleLim ?? ROLES_FIRST).map((j) => jobRow(j, c)),
         open.length > (S.roleLim ?? ROLES_FIRST) ? h('button', { class: 'sg more', onclick: () => { S.roleLim = (S.roleLim ?? ROLES_FIRST) + 50; renderAside(); } }, `Show more (${open.length - (S.roleLim ?? ROLES_FIRST)})`) : null,
-        open.length ? null : h('p', { class: 'mut' }, allOffice ? officeOnly(all.length) : d.open.length ? 'No roles match these toggles.' : 'No open roles right now. The matrix row shows when it usually posts.'),
-        hiddenOffice && !allOffice ? h('p', { class: 'mut note' }, `${hiddenOffice} office or hybrid role${hiddenOffice === 1 ? '' : 's'} not listed: Borderless is remote-only.`) : null,
+        open.length ? null : h('p', { class: 'mut' }, all.length ? 'No roles match these filters.' : 'No remote roles open right now.'),
+        undated ? h('p', { class: 'mut note' }, `${undated} role${undated === 1 ? '' : 's'} with no known date left out.`) : null,
         reportedNote(hiddenReported),
         closed.length ? h('button', { class: 'sg sm more', onclick: () => { S.showClosed = !S.showClosed; renderAside(); } }, `${S.showClosed ? '▾' : '▸'} Closed in the last 30 days (${closed.length})`) : null,
         S.showClosed ? closed.map((j) => jobRow(j, c)) : null,
@@ -830,7 +837,8 @@ const handsFree = () => { (hands ??= import('./handsfree.ts').then((m) => m.crea
 const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai!.updateProfile(p), startField: () => landing.field(START_PAGES) });
 let setup: ReturnType<typeof createSetup> | null = null;
 // New issue (#176): only while signed in; filed by the server.
-const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : '') });
+const issueForm = createIssueForm({ signedIn: () => !!owner?.signedIn, page: () => (mobile ? mobile.view() : S.view) + (S.sel ? ` · ${S.sel}` : ''),
+  getKey: () => ai?.claudeKey ?? '', addSpend: (usd) => addSpend(usd) });
 // Parts most visits never open load the first time they are opened (#279).
 const arcade = onDemand(() => import('./arcade.ts').then((m) => m.createArcade({ company: companyOf, nothing: (id) => { const c = companyOf(id); return c ? nothing(c) : null; }, openCompany: (id) => { if (mobile) mobile.open(id); else select(id); } })));
 const personalDialogs = () => [searches.dialog, prefs.dialog, setup!.dialog, setup!.help, issueForm.dialog, issueForm.keys, arcade.dialog, work.dialog, docs.dialog, customize.dialog, cover.dialog, prep.dialog, copilot.dialog, chooser.dialog];
@@ -1058,6 +1066,7 @@ function set(patch: Partial<AppState>) {
   if (Object.keys(patch).some((k) => k in FILTERS)) { pinned = null; back = null; }
   // The tour and links set a view directly; remember it as if chosen (#147).
   if (patch.view && patch.view !== S.view) nav?.remember(patch.view);
+  if ('fAge' in patch) S.roleAge = null; // and so does the posting age
   if ('fCat' in patch) S.roleCat = patch.fCat!; // the role type you filter by carries into the company panel (#150)
   if (patch.view && patch.view !== S.view) { companyHere = false; if (asideEl) asideEl.scrollTop = 0; }
   Object.assign(S, patch); render();
@@ -1232,7 +1241,7 @@ async function start() {
   ai.setPageHashLookup((id) => companyOf(id)?.page?.hash);
   opps = createOpportunities({
     closeness, choose: () => chooser.open(),
-    ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }),
+    ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => set({ fCat: k, lim: 60 }), getAge: () => S.fAge, setAge: (k) => set({ fAge: k, lim: 60 }),
     openCompany: (id, cat) => { if (cat && cat !== 'all') S.roleCat = cat; select(id); }, openPosting: (id) => ai!.openPosting(id), onTracked,
   });
   await inTime(startIntel(() => render()));
@@ -1398,7 +1407,7 @@ async function startPhone(app: HTMLElement) {
   // Opportunities, Applications, Stats, Focus and New jobs are the desktop's own modules (#149).
   opps = createOpportunities({
     closeness, choose: () => chooser.open(),
-    ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); },
+    ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); }, getAge: () => S.fAge, setAge: (k) => { S.fAge = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai!.openPosting(id), onTracked: syncApplied,
   });
   focus = createFocus({ tracker, motive, play: null, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });  // no games on phones: they need a keyboard or a larger screen

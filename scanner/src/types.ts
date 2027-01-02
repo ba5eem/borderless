@@ -167,4 +167,5 @@ export interface CompanyRow {
   seed: SeedCompany | null;
   links: CompanyLinks | null;
 }
-export interface PageRoleRow { title: string; url?: string | null }
+/** posted: the day the page or the role's own page gives; null when that page gives none. */
+export interface PageRoleRow { title: string; url?: string | null; posted?: Day | null }

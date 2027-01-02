@@ -81,7 +81,8 @@ export function cleanData(x: unknown): QuickApplyData {
     prepared[k] = { ...p, answers: isObj(p.answers) ? p.answers : {}, log: Array.isArray(p.log) ? p.log.filter((e: unknown) => isObj(e) && typeof e.what === 'string') : [], form: isObj(p.form) && Array.isArray(p.form.fields) ? p.form : null } as QuickApplyData['prepared'][string];
   }
   const out = Object.fromEntries(Object.entries(isObj(d.out) ? d.out : {}).filter((e): e is [string, string] => typeof e[1] === 'string' && !Object.hasOwn(prepared, e[0])).sort((a, b) => b[1].localeCompare(a[1])).slice(0, MAX_OUT));
-  return { details: cleanDetails(d.details), answers: cleanAnswers(d.answers), prepared, out };
+  const quiet = (['fill', 'hand'] as const).filter((k) => Array.isArray(d.quiet) && d.quiet.includes(k));
+  return { details: cleanDetails(d.details), answers: cleanAnswers(d.answers), prepared, out, ...(quiet.length ? { quiet } : {}) };
 }
 
 /** The countries of "US, Philippines", lower case and by their usual names. Pure. */

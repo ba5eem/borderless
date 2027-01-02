@@ -5,6 +5,9 @@ import { createReports, feedbackIssue, FEEDBACK_KINDS, FEEDBACK_TAGS, MAX_TAGS, 
 import { cropFor } from '../../web/capture.ts';
 import { BadInput } from '../src/admin.ts';
 import { KINDS, TAGS, MAX_TAGS as WEB_MAX_TAGS, cleanTag } from '../../web/issue.ts';
+import { companyIssue, HIDE_REASONS } from '../../web/avoid.ts';
+import { HAIKU, refineIssue, TooLong } from '../../web/claude.ts';
+import type { AiClient, AiParams, PaidError } from '../../web/claude.ts';
 
 test('a new issue needs a title and keeps to its labels', () => {
   assert.throws(() => feedbackIssue({ title: 'x' }), BadInput);
@@ -202,4 +205,28 @@ test('a picture keeps what is around the pick, inside the window, whatever its s
     assert.ok(c.x <= r.x && c.y <= r.y && c.x + c.w >= r.x + r.w && c.y + c.h >= r.y + r.h, 'the pick is in it');
   }
   assert.deepEqual(cropFor({ x: 10, y: 10, w: 50, h: 50 }, { w: 390, h: 300 }), { x: 0, y: 0, w: 390, h: 300 });
+});
+
+test('a company hidden because something is wrong with it becomes an issue that says which and why (#504)', () => {
+  for (const [k] of HIDE_REASONS.slice(1)) {
+    const i = feedbackIssue({ ...companyIssue({ id: 'overture-rede', name: 'Overture `Rede`' }, k, 'Posted in 2021\n@someone see it'), page: 'overture-rede' });
+    assert.match(i.title, /^Bad company \(.+\): Overture 'Rede'$/);
+    assert.match(i.body, /- Company: `Overture 'Rede'`\n- Id: `overture-rede`/);
+    assert.match(i.body, /Posted in 2021/);
+    assert.ok(!/@someone/.test(i.body), 'nobody is called');
+    assert.ok(i.labels.includes('tag:bad company'));
+  }
+  assert.ok(companyIssue({ id: 'x', name: 'n'.repeat(300) }, 'other', 'y').title.length <= 120);
+});
+
+test('Refine with AI asks Haiku, sends only what you typed, and never returns more than an issue may hold (#514)', async () => {
+  const asked: AiParams[] = [];
+  const client = (out: object) => ({ messages: { create: async (p: AiParams) => { asked.push(p); return { model: HAIKU, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 1000 }, content: [{ type: 'text', text: JSON.stringify(out) }] }; } } }) as unknown as AiClient;
+  const issue = { kind: 'Bug', title: 'matrix slow', body: 'um so the matrix is like slow' };
+  const r = await refineIssue(client({ title: ' The matrix\nis slow ', body: 'The matrix is slow.\n' }), issue);
+  assert.deepEqual([r.title, r.body], ['The matrix is slow', 'The matrix is slow.']);
+  assert.ok(r.usd > 0);
+  assert.equal(asked[0].model, HAIKU);
+  assert.deepEqual(asked[0].messages, [{ role: 'user', content: JSON.stringify(issue) }]);
+  await assert.rejects(refineIssue(client({ title: 'x', body: 'y'.repeat(5001) }), issue), (err: PaidError) => err instanceof TooLong && err.usd! > 0);
 });

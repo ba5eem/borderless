@@ -6,6 +6,7 @@
 // confidence. The points and weights are Borderless's own judgement, not measured chances, and the page says so.
 // No DOM here: effort-ui.ts draws it.
 
+import { AGE_NAME, AGES, daysOld } from './age.ts';
 import { categoriesOf, CATEGORIES } from './categories.ts';
 import { seniorityOf, SENIORITY_LABEL } from './facts.ts';
 import { eligibility, reachKind, textLabel, whereShows } from './filters.ts';
@@ -62,6 +63,7 @@ export function cleanWeights(x: unknown): Weights {
 export interface EffortRole extends Pick<OpenRole, 'title' | 'location' | 'workplace' | 'limit'> {
   id: number | null;
   firstSeen: Day | null;
+  posted?: Day | null;
   asks?: RoleAsks | null;
   label?: WorldwideLabel | null;
   /** A current score by your AI service. */
@@ -75,6 +77,8 @@ export interface RoleScore extends Record<Metric, Score> {
   /** Why it is not open to you; then there is no overall score. */
   blocked: string | null;
   reach: Reach;
+  /** Days since it was posted; null when not known. */
+  age: number | null;
   /** The time is a least: its form has not been read. */
   atLeast: boolean;
 }
@@ -224,13 +228,13 @@ export function scoreRole(r: EffortRole, c: EffortCompany, { profile, today, wei
   const parts: [keyof Weights, number][] = [['match', match.known], ['effort', difficulty.known], ['competition', competition.known], ['review', review.known], ['fresh', Number(!!age)], ['place', Number(reach !== 'unstated')]];
   const all = parts.reduce((s, [x]) => s + weights[x], 0);
   const worth = { ...w.score(0), known: all ? parts.reduce((s, [x, n]) => s + weights[x] * n, 0) / all : 0 }, none = blocked || (match.value === null && difficulty.value === null) || w.weight < w.all * 0.4;
-  return { difficulty, competition, review, match, time, worth: none ? { ...worth, value: null } : worth, blocked, reach, atLeast: !form };
+  return { difficulty, competition, review, match, time, worth: none ? { ...worth, value: null } : worth, blocked, reach, age: daysOld(r, today), atLeast: !form };
 }
 const ageText = (a: { days: number; least: boolean }) => (a.days === 0 ? 'First seen today' : `First seen ${a.least ? 'at least ' : ''}${a.days} day${a.days === 1 ? '' : 's'} ago`);
 export const timeText = (min: number, atLeast: boolean) => `${min}${atLeast ? '+' : ''} min`;
 
 // ---------- the filters ----------
-export type EffortFilters = Pick<Filters, 'fDiff' | 'fDegree' | 'fYears' | 'fLetter' | 'fTest' | 'fTime' | 'fMatch' | 'fPlace'>;
+export type EffortFilters = Pick<Filters, 'fDiff' | 'fDegree' | 'fYears' | 'fLetter' | 'fTest' | 'fTime' | 'fMatch' | 'fPlace' | 'fAge'>;
 export type EffortSelect = keyof EffortFilters;
 /** [key, name, choices]. What a posting does not mention is said in the choice, never taken for a no. */
 export const EFFORT_FILTERS: [key: EffortSelect, name: string, options: [value: string, label: string][]][] = [
@@ -241,6 +245,7 @@ export const EFFORT_FILTERS: [key: EffortSelect, name: string, options: [value: 
   ['fTest', 'Tests', [['all', 'With or without test'], ['no', 'No test mentioned'], ['yes', 'Mentions a test']]],
   ['fTime', 'Time to apply', [['all', 'Any time to apply'], ['15', 'About 15 minutes or less'], ['30', 'About 30 minutes or less'], ['60', 'About an hour or less']]],
   ['fMatch', 'Match with you', [['all', 'Any match'], ['40', 'Partial or strong match (40+)'], ['70', 'Strong match (70+)']]],
+  ['fAge', AGE_NAME, AGES],
   ['fPlace', 'Where you can work from', [['all', 'Open to you or not'], ['you', 'Open to you'], ['worldwide', 'Open worldwide']]],
 ];
 export const filtersOn = (S: EffortFilters) => EFFORT_FILTERS.filter(([k]) => S[k] !== 'all').map(([k]) => k);
@@ -255,6 +260,7 @@ export function rolePasses(r: EffortRole, s: RoleScore, S: EffortFilters): boole
   if (S.fTest !== 'all' && !(a && !!a.test === (S.fTest === 'yes'))) return false;
   if (S.fTime !== 'all' && !most(s.time.value, S.fTime)) return false;
   if (S.fMatch !== 'all' && !(s.match.value !== null && s.match.value >= +S.fMatch)) return false;
+  if (S.fAge !== 'all' && !(s.age !== null && s.age <= Number(S.fAge))) return false;
   if (S.fPlace !== 'all' && (s.blocked || !(s.reach === 'worldwide' || (S.fPlace === 'you' && s.reach === 'home')))) return false;
   return true;
 }
@@ -320,7 +326,7 @@ export function createIndex(src: IndexSource) {
       open = now; roles = new Map(); byId = new Map();
       const put = (id: string, r: EffortRole) => { const l = roles.get(id); if (l) l.push(r); else roles.set(id, [r]); };
       for (const p of now ?? []) { const r: EffortRole = { ...p, form: forms.get(p.id) ?? null }; byId.set(p.id, r); for (const id of p.companies) put(id, r); }
-      for (const [id, list] of Object.entries(now?.pages ?? {})) for (const [title] of list) put(id, { id: null, title, location: null, workplace: null, limit: null, firstSeen: null, asks: null });
+      for (const [id, list] of Object.entries(now?.pages ?? {})) for (const [title, , posted] of list) put(id, { id: null, title, posted, location: null, workplace: null, limit: null, firstSeen: null, asks: null });
     }
     const k = [now, src.profile(), src.weights(), src.today(), forms.size, ...src.marks()];
     if (k.length !== key.length || k.some((x, i) => x !== key[i])) { key = k; made = new Map(); version++; }

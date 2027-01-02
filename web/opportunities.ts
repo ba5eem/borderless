@@ -12,8 +12,9 @@
 import { h, ext, fmtDay, num } from './dom.ts';
 import { startupEl } from './startup.ts';
 import { categoriesOf, CATEGORIES } from './categories.ts';
-import { jobActions, jobFrom, factChips, coverageText, freshClass, ageText, isRemoteRole, PLATFORM, appliedBefore } from './jobui.ts';
+import { jobActions, jobFrom, factChips, coverageText, ageSelect, freshClass, ageText, postedLabel, isRemoteRole, PLATFORM, appliedBefore } from './jobui.ts';
 import { whereReason } from './explain.ts';
+import { ageShows } from './age.ts';
 import { reachKind } from './filters.ts';
 import { unsuited } from './seeker.ts';
 import { keepFocus, putChildren } from './keepfocus.ts';
@@ -60,7 +61,7 @@ export function employerMatcher(q: string): ((c: Named) => boolean) | null {
 export function indexRoles(open: OpenRole[], pages: OpenList['pages'] = {}, pageUrl: (company: string) => string | null = () => null): ListedRole[] {
   const out = open.map((p): ListedRole => ({ ...p, kind: 'board' }));
   for (const [company, list] of Object.entries(pages ?? {})) {
-    for (const [title, url] of list) out.push({ kind: 'page', id: null, title, url: url ?? null, page: pageUrl(company), companies: [company], location: null, workplace: null, firstSeen: null, platform: null });
+    for (const [title, url, posted] of list) out.push({ kind: 'page', id: null, title, posted, url: url ?? null, page: pageUrl(company), companies: [company], location: null, workplace: null, firstSeen: null, platform: null });
   }
   return out;
 }
@@ -131,6 +132,9 @@ export interface OpportunitiesContext<P extends OutsideRole = OutsideRole> {
   allowed: () => Company[];
   getCat: () => string;
   setCat: (key: string) => void;
+  /** How new a role must be (age.ts, #512): the same choice as in the header. */
+  getAge?: () => string;
+  setAge?: (age: string) => void;
   openCompany: (id: string, cat: string) => void;
   openPosting: (id: number) => void;
   openResearch: () => void;
@@ -166,6 +170,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
   const O = { q: '', src: 'all', remoteOnly: true, newOnly: false, hideApplied: false, showHidden: false, showOff: false, lim: 25, open: new Set(), filters: false } as unknown as ViewState;
   const input = h('input', { type: 'search', class: 'search opp-q', 'aria-label': 'Search role titles or employers', placeholder: 'Search role titles or employers, e.g. Backend Engineer or Customer Support',
     oninput: (e: Event & { target: HTMLInputElement }) => { O.q = e.target.value; O.lim = 25; O.open.clear(); clearTimeout(typed); typed = setTimeout(() => { if (root.isConnected) paint(); }, TYPING_MS); } });
+  const getAge = () => ctx.getAge?.() ?? 'all';
   let typed: ReturnType<typeof setTimeout> | undefined;
   // The search box stays in its place while the rest is drawn again, so what you type goes on in it.
   const filtersBtn = h('button', { class: 'sg sm opp-fbtn', type: 'button', title: 'Role type, where you can work from, where the listing comes from, new and applied', onclick: () => { O.filters = !O.filters; paint(); } });
@@ -192,11 +197,12 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
   const isHidden = (r: ListedRole, job: Job) => ctx.tracker.isHidden({ ...job, companies: r.companies }) || (r.id !== null && !!ctx.mine.hidden[r.id]);
 
   function keepFn(seen: Seen, where: Tally) {
-    const cat = ctx.getCat();
+    const cat = ctx.getCat(), age = getAge();
     const lv = ctx.ai.data.lastVisit;
     return (r: ListedRole): boolean => {
       if (cat !== 'all' && !catsOf(r).includes(cat)) return false;
       if (O.src !== 'all' && r.kind !== O.src) return false;
+      if (!ageShows(r, age)) return false;
       if (O.remoteOnly && r.kind === 'board' && !isRemoteRole(r)) return false;
       if (O.newOnly && (!lv || !r.firstSeen || r.firstSeen < lv)) return false;
       // A posting's record is under its id: its link and its employers' names are not asked for (#477).
@@ -227,7 +233,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
     }
     const label = ctx.ai.labelOf(r.id!);
     const why = whereReason(label, profile, r);
-    const fr = freshClass({ firstSeen: r.firstSeen });
+    const fr = freshClass(r), posted = postedLabel({ posted: r.posted, postedApprox: r.postedApprox });
     const b = briefOf(r.id!);
     const hid = !!ctx.mine.hidden[r.id!];
     return h('div', { class: `match opp ${fr.cls}` + (ap ? ' ap' : '') + (hid ? ' hid' : ''), 'data-job': String(r.id) },
@@ -236,7 +242,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
         h('div', { class: 'mt', title: fr.tip },
           h('a', { href: `/api/postings/${r.id}`, class: 'jl fresh-t', title: 'Read the whole posting here', onclick: (ev: MouseEvent) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(r.id!); } }, r.title),
           ' ', h('span', { class: 'src-k', title: `Read every hour from the employer’s job board${r.platform ? ` (${PLATFORM[r.platform] ?? r.platform})` : ''}` }, `Job board${r.platform ? ' · ' + (PLATFORM[r.platform] ?? r.platform) : ''}`)),
-        h('div', { class: 'meta mut' }, r.location || 'Location not given', h('span', { class: 'm', title: fr.tip }, ` · seen ${fmtDay(r.firstSeen)} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, r.companies[0], { exceptKey: String(r.id) })),
+        h('div', { class: 'meta mut' }, r.location || 'Location not given', h('span', { class: 'm', title: fr.tip }, ` · ${posted.source ? `posted ${posted.text}` : `seen ${fmtDay(r.firstSeen)}`} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, r.companies[0], { exceptKey: String(r.id) })),
         h('div', { class: 'why' }, h('span', null, why.text), ' ', h('span', { class: 'mut ev' }, why.evidence), ' ', h('span', { class: 'mut by' + (why.src === 'text' ? ' txt' : '') }, `· ${why.srcText}`)),
         b ? factChips(b.facts, { profile }) : null),
       h('div', { class: 'ma' },
@@ -355,8 +361,8 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
     const res = searchRoles({ roles: O.roles, companies: ctx.companies(), allowed: ctx.allowed(), q: O.q, keep: keepFn(seen, where) });
     const groups = res.groups.slice(0, O.lim);
     // A search box, one Filters button and the count; the filters themselves fold away (#220).
-    const active = ((cat !== 'all') as unknown as number) + ((O.src !== 'all') as unknown as number) + (O.newOnly as unknown as number) + (O.hideApplied as unknown as number);
-    const reset = () => { O.src = 'all'; O.newOnly = false; O.hideApplied = false; O.lim = 25; if (cat !== 'all') ctx.setCat('all'); paint(); };
+    const active = ((cat !== 'all') as unknown as number) + ((getAge() !== 'all') as unknown as number) + ((O.src !== 'all') as unknown as number) + (O.newOnly as unknown as number) + (O.hideApplied as unknown as number);
+    const reset = () => { O.src = 'all'; O.newOnly = false; O.hideApplied = false; O.lim = 25; if (cat !== 'all') ctx.setCat('all'); if (getAge() !== 'all') ctx.setAge?.('all'); paint(); };
     filtersBtn.hidden = false;
     filtersBtn.classList.toggle('on', O.filters || active > 0);
     filtersBtn.setAttribute('aria-expanded', String(O.filters));
@@ -364,7 +370,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
     putChildren(head, [
       searchRow,
       // Always in view: what the list is limited to matters more than any other filter.
-      h('div', { class: 'opp-row opp-where' }, whereControl(ctx.ai.profile, setWhere, where.hidden)),
+      h('div', { class: 'opp-row opp-where' }, whereControl(ctx.ai.profile, setWhere, where.hidden), ctx.setAge ? ageSelect(getAge(), (v) => { O.lim = 25; ctx.setAge!(v); paint(); }) : null),
       O.filters ? h('div', { class: 'opp-row opp-filters' },
         catSel(),
         seg('src', [['all', 'All listings'], ['board', 'Job boards', 'Read every hour from the employer’s job board'], ['page', 'Careers pages', 'Titles listed on a careers page, with no description']], 'Where the listing comes from'),
@@ -388,7 +394,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
       outside.length ? part(outsideBlock, [], () => outside.map((p) => ({ key: `url:${p.url}` }))) : null,
       groups.map((g) => part(() => groupBlock(g, coById()), shownOf(g))),
       !res.groups.length && !res.empty.length ? h('p', { class: 'empty' }, O.q.trim() ? `No open role or employer matches “${O.q.trim()}” with these filters.` : 'No open roles match these filters.',
-        O.q.trim() || cat !== 'all' ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => { O.q = ''; input.value = ''; O.src = 'all'; O.newOnly = false; ctx.setCat('all'); paint(); } }, 'Clear the search and filters')] : null) : null,
+        O.q.trim() || cat !== 'all' || getAge() !== 'all' ? [' ', h('button', { class: 'lk', type: 'button', onclick: () => { O.q = ''; input.value = ''; O.src = 'all'; O.newOnly = false; ctx.setCat('all'); ctx.setAge?.('all'); paint(); } }, 'Clear the search and filters')] : null) : null,
       near.length ? part(() => similarBlock(near), near) : null,
       res.groups.length > O.lim ? h('button', { class: 'sg more', type: 'button', onclick: () => { O.lim += 25; paint(); } }, `Show more employers (${num(res.groups.length - O.lim)} left)`) : null,
       notes.length ? h('p', { class: 'mut note', style: { margin: '10px 14px' } }, notes) : null,
