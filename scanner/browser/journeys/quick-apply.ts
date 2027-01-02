@@ -115,13 +115,19 @@ journey('Quick apply: a box you emptied stays empty, a link is no answer to a qu
   const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, quickApply: { details: { firstName: 'Jordan', lastName: 'Sample', email: 'jordan@samplemail.org', salary: 'USD 90,000 a year', github: 'A friend at your company' }, answers: {}, prepared: {}, out: {} } } });
   const more = [['x1', 'How did you hear about this job? (LinkedIn, a friend)', true], ['x3', 'Salary expectations', false], ['x4', 'GitHub URL', false]] as const;
   await context.route(/\/api\/postings\/\d+\/form$/, async (route) => { const r = await route.fetch(), j = await r.json() as { form: { fields: object[] } }; j.form.fields.push(...more.map(([name, label, required]) => ({ name, label, type: 'text', required, group: 'main' }))); await route.fulfill({ response: r, json: j }); });
+  let score = () => {};
+  const held = new Promise<void>((ok) => { score = ok; });
+  await context.route('**/ats-worker*.js', async (r) => { await held; await r.continue(); });
   await pick(page, 'Northwind Remote');
   await aside(page).locator('.job').first().getByRole('button', { name: '⚡ Quick apply' }).click();
   const row = page.getByRole('dialog', { name: 'Quick apply' });
   const box = (label: string) => row.locator('.qa-field', { hasText: label }), field = (label: string) => box(label).locator('.inp');
   const type = async (label: string, text: string) => { await field(label).fill(text); await field(label).press('Tab'); };
-  // The score comes a moment later and draws the page again, which loses a selection: a box emptied just then was not (#451).
+  // The score comes a moment later and draws the page again. What you selected stays selected, or a box emptied just then was not.
+  await field('Salary expectations').selectText();
+  score();
   await row.getByText(/of 100 for this posting|not enough to go by/).first().waitFor();
+  assert.equal(await field('Salary expectations').evaluate((e) => { const x = e as HTMLInputElement; return x === document.activeElement ? x.value.slice(x.selectionStart!, x.selectionEnd!) : null; }), 'USD 90,000 a year');
   // The question has the word LinkedIn in it. It is yours to answer, and the answer is not your LinkedIn.
   await type('How did you hear', 'A friend at your company');
   await box('How did you hear').getByText('Your answer for this application').waitFor();

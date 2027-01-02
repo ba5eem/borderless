@@ -533,6 +533,9 @@ journey('a CSV file from a German Excel: a day that reads two ways is asked abou
   await d.getByRole('button', { name: 'Choose another file' }).click();
   await choose(put('people.csv', 'Name,Age\nAnn,40'));
   await d.getByRole('alert').getByText('The file needs a column for the company and one for the job title. Found: Name, Age.').waitFor();
+  await d.getByRole('button', { name: 'Choose another file' }).click();
+  await choose(file);
+  await d.getByLabel('3 April (day first)').waitFor();
   assert.deepEqual(sent, [], 'the file goes nowhere');
   clean(problems);
 });

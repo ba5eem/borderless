@@ -775,7 +775,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
         preview && !running ? previewSection({
           pl: plan(providers, { model: R.model, hasToken }), model: R.model, modelName: MODELS.find(([m]) => m === R.model)?.[1].split(':')[0],
           base: spentToday(R.spent[today()], providers), cap: R.dailyCap, next: nextRun(R, EVERY[R.every]),
-          searchesFor: (p) => (p.searchTerms.length ? p.searchTerms : defaultSearches(profile())), livesIn: seekerCountry(profile()),
+          searchesFor: (p) => (p.searchTerms.length ? p.searchTerms : defaultSearches(profile())), livesIn: seekerCountry(profile()), visitor,
           onRun: () => { preview = false; run({ manual: true }); }, onClose: () => { preview = false; render(); },
         }) : null,
         h('section', null,

@@ -506,12 +506,14 @@ export function createQuickApply(ctx: QuickApplyContext) {
     // What you are in the middle of typing stays, with the cursor where it is, and is saved when you leave the box.
     const at = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null, focus = at?.getAttribute?.('data-k'), root = [el, dialog].find((x) => x.contains(at));
     const half = focus && typing === focus && at ? { value: at.value, from: at.selectionStart, to: at.selectionEnd } : null;
+    const had = at?.value, from = at && focus ? at.selectionStart : null, to = at && focus ? at.selectionEnd : null;
     drawPage();
     drawDialog();
     const now = root && focus ? root.querySelector<HTMLInputElement>(`[data-k="${CSS.escape(focus)}"]`) : null;
     if (!now) return;
     now.focus({ preventScroll: true });
-    if (!half) return;
+    // What you selected stays selected too.
+    if (!half) { if (typeof from === 'number' && now.value === had) now.setSelectionRange(from, to); return; }
     now.value = half.value;
     try { now.setSelectionRange(half.from, half.to); } catch { /* an email box has no cursor to set */ }
     now.addEventListener('blur', () => now.dispatchEvent(new Event('change', { bubbles: true })), { once: true });

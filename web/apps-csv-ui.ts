@@ -48,9 +48,10 @@ export function createCsvImport(ctx: CsvImportContext) {
     ctx.done(rows.length);
   }
 
+  const another = () => h('button', { class: 'lk', type: 'button', onclick: () => { text = ''; name = ''; draw(); } }, 'Choose another file');
   function preview(): HTMLElement[] {
     const read = readCsv(text, { dayFirst, today: localDay(), read: said });
-    if (read.error) return [h('p', { class: 'err', role: 'alert' }, read.error)];
+    if (read.error) return [h('p', { class: 'err', role: 'alert' }, read.error), h('div', { class: 'row' }, another())];
     const { add, here } = newRows(read, Object.values(ctx.tracker.data.jobs)), out = read.rows.filter((r) => !r.app), notes = read.rows.filter((r) => r.app && r.notes.length), unknown = read.columns.filter((c) => !c.field && c.heading);
     return [
       h('h3', null, name || 'Your file'),
@@ -69,7 +70,7 @@ export function createCsvImport(ctx: CsvImportContext) {
         h('tbody', null, add.slice(0, 8).map((r) => h('tr', null, h('td', null, r.app!.companyName), h('td', null, r.app!.title), h('td', null, r.app!.appliedOn ?? 'Not known'), h('td', null, r.app!.stage ? `Interview: ${r.app!.stage}` : r.app!.outcome ? OUTCOME_LABEL[r.app!.outcome] ?? eventLabel({ type: 'rejected', why: r.app!.outcome.slice(9) as RejectWhy }) : 'Waiting'))),
           add.length > 8 ? h('tr', null, h('td', { colspan: 4, class: 'mut' }, `and ${add.length - 8} more`)) : null)) : null,
       h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', disabled: !add.length, onclick: () => save(add) }, add.length ? `Add ${s(add.length, 'application')}` : 'Nothing new to add'),
-        h('button', { class: 'lk', type: 'button', onclick: () => { text = ''; name = ''; draw(); } }, 'Choose another file')),
+        another()),
     ].filter(Boolean) as HTMLElement[];
   }
 

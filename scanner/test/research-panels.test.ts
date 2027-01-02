@@ -33,6 +33,8 @@ test('before a run: what each costs and searches, what is left out and why, and 
   assert.match(v.textContent, /no country \(none set/);
   assert.match(v.textContent, /Automatic runs are off\./);
   assert.ok(!v.textContent.includes('over what is left'));
+  assert.match(v.textContent, /The Borderless server gets run counts, tokens used and cost/, 'the owner');
+  assert.match(preview({ visitor: true }).textContent, /The Borderless server gets none of it.*stay in this browser/, 'everyone else');
   v.button('Run these now').click();
   assert.equal(ran, 1);
 });

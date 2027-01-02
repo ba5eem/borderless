@@ -11,6 +11,8 @@ import type { Provider, ResearchRun, RunState } from './local.ts';
 
 export interface PreviewOptions {
   pl: RunPlan;
+  /** Not the owner: everything about a run stays in this browser. */
+  visitor?: boolean;
   model: string;
   modelName?: string;
   base: number;
@@ -43,7 +45,7 @@ export function budgetLine(cap: number, spent: number) {
  * What a run would do, before anything is sent: no Claude request and no run ticket.
  * pl: budget.plan(); base: spent today; next: next automatic run (ms) or null.
  */
-export function previewSection({ pl, model, modelName, base, cap, next, searchesFor, livesIn, onRun, onClose }: PreviewOptions) {
+export function previewSection({ pl, model, modelName, base, cap, next, searchesFor, livesIn, visitor, onRun, onClose }: PreviewOptions) {
   const left = Math.max(0, cap - base);
   return h('section', { class: 'rpreview', 'aria-label': 'Cost preview' },
     h('h3', { class: 'h' }, 'Before you run'),
@@ -60,7 +62,7 @@ export function previewSection({ pl, model, modelName, base, cap, next, searches
       pl.high > left && pl.run.length ? h('span', { class: 'hl warn' }, ' The high end is over what is left: a manual run will ask before it passes the limit, and automatic runs stop at it.') : null),
     h('p', { class: 'mut hint' }, pl.run.some((x) => x.est.basis === 'typical') ? '* No history yet with this model, so the range comes from typical token counts. ' : 'Ranges come from your recent runs with each provider. ',
       'Tool replies vary a lot by search, and the real cost is known only once Anthropic answers; Borderless never promises an exact bill before that.'),
-    h('p', { class: 'mut hint' }, `What leaves this browser: your searches, ${livesIn ? `your country (${livesIn})` : 'no country (none set in your ✦ profile)'}, the allowed tool names, and each provider’s token if it has one, sent to api.anthropic.com only. Anthropic calls each provider with the searches. The Borderless server gets run counts, tokens used and cost, never your key, tokens, searches or results.`),
+    h('p', { class: 'mut hint' }, `What leaves this browser: your searches, ${livesIn ? `your country (${livesIn})` : 'no country (none set in your ✦ profile)'}, the allowed tool names, and each provider’s token if it has one, sent to api.anthropic.com only. Anthropic calls each provider with the searches. ${visitor ? 'The Borderless server gets none of it, and does not learn that you ran a search: run counts, tokens used and cost stay in this browser.' : 'The Borderless server gets run counts, tokens used and cost, never your key, tokens, searches or results.'}`),
     h('p', { class: 'mut' }, next === null ? 'Automatic runs are off.' : `Next automatic run: ${when(new Date(next).toISOString())}${next <= Date.now() + 60_000 ? ' (due now, while a tab is open)' : ''}.`),
     h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', disabled: !pl.run.length, onclick: onRun }, 'Run these now'), h('button', { class: 'sg', type: 'button', onclick: onClose }, 'Close preview')));
 }
