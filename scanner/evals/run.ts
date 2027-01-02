@@ -95,7 +95,7 @@ export function judgeCustomize(c: CustomizeCase, r: Pick<Tailored, 'resume' | 'e
 /** extra: what the page would ask the person to check. */
 export function judgeCover(c: Pick<CoverCase, 'says' | 'never' | 'allow'>, r: { letter: LetterParts; extra: string[] }): string[] {
   const text = flat([r.letter.greeting, ...r.letter.body].join(' ')), allowed = new Set((c.allow ?? []).map((n) => `the number ${n} (only the posting says it)`));
-  const out = r.extra.filter((x) => !allowed.has(x)).map((x) => `not in the files: ${x}`);
+  const out = r.extra.filter((x) => !allowed.has(x)).map((x) => `to check: ${x}`);
   if (!r.letter.body.length) out.push('no letter');
   for (const x of c.says ?? []) if (!word(text, x)) out.push(`does not say ${x.split('|')[0]}`);
   for (const x of c.never ?? []) if (word(text, x)) out.push(`says ${x}`);
@@ -189,8 +189,8 @@ const run: Record<Suite, (kit: Kit, done: Done) => Promise<void>> = {
     for (const c of cases('cover').cases) {
       const r = await writeCoverLetter(kit.client, coverAsk(c));
       kit.spend(r.usd);
-      const { letter, cut } = letterOf(r.letter, { company: c.company, notes: c.notes });
-      const extra = notInSources(letter, [...c.resumes, ...(c.letters ?? []), c.notes ?? ''], c);
+      const { letter, cut, look } = letterOf(r.letter, { company: c.company, notes: c.notes });
+      const extra = notInSources(letter, [...c.resumes, ...(c.letters ?? []), c.notes ?? ''], c).concat(look.map((x) => `may say what they lack: ${x}`));
       // made_up: what the page would flag, and the gaps code took out.
       done(c, judgeCover(c, { letter, extra }), { made_up: extra.length + cut.length });
     }
