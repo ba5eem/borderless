@@ -139,3 +139,20 @@ export function titleKey(title: string | null = ''): string {
     .replace(/\s+[-–—|]\s.*$/, '')
     .replace(/[^a-z0-9+#]+/g, ' ').trim();
 }
+
+// In a résumé a bare name in a list is the skill; a posting needs the context (SKILLS).
+const LOOSE: [key: string, re: RegExp][] = [['node', /\bnode\b/i], ['go', /(?:^|[,;|•-]\s*)Go(?=\s*(?:[,;|•]|$))/m], ['excel', /\bExcel\b/], ['rust', /\bRust\b/], ['swift', /\bSwift\b/]];
+
+/** The skills a résumé names, by key. */
+export function namedIn(resume: string): Set<string> {
+  const have = new Set(skillsIn('', resume).map(([k]) => k));
+  for (const [k, re] of LOOSE) if (re.test(resume)) have.add(k);
+  return have;
+}
+
+/** The posting's skills, each with the sentence that names it and whether your text names it too. */
+export function matchSkills({ title = '', posting = '', resume = '' }: { title?: string; posting?: string; resume?: string }) {
+  const have = namedIn(resume);
+  const rows = skillsIn(title, posting).map(([k, quote]) => ({ key: k, label: SKILL_BY_KEY.get(k)?.label ?? k, quote, have: have.has(k) }));
+  return { rows, have: rows.filter((r) => r.have).length, total: rows.length };
+}

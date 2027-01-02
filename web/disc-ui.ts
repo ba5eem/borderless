@@ -5,76 +5,21 @@
 
 import { ext, h, usd, fmtDay } from './dom.ts';
 import { confirmAction } from './ask.ts';
-import { DIMS, DIM_ABOUT, DIM_KEYS, TRAITS, TRAIT_KEYS, analyze, besidePosting, besideWords, combine, compare, inputOf, numbersLine, readingOf, styleName, tipsFor, wishFor } from './disc.ts';
+import { DIMS, DIM_KEYS, TRAITS, TRAIT_KEYS, combine, compare, numbersLine } from './disc.ts';
+import { NOTE, bars, fold, letter, limits, lines, stack, suggests, tag, tips, title, traits } from './disc-view.ts';
 import { LINKEDIN, newest } from './disc-store.ts';
 import { localDay } from './tracker.ts';
 import { aiName, activeProvider, modelFor, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
-import type { Confidence, Dim, DiscResult, EvidenceKind, Trait } from './disc.ts';
+import type { Dim, DiscResult } from './disc.ts';
+import type { Folds } from './disc-view.ts';
 import type { By, DiscStore, Scan } from './disc-store.ts';
 import type { NumberedLine, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
 import type { Kid } from './dom.ts';
 
-const SURE: Record<Confidence, string> = { high: 'well supported', medium: 'some support', low: 'little support', none: 'not enough evidence' };
-const KIND: Record<EvidenceKind, string> = { shown: 'You did it', said: 'You claim it', others: 'Someone else says it' };
-const lines = (n: number) => `${n} line${n === 1 ? '' : 's'}`;
-const quote = (s: string) => `“${s.length > 260 ? `${s.slice(0, 257)}…` : s}”`;
-const letter = (d: Dim) => h('b', { class: `dx-l ${d}`, 'aria-hidden': 'true' }, d);
-/** What everyone should know before they read a percentage. */
-export const NOTE = 'An estimate from the words alone, not a psychological test. It says nothing about how well you would do a job, and no mix is better than another.';
-
-/** What is behind one of the four, for its tip: what it is, its score, the lines it rests on and each of its traits (#401). Pure. */
-export const dimTip = (r: DiscResult, d: Dim): string => [
-  `${d} · ${DIMS[d]}${r.shares ? `: ${r.shares[d]}% of the four` : ''}`,
-  `${DIM_ABOUT[d].charAt(0).toUpperCase()}${DIM_ABOUT[d].slice(1)}.`,
-  r.dims[d].lines ? `From ${lines(r.dims[d].lines)}, ${SURE[r.dims[d].confidence]}. Its traits, from 0 to 100:` : 'No line speaks of it.',
-  ...(r.dims[d].lines ? TRAIT_KEYS.filter((t) => TRAITS[t][0] === d).map((t) => `${TRAITS[t][1]}: ${r.traits[t].lines ? `${r.traits[t].score}, ${lines(r.traits[t].lines)}` : 'not enough evidence'}`) : []),
-].join('\n');
-/** One bar for the four, for a list. Each part says more when pointed at or clicked; the keyboard gets all four at once. */
-const stack = (r: DiscResult) => { const of = r.shares; return of
-  ? h('span', { class: 'dx-stack', role: 'img', tabindex: '0', 'data-tip-ask': '', 'aria-label': DIM_KEYS.map((d) => `${DIMS[d]} ${of[d]}%`).join(', '), title: DIM_KEYS.map((d) => dimTip(r, d).split('\n').slice(0, 2).join('\n')).join('\n\n') },
-    DIM_KEYS.filter((d) => of[d]).map((d) => h('i', { class: d, title: dimTip(r, d), 'data-tip-ask': '', style: { width: `${of[d]}%` } }, of[d] >= 14 ? `${d} ${of[d]}` : '')))
-  : h('span', { class: 'mut' }, 'Not enough evidence for percentages'); };
-/** The four, each with its share and what is behind it. */
-const bars = (r: DiscResult) => h('ul', { class: 'dx-bars' }, DIM_KEYS.map((d) => h('li', { title: dimTip(r, d), 'data-tip-ask': '' }, letter(d), h('div', null,
-  h('div', { class: 'dx-n' }, h('strong', null, DIMS[d]), h('span', { class: 'm' }, r.shares ? `${r.shares[d]}%` : '–')),
-  h('span', { class: 'dx-bar' }, h('i', { class: d, style: { width: `${r.shares?.[d] ?? 0}%` } })),
-  h('p', { class: 'mut' }, `${DIM_ABOUT[d]} · ${r.dims[d].lines ? `${lines(r.dims[d].lines)}, ${SURE[r.dims[d].confidence]}` : 'nothing found'}`)))));
-/** Remembers which folds are open while the page around them is drawn again. */
-export type Folds = Set<string>;
-const fold = (F: Folds, key: string, title: Kid, body: () => Kid) => {
-  const el = h('details', { class: 'dx-fold', open: F.has(key), ontoggle: () => { if (el.open) { F.add(key); if (!el.children[1]) el.append(...wrap(body())); } else F.delete(key); } }, h('summary', null, title));
-  if (F.has(key)) el.append(...wrap(body()));
-  return el;
-};
-const wrap = (k: Kid) => [h('div', null, k)];
-const proof = (r: DiscResult, t: Trait) => h('ul', { class: 'dx-proof' }, r.evidence.filter((e) => e.trait === t).map((e) => h('li', null, h('span', { class: 'dx-kind' }, KIND[e.kind]), ' ', quote(e.quote))));
-/** Every trait with its score; each opens to the lines behind it. */
-const traits = (r: DiscResult, F: Folds, id: string) => h('ul', { class: 'dx-traits' }, TRAIT_KEYS.map((t) => {
-  const [d, name] = TRAITS[t], x = r.traits[t], head = [letter(d), h('span', { class: 'dx-t' }, name), h('span', { class: 'dx-bar' }, h('i', { class: d, style: { width: `${x.score}%` } })), h('span', { class: 'm' }, x.lines ? String(x.score) : '–'), h('span', { class: 'mut' }, x.lines ? `${lines(x.lines)}, ${SURE[x.confidence]}` : 'not enough evidence')];
-  return h('li', null, x.lines ? fold(F, `${id}:${t}`, head, () => proof(r, t)) : h('div', { class: 'dx-none' }, head));
-}));
-const tips = (r: DiscResult): Kid => { const T = tipsFor(r); return T.length ? h('ul', { class: 'dx-tips' }, T.map((t) => h('li', null, t.quote ? h('p', { class: 'dx-q' }, quote(t.quote)) : null, h('p', null, t.text)))) : h('p', { class: 'mut' }, 'Nothing to suggest: what is there is shown by what you did.'); };
-const limits = (r: DiscResult): Kid => (r.limits.length ? h('ul', { class: 'dx-limits' }, r.limits.map((x) => h('li', null, x))) : null);
-const title = (r: DiscResult) => h('p', { class: 'dx-style' }, h('strong', null, styleName(r.style)), ' ', h('span', { class: 'mut' }, r.shares ? `${SURE[r.confidence]}: ${r.observed.texts ? lines(r.observed.signals) : `${r.observed.signals} of ${lines(r.observed.lines)}`} say something about how you work` : ''));
-
-/** A résumé for one role beside its posting (#568): what the posting's words ask more of, and the words that say so. `onWish`: takes the wish to where a new one is asked for. */
-export interface Beside { posting: string; onWish?(wish: string): unknown }
-function beside(r: DiscResult, { posting, onWish }: Beside): Kid {
-  const x = besidePosting(r, posting), { asks, own } = besideWords(x), m = x.more;
-  return h('div', { class: 'dx-beside', role: 'group', 'aria-label': 'Beside the posting' }, h('p', null, m ? h('strong', null, asks) : asks),
-    m ? [h('ul', { class: 'dx-proof' }, m.traits.flatMap((t) => t.quotes.map((q) => h('li', null, h('span', { class: 'dx-kind' }, `The posting, ${TRAITS[t.t][1].toLowerCase()}`), ' ', quote(q))))),
-      h('p', { class: 'mut' }, `${own}. Show more of it only where it is true of you: this compares words, and no mix is the right one for a job.`),
-      onWish ? h('button', { class: 'sg sm', type: 'button', onclick: () => onWish(wishFor(m)) }, 'Ask for a new one with this') : null] : null);
-}
-/** Beside a résumé: the reading of the text as it is now. Kept apart from any ATS score. */
-export function discCard(text: string, F: Folds = new Set(), posting: Beside | null = null): HTMLElement {
-  const r = analyze(inputOf('resume', text));
-  return h('section', { class: 'dx dx-card', 'aria-label': 'How it may come across' }, h('h3', { class: 'h' }, 'How it may come across (DISC)'), title(r), r.shares ? bars(r) : null, limits(r), posting ? beside(r, posting) : null,
-    fold(F, 'traits', 'Traits, and the lines behind them', () => traits(r, F, 'card')), fold(F, 'tips', 'Show more clearly what is true', () => tips(r)),
-    h('p', { class: 'mut hint' }, `${NOTE} It has nothing to do with the ATS score. Every version is kept under Career.`));
-}
+export { NOTE, dimTip, discCard } from './disc-view.ts';
+export type { Beside, Folds } from './disc-view.ts';
 
 export interface DiscContext {
   disc: DiscStore;
@@ -185,15 +130,6 @@ export function createDiscPart(ctx: DiscContext) {
       newest(ctx.disc.data, (s) => s.by === 'ai').length ? h('span', { class: 'segs', role: 'group', 'aria-label': 'Who looked for the evidence' }, ([['rules', 'Fixed rules'], ['ai', '✦ AI']] as [By, string][]).map(([k, t]) => button(t, () => set({ by: k }), `sg sm${U.by === k ? ' on' : ''}`, { 'aria-pressed': String(U.by === k) }))) : null,
       h('span', { class: 'mut' }, key ? 'Reading is free and stays in this browser. A changed résumé is read by itself.' : ['Reading is free and stays in this browser. ', h('button', { class: 'lk', type: 'button', onclick: () => ctx.openKey() }, 'An AI key'), ' adds a closer reading, if you want one.'])),
     U.error ? h('p', { class: 'err', role: 'alert' }, U.error) : U.note ? h('p', { class: 'mut', role: 'status' }, U.note) : null];
-  }
-  const tag = (kind: 'fact' | 'idea', text: string, tip: string) => h('span', { class: `cp-k ${kind}`, title: tip }, text);
-  function suggests(r: DiscResult): Kid {
-    const x = readingOf(r);
-    if (!x) return null;
-    const row = (t: string, ...k: Kid[]) => h('div', null, h('dt', null, t), h('dd', null, ...k));
-    return h('div', { class: 'dx-read' }, h('h4', null, tag('idea', 'Estimate', 'Inferred from the words. Another reader may see it differently.'), ' What it may suggest'),
-      h('dl', null, row('Strengths shown', x.strengths.length ? x.strengths.map((t) => TRAITS[t][1]).join(', ') : 'None with enough lines behind it yet.'), row('Communication', x.talk), row('Leading and working together', x.lead), row('Thinking and deciding', x.think),
-        row('Possible blind spots', x.blind.length ? h('ul', null, x.blind.map((b) => h('li', null, b))) : 'All four show in the text.')));
   }
   function facts(r: DiscResult): Kid {
     const o = r.observed, out = [`${lines(o.signals)} of the texts say something about how you work.`, o.work ? numbersLine(o) : '', o.titles.length > 1 ? `Your titles, as LinkedIn has them: ${[...o.titles].reverse().join(' → ')}.` : '', o.skills.length ? `${o.skills.length} known skills named: ${o.skills.slice(0, 10).join(', ')}${o.skills.length > 10 ? ' and more' : ''}.` : ''];

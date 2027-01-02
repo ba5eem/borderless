@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free ATS Scanner: Free Resume ATS Checker · Borderless</title>
+<meta name="description" content="Free ATS scanner for your resume. See formatting problems, missing keywords and what to fix first. No sign-up, no limits, and your resume never leaves your browser.">
+<link rel="canonical" href="https://borderless.cyclebyte.dev/ats-scanner">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderless">
+<meta property="og:title" content="Free ATS Scanner: Free Resume ATS Checker · Borderless">
+<meta property="og:description" content="Free ATS scanner for your resume. See formatting problems, missing keywords and what to fix first. No sign-up, no limits, and your resume never leaves your browser.">
+<meta property="og:url" content="https://borderless.cyclebyte.dev/ats-scanner">
+<meta property="og:image" content="https://borderless.cyclebyte.dev/og-ats-scanner.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Free ATS Scanner: see what to fix in your resume. No sign-up, no limits.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="scan.css">
+<link rel="stylesheet" href="readings.css">
+<link rel="stylesheet" href="themes.css">
+<script src="theme.js"></script>
+<script type="module" src="ats-page.js"></script>
+</head>
+<body class="sc">
+<header class="sc-top"><a class="brand" href="/">BORDERLESS</a><span>Free · no sign-up</span></header>
+<main>
+  <h1>Free ATS Scanner</h1>
+  <p class="lede">See what hiring software reads in your résumé, which keywords are missing, and what to fix first.</p>
+
+  <section aria-label="What to scan">
+    <label for="text">Your résumé</label>
+    <div id="drop">
+      <div class="sc-pick"><button class="btn" type="button" id="pick">Upload a file</button><span class="sc-kinds">PDF, Word or text, or drop it here</span><div id="chosen" aria-live="polite"></div></div>
+      <input type="file" id="file" accept=".pdf,.docx,.rtf,.txt,.md" aria-label="Your résumé: file" hidden>
+      <textarea id="text" rows="6" placeholder="Or paste the text of your résumé" spellcheck="false"></textarea>
+    </div>
+    <div class="sc-post"><label for="posting">Job description <span class="opt">(optional, for missing keywords and a match score)</span></label>
+      <textarea id="posting" rows="4" placeholder="Paste the job description" spellcheck="false"></textarea></div>
+    <div class="sc-go"><button class="btn on" type="button" id="go" disabled>Scan</button><p>Scan as often as you like. Your résumé is read in your browser and never uploaded.</p></div>
+    <p class="sc-err" id="say" role="alert" hidden></p>
+    <noscript><p class="sc-err">The scan runs in your browser, so this page needs JavaScript.</p></noscript>
+  </section>
+
+  <section id="results" aria-label="Results"></section>
+
+  <div id="after" hidden>
+    <details id="ai"><summary>Enhance with AI <span>· optional, with your own key</span></summary><div id="ai-body"></div></details>
+    <aside class="sc-promo" aria-label="Remote jobs">
+      <h2>Looking for your next remote job?</h2>
+      <p>Discover remote job opportunities from companies worldwide with Borderless.</p>
+      <a href="/">Explore Remote Jobs →</a>
+    </aside>
+  </div>
+
+  <section class="sc-about">
+    <h2>What does this free resume ATS checker look at?</h2>
+    <p>Whether software can read your file in the right order, your contact details, sections, dates, layout and the way your lines are written. With a job description it also compares the skills and requirements. You see every check and why it came out the way it did.</p>
+    <h2>Is this the score an employer sees?</h2>
+    <p>No. Employers set up their systems differently and don’t publish scores, and many have people read every résumé. Use the score to compare versions of your own résumé, not as a prediction.</p>
+    <h2>Where does my résumé go?</h2>
+    <p>Nowhere. It is read in this tab and forgotten when you close it. Only if you use the optional AI part does text go to the AI service you choose, after you agree.</p>
+    <h2>Where do the job numbers come from?</h2>
+    <p>Borderless reads open remote jobs on employers’ own job boards. The numbers count which skills those jobs name, by kind of role.</p>
+  </section>
+</main>
+<footer class="foot">
+  <span>Free and open source</span>
+  <a href="/disc">Free DISC Scanner</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+</footer>
+</body>
+</html>

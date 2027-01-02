@@ -766,7 +766,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   const hostEl = h('div', { class: 'mb-host' });
   const root = hostEl.attachShadow({ mode: 'open' });
   // intel.css is for Watchlist, Compare, Trends and Skills (intel.ts). Nothing is drawn before both are here: without one of them it jumped (#539).
-  const sheets = ['intel.css', 'mobile.css'].map((href) => h('link', { rel: 'stylesheet', href }));
+  const sheets = ['intel.css', 'readings.css', 'mobile.css'].map((href) => h('link', { rel: 'stylesheet', href }));
   const cssReady = Promise.all(sheets.map((css) => new Promise<unknown>((r) => { css.onload = r; css.onerror = r; })));
   root.append(...sheets);
   ai.bar.setAttribute('slot', 'run');

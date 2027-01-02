@@ -20,6 +20,7 @@ import { itemAt, one } from './sure.ts';
 import { reachKind } from '../../web/filters.ts';
 import { FACT_COLS, readFacts, readSkillPlaces, SKILL_KEY_COLS, type FactRow } from './facts.ts';
 import { packAsks } from '../../web/asks.ts';
+import { demandOf } from '../../web/demand.ts';
 import { SKILLS } from '../../web/skillwords.ts';
 import type { FormRef } from './ats/forms.ts';
 import type {
@@ -737,6 +738,8 @@ function perScan<T>(builder: (db: Queryable) => Promise<T>, watch: DataWatch, ke
   };
 }
 export const openCache = (watch = dataWatch(0)) => perScan(loadOpen, watch);
+/** What employers ask for by kind of role (web/demand.ts), counted from the list of open roles once after each scan. */
+export const demandCache = (open: PayloadCache, watch = dataWatch(0)) => perScan(async (db) => demandOf(JSON.parse((await open(db)).body) as OpenList, new Date().toISOString().slice(0, 10)), watch);
 
 /**
  * Worldwide labels saved on the server for open postings (milestone 6): checks the owner's

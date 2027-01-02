@@ -8,12 +8,13 @@
 import { h, safeUrl } from './dom.ts';
 import { confirmAction } from './ask.ts';
 import * as store from './store.ts';
-import { skillsIn, SKILL_BY_KEY } from './skillwords.ts';
+import { matchSkills } from './skillwords.ts';
 import { jobKey } from './tracker.ts';
 import { download, tidy } from './documents.ts';
 import { activeProvider, aiName, sentTo } from './llm/providers.ts';
 import { redact } from './redact.ts';
-import { discCard } from './disc-ui.ts';
+import { discCard } from './disc-view.ts';
+import { atsPanel } from './ats-view.ts';
 import { besidePaste } from './posting-link.ts';
 import type { tailorResume } from './claude.ts';
 import type { Documents } from './documents.ts';
@@ -24,6 +25,7 @@ declare module './store.ts' {
   interface KvSchema { workspace: Record<string, Draft>; }
 }
 
+export { matchSkills } from './skillwords.ts';
 export const MAX_DRAFTS = 40;
 
 const draftsIn = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, Draft> : {});
@@ -38,17 +40,6 @@ export const saveDraft = (db: Pick<typeof store, 'update'>, key: string, to: Dra
   for (const k of keys.slice(MAX_DRAFTS)) delete all[k];
   return all;
 });
-
-// In a résumé a bare name in a list is the skill; a posting needs the context (skillwords.ts).
-const LOOSE: [key: string, re: RegExp][] = [['node', /\bnode\b/i], ['go', /(?:^|[,;|•-]\s*)Go(?=\s*(?:[,;|•]|$))/m], ['excel', /\bExcel\b/], ['rust', /\bRust\b/], ['swift', /\bSwift\b/]];
-
-/** The posting's skills, each with the sentence that names it and whether your text names it too. */
-export function matchSkills({ title = '', posting = '', resume = '' }: { title?: string; posting?: string; resume?: string }) {
-  const have = new Set(skillsIn('', resume).map(([k]) => k));
-  for (const [k, re] of LOOSE) if (re.test(resume)) have.add(k);
-  const rows = skillsIn(title, posting).map(([k, quote]) => ({ key: k, label: SKILL_BY_KEY.get(k)?.label ?? k, quote, have: have.has(k) }));
-  return { rows, have: rows.filter((r) => r.have).length, total: rows.length };
-}
 
 /** A quick scan of résumé text: [{ ok, label, tip }]. Rules of thumb, not any system's score. */
 export function scanResume(text: string | null | undefined, { title = '' } = {}) {
@@ -171,7 +162,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
           : h('p', { class: 'mut' }, w.posting.trim() ? 'None of the skills Borderless knows are named in it.' : 'Add the posting to compare.'),
         scan ? h('h3', { class: 'h' }, `Quick scan · ${scan.filter((x) => x.ok).length} of ${scan.length} fine`) : null,
         scan ? h('ul', { class: 'ws-scan' }, scan.map((x) => h('li', { class: x.ok ? 'ok' : 'no' }, h('span', null, x.ok ? '✓ ' : '! ', x.label), x.ok ? null : h('span', { class: 'mut' }, ` ${x.tip}`)))) : null,
-        scan ? h('p', { class: 'mut hint' }, 'Rules of thumb read from the text. No employer’s system publishes a score, so none is made up here.') : null].filter(Boolean) as HTMLElement[]);
+        scan ? h('p', { class: 'mut hint' }, 'Rules of thumb read from the text as you type. The full report below reads it the way a hiring system would.') : null].filter(Boolean) as HTMLElement[]);
       across.replaceChildren(...(isResume && cur.text.trim() ? [discCard(cur.text, folds, { posting: w.posting })] : []));
     }
 
@@ -238,7 +229,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
             h('button', { class: 'sg', type: 'button', onclick: () => navigator.clipboard.writeText(cur.text).then(() => say('Copied.'), () => { editor.select(); say('Press Ctrl or ⌘ + C to copy.'); }) }, 'Copy all'),
             h('button', { class: 'sg', type: 'button', onclick: () => download(`${verName.replace(/[\\/:*?"<>|]+/g, ' ')}.txt`, tidy(cur.text)) }, 'Download .txt')),
           h('p', { class: 'mut hint' }, 'Everything here stays in this browser. Your edits are kept as you type.'),
-          ai, side, across)));
+          ai, side, isResume ? atsPanel(() => (cur.text.trim() ? { text: cur.text, jobText: w.posting.trim() ? `${J.title}\n\n${w.posting}` : '', jobUrl: J.url ?? undefined } : null)) : null, across)));
     checks();
   }
 

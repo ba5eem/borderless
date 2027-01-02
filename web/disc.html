@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free DISC Scanner for Your Resume or LinkedIn · Borderless</title>
+<meta name="description" content="Free DISC scanner: see how your resume, LinkedIn profile or any text about you may come across, with the lines behind every result. No sign-up, no limits, private.">
+<link rel="canonical" href="https://borderless.cyclebyte.dev/disc">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Borderless">
+<meta property="og:title" content="Free DISC Scanner for Your Resume or LinkedIn · Borderless">
+<meta property="og:description" content="Free DISC scanner: see how your resume, LinkedIn profile or any text about you may come across, with the lines behind every result. No sign-up, no limits, private.">
+<meta property="og:url" content="https://borderless.cyclebyte.dev/disc">
+<meta property="og:image" content="https://borderless.cyclebyte.dev/og-disc.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Free DISC Scanner: see how your words come across. No sign-up, no limits.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="scan.css">
+<link rel="stylesheet" href="readings.css">
+<link rel="stylesheet" href="themes.css">
+<script src="theme.js"></script>
+<script type="module" src="disc-page.js"></script>
+</head>
+<body class="sc">
+<header class="sc-top"><a class="brand" href="/">BORDERLESS</a><span>Free · no sign-up</span></header>
+<main>
+  <h1>Free DISC Scanner</h1>
+  <p class="lede">See how the words of your résumé or profile may come across: dominance, influence, steadiness and conscientiousness.</p>
+
+  <section aria-label="What to scan">
+    <label for="text">Your résumé, LinkedIn profile or text about you</label>
+    <div id="drop">
+      <div class="sc-pick"><button class="btn" type="button" id="pick">Upload a file</button><span class="sc-kinds">PDF, Word, text or a LinkedIn export</span><div id="chosen" aria-live="polite"></div></div>
+      <input type="file" id="file" accept=".pdf,.docx,.txt,.md,.zip,.csv" aria-label="Your résumé, LinkedIn profile or text about you: file" hidden>
+      <textarea id="text" rows="6" placeholder="Or paste the text" spellcheck="false"></textarea>
+    </div>
+    <details class="sc-more"><summary>Compare with a job description (optional)</summary><textarea id="posting" rows="4" aria-label="Job description" placeholder="Paste the job description" spellcheck="false"></textarea></details>
+    <div class="sc-go"><button class="btn on" type="button" id="go" disabled>Scan</button><p>Scan as often as you like. Your text is read in your browser and never uploaded.</p></div>
+    <p class="sc-err" id="say" role="alert" hidden></p>
+    <noscript><p class="sc-err">The scan runs in your browser, so this page needs JavaScript.</p></noscript>
+  </section>
+
+  <section id="results" aria-label="Results"></section>
+
+  <div id="after" hidden>
+    <details id="ai"><summary>Enhance with AI <span>· optional, with your own key</span></summary><div id="ai-body"></div></details>
+    <aside class="sc-promo" aria-label="Remote jobs">
+      <h2>Looking for your next remote job?</h2>
+      <p>Discover remote job opportunities from companies worldwide with Borderless.</p>
+      <a href="/">Explore Remote Jobs →</a>
+    </aside>
+  </div>
+
+  <section class="sc-about">
+    <h2>What is DISC?</h2>
+    <p>A common way to describe how people work, in four parts: dominance (results and taking the lead), influence (persuading and building contacts), steadiness (helping and staying power) and conscientiousness (analysis and quality).</p>
+    <h2>Is this a DISC personality test?</h2>
+    <p>No. A DISC test asks you questions. This counts which lines of your text speak of each part, so it describes the words, not you. It is not a psychological assessment, and no result is better than another.</p>
+    <h2>Where does my text go?</h2>
+    <p>Nowhere. It is read in this tab and forgotten when you close it. Only if you use the optional AI part does text go to the AI service you choose, after you agree.</p>
+  </section>
+</main>
+<footer class="foot">
+  <span>Free and open source</span>
+  <a href="/ats-scanner">Free ATS Scanner</a>
+  <a href="/privacy">Privacy</a>
+  <a href="/terms">Terms</a>
+  <a href="https://github.com/ba5eem/borderless">Source on GitHub</a>
+</footer>
+</body>
+</html>

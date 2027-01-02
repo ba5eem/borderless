@@ -60,6 +60,46 @@ const LAYOUT_TAG = /<link rel="modulepreload" href="(\w+\.js)"( media="[^"]*")?>
 /** The modules the first visit loads, with the desktop layout and with the phone's. */
 interface First { first: string[]; phone: string[] }
 
+/** For the bundler: other people's libraries and the files a module names keep their addresses. `also`: what a module brings along (together). */
+function addresses(dir: string, also?: { along(module: string): string[]; set(name: string): string[] }): Plugin {
+  const at = (file: string) => `/${path.relative(dir, file).split(path.sep).join('/')}`;
+  return {
+    name: 'addresses',
+    setup(b) {
+      // Other people's libraries stay whole, at the address they have.
+      b.onResolve({ filter: /\/vendor\// }, (a) => {
+        const file = at(path.resolve(a.resolveDir, a.path));
+        return /^\/vendor\/ats\//.test(file) ? null : { path: file, external: true };
+      });
+      b.onResolve({ filter: /^together:/ }, (a) => ({ path: a.path, namespace: 'together' }));
+      b.onLoad({ filter: /./, namespace: 'together' }, (a) => ({ loader: 'js', resolveDir: dir, contents: (also?.set(a.path) ?? []).map((m) => `import ${JSON.stringify(`./${m}`)};\n`).join('') }));
+      // A module that names a file beside it (a worker, a font) means beside the module, not beside js/.
+      b.onLoad({ filter: /\.js$/ }, (a) => ({ loader: 'js', contents: fs.readFileSync(a.path, 'utf8').replaceAll('import.meta.url', `new URL(${JSON.stringify(at(a.path))}, import.meta.url).href`)
+        + (also?.along(at(a.path).slice(1)) ?? []).map((x) => `\nimport ${JSON.stringify(x)};`).join('') }));
+    },
+  };
+}
+
+/** The free scanners: each page's script, and the scanner's worker, which keeps its address. */
+const SOLO = ['ats-page.js', 'disc-page.js'], WORKER = 'ats-worker.js';
+/**
+ * Joins the script of each free scanner into a few files of its own, apart from the app's, so that a page somebody
+ * opens from a link asks for a handful of files and none of the app. Its worker becomes one file where it was: it is
+ * some sixty modules, which would be asked for one after the other.
+ */
+async function bundleSolo(dir: string) {
+  const { build } = need('esbuild') as typeof import('esbuild');
+  const there = (f: string) => fs.existsSync(path.join(dir, f)), entries = SOLO.filter(there);
+  const options = { absWorkingDir: dir, bundle: true, format: 'esm', target: 'es2023', minifyWhitespace: true, minifySyntax: true, metafile: true, logLevel: 'silent' } as const;
+  if (there(WORKER)) await build({ ...options, entryPoints: [WORKER], outfile: path.join(dir, WORKER), allowOverwrite: true, external: ['./vendor/pdfjs/*'] });
+  if (!entries.length) return;
+  const { metafile } = await build({ ...options, entryPoints: entries, outdir: path.join(dir, 'js', 'scan'), entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', splitting: true, plugins: [addresses(dir)] });
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.html'))) {
+    const page = path.join(dir, f), html = fs.readFileSync(page, 'utf8'), entry = entries.find((e) => html.includes(`<script type="module" src="${e}"></script>`)), main = entry && fileOf(metafile, entry);
+    if (main) fs.writeFileSync(page, html.replace(`<script type="module" src="${entry}"></script>`, [...loads(metafile, main).map((x) => `<link rel="modulepreload" href="${x}">`), `<script type="module" src="${main}"></script>`].join('\n')));
+  }
+}
+
 /**
  * Joins the app's modules into a few files in js/ (#346, #530), so that a first visit asks for a handful
  * of files and not for every module. Each name holds a hash of what is in the file, so a browser may keep it
@@ -71,24 +111,9 @@ async function bundleApp(dir: string): Promise<First> {
   const html = fs.existsSync(page) && fs.existsSync(path.join(dir, 'boot.js')) ? fs.readFileSync(page, 'utf8') : '';
   if (!html.includes(APP_TAG)) return { first: [], phone: [] };
   const { build } = need('esbuild') as typeof import('esbuild');
-  const at = (file: string) => `/${path.relative(dir, file).split(path.sep).join('/')}`;
   /** What a module has to bring along beside its own imports, and the modules of each such set. */
   let along = new Map<string, string[]>(), sets = new Map<string, string[]>();
-  const fix: Plugin = {
-    name: 'addresses',
-    setup(b) {
-      // Other people's libraries stay whole, at the address they have.
-      b.onResolve({ filter: /\/vendor\// }, (a) => {
-        const file = at(path.resolve(a.resolveDir, a.path));
-        return /^\/vendor\/ats\//.test(file) ? null : { path: file, external: true };
-      });
-      b.onResolve({ filter: /^together:/ }, (a) => ({ path: a.path, namespace: 'together' }));
-      b.onLoad({ filter: /./, namespace: 'together' }, (a) => ({ loader: 'js', resolveDir: dir, contents: (sets.get(a.path) ?? []).map((m) => `import ${JSON.stringify(`./${m}`)};\n`).join('') }));
-      // A module that names a file beside it (a worker, a font) means beside the module, not beside js/.
-      b.onLoad({ filter: /\.js$/ }, (a) => ({ loader: 'js', contents: fs.readFileSync(a.path, 'utf8').replaceAll('import.meta.url', `new URL(${JSON.stringify(at(a.path))}, import.meta.url).href`)
-        + (along.get(at(a.path).slice(1)) ?? []).map((x) => `\nimport ${JSON.stringify(x)};`).join('') }));
-    },
-  };
+  const fix = addresses(dir, { along: (m) => along.get(m) ?? [], set: (name) => sets.get(name) ?? [] });
   const owner = fs.existsSync(path.join(dir, 'owner')) ? fs.readdirSync(path.join(dir, 'owner')).filter((f) => f.endsWith('.js')).map((f) => path.join(dir, 'owner', f)) : [];
   const bundle = (write: boolean) => build({
     absWorkingDir: dir, entryPoints: [path.join(dir, 'boot.js'), ...owner], outbase: dir, outdir: path.join(dir, 'js'),
@@ -183,6 +208,7 @@ export async function buildWeb({ from = path.join(root, 'web'), to = path.join(r
       files++;
     }
     first = await bundleApp(next);
+    await bundleSolo(next);
   } catch (err) { fs.rmSync(next, { recursive: true, force: true }); throw err; }
   swap(next, to);
   return { files, ...first };

@@ -12,7 +12,7 @@ Install: [README.md, Run it yourself](../README.md#run-it-yourself) (local or Do
 
 - [ ] `cd scanner && DATABASE_URL=postgres://… npm test` passes, with a Postgres so the database tests run too.
 - [ ] `npm run typecheck`, `npm run lint` and `npm run build:web` pass in `scanner/`.
-- [ ] With a local server on a scanned database, `/`, `/features`, `/wiring`, `/backend`, `/loops`, `/quality`, `/visualize`, `/typescript`, `/changelog`, `/about`, `/security`, `/privacy` and `/terms` load with no console
+- [ ] With a local server on a scanned database, `/`, `/ats-scanner`, `/disc`, `/features`, `/wiring`, `/backend`, `/loops`, `/quality`, `/visualize`, `/typescript`, `/changelog`, `/about`, `/security`, `/privacy` and `/terms` load with no console
       errors or Content-Security-Policy violations, at desktop width and at phone width (390 px). An address that
       does not exist shows the 404 page (`web/404.html`, `web/lost.ts`), and its globe finds the island.
 

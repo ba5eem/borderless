@@ -315,6 +315,16 @@ test('new postings: latest mark on a first visit, then open roles opened after i
   assert.equal((await get('/api/postings/new?since=1&limit=x')).status, 400);
 });
 
+test('GET /api/demand: one answer for everyone, whatever is asked, and a 304 the next time', async () => {
+  const r = await get('/api/demand');
+  assert.equal(r.status, 200);
+  assert.match(r.json.day, /^\d{4}-\d\d-\d\d$/);
+  assert.ok(Array.isArray(r.json.kinds) && typeof r.json.roles === 'number');
+  assert.deepEqual((await get('/api/demand?kind=software&q=me')).json, r.json);
+  const again = await fetch(base + '/api/demand', { headers: { 'if-none-match': r.headers.get('etag')! } });
+  assert.equal(again.status, 304);
+});
+
 test('open list is compact rows with board to company map and an ETag', { skip }, async () => {
   const r = await get('/api/open');
   assert.equal(r.status, 200);

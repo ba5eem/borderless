@@ -27,7 +27,12 @@ import { toast } from './toast.ts';
 import { redact } from './redact.ts';
 import { activeProvider, aiName, isClaude, modelFor, priceOf, sentTo } from './llm/providers.ts';
 import { sure } from './sure.ts';
-import type { AtsAnswer, AtsAsk, AtsDigest } from './ats-worker.ts';
+import { scanner } from './ats-scan.ts';
+import { atsPanel } from './ats-view.ts';
+import { fromBase64 } from './documents.ts';
+import type { AtsAsk, AtsDigest } from './ats-worker.ts';
+
+export { scanner };
 import type { CareerStore } from './career.ts';
 import type { CustomResume, EarlierDraft, NamedText, PaidError } from './claude.ts';
 import type { Documents } from './documents.ts';
@@ -222,35 +227,8 @@ export async function fit({ write, score, texts, sources, posting, target = TARG
 /** A file name people can tell apart: "Name - Role - Employer.docx". */
 export const fileName = (r: Pick<ResumeParts, 'name'>, job: Job) => `${[r.name || 'Resume', job.title, job.companyName].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}.docx`;
 
-const SCAN_MS = 60_000, IDLE_MS = 120_000;
-/**
- * The scanner, in a worker started when first needed and stopped when nothing was scanned for two minutes: its
- * word lists are large (#555). One scan at a time, so one that takes too long is the only one that fails.
- */
-export function scanner() {
-  interface Scan { msg: Omit<AtsAsk, 'id'>; ok(x: AtsDigest): void; bad(e: Error): void }
-  let worker: Worker | null = null, id = 0, now: Scan | null = null, timer: ReturnType<typeof setTimeout> | undefined;
-  const queue: Scan[] = [];
-  const stop = () => { worker?.terminate(); worker = null; };
-  const end = (settle: (s: Scan) => void) => { const s = now; now = null; clearTimeout(timer); if (s) settle(s); next(); };
-  function next() {
-    if (now) return;
-    clearTimeout(timer);
-    now = queue.shift() ?? null;
-    if (!now) { timer = setTimeout(stop, IDLE_MS); return; }
-    timer = setTimeout(() => { stop(); end((s) => s.bad(new Error('The scan took too long.'))); }, SCAN_MS);
-    if (!worker) {
-      worker = new Worker(new URL('./ats-worker.js', import.meta.url), { type: 'module' });
-      worker.onmessage = ({ data }: MessageEvent<AtsAnswer>) => { if (data.id === id) end((s) => { if (data.out && !data.error) s.ok(data.out); else s.bad(new Error(data.error || 'The scan gave no answer.')); }); };
-      worker.onerror = () => { stop(); for (const s of queue.splice(0)) s.bad(new Error('The scanner could not start.')); end((s) => s.bad(new Error('The scanner could not start.'))); };
-    }
-    worker.postMessage({ id: ++id, ...now.msg });
-  }
-  return (msg: Omit<AtsAsk, 'id'>) => new Promise<AtsDigest>((ok, bad) => { queue.push({ msg, ok, bad }); try { next(); } catch (err) { end((s) => s.bad(err as Error)); } });
-}
-
 export interface CustomizeContext {
-  docs: Pick<Documents, 'load' | 'readStored' | 'list' | 'sources' | 'canRead' | 'readText' | 'get' | 'addFile' | 'saveButtons' | 'setGeneral' | 'setUse' | 'open' | 'saveParts' | 'setScore'>;
+  docs: Pick<Documents, 'load' | 'readStored' | 'list' | 'sources' | 'canRead' | 'readText' | 'get' | 'addFile' | 'saveButtons' | 'setGeneral' | 'setUse' | 'open' | 'saveParts' | 'setScore' | 'fileOf'>;
   /** What you confirmed yourself (#333): one more source, and where your answers go. */
   career: CareerStore;
   tracker: Pick<Tracker, 'data' | 'open' | 'setDocs'>;
@@ -453,6 +431,13 @@ export function createCustomize(ctx: CustomizeContext) {
     return h('div', { class: 'cz-score' }, h('b', { class: `cz-n${R.score >= TARGET ? ' good' : ''}` }, String(R.score)), h('div', null, h('strong', null, 'ATS score out of 100'),
       h('p', { class: 'mut hint' }, `${R.before === null || R.before === undefined ? '' : `The words of your main résumé score ${R.before} for this posting, put in a Word file the same way. `}It is this scanner’s estimate of how a hiring system reads the file against the posting, not a promise from any employer.`)));
   }
+  let report: { key: string; el: HTMLElement } | null = null;
+  /** The full ATS report of the file that was scored, kept while the popup is drawn again around it. */
+  function atsOf(S: Work, d: Doc): HTMLElement {
+    const key = `${S.key}|${d.id}|${d.updatedAt}|${S.posting.length}`;
+    if (report?.key !== key) report = { key, el: atsPanel(async () => { const f = await ctx.docs.fileOf(d.id); return f && { file: fromBase64(f.data), fileName: f.name, jobText: `${S.job.title ?? ''}\n\n${S.posting}`, jobUrl: S.job.url ?? undefined }; }) };
+    return report.el;
+  }
   /** The main résumé: the one for your name, contact details and anything the others disagree on. */
   function basePick(S: Work) {
     const own = ctx.docs.sources().use;
@@ -591,6 +576,7 @@ export function createCustomize(ctx: CustomizeContext) {
         h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.state === 'ready' ? 'Your résumé is ready.' : `You made one for this role on ${fmtDay(d.addedAt)}.`)), h('div', { class: 'row' }, ctx.docs.saveButtons(d, 'sg on')),
           d.resume ? h('p', { class: 'mut hint' }, 'Same words in both. Send the one the employer asks for; if they don’t say, Word is the one that was scored.') : null),
         S.rescoring ? h('p', { class: 'mut', role: 'status' }, 'Scoring your changes…') : R ? scoreLine(R) : null,
+        atsOf(S, d),
         lengthLine(d),
         S.R?.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Your résumés do not say: ', S.R.extra.join('; '), '.') : null,
         S.R?.proven?.n ? h('p', null, h('strong', null, `${S.R.proven.n} of its ${S.R.proven.of} bullets`), ` ${S.R.proven.n === 1 ? 'has' : 'have'} come before interviews more often than your others. See Applications → What works.`) : null,

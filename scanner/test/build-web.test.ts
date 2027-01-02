@@ -54,7 +54,7 @@ test('a removed file is gone after the next build, and a broken one leaves the l
 test('the real build: the same first download, and every file a script names by address is there', async () => {
   const { first, phone } = await built;
   assert.doesNotMatch(fs.readFileSync(path.join(real, 'theme.js'), 'utf8'), /^\s*(?:export|import)\b/m, 'theme.js is a classic script');
-  assert.deepEqual([first.length, phone.length], [106, 97]);
+  assert.deepEqual([first.length, phone.length], [107, 98]);
   const files = [...fs.readFileSync(path.join(real, 'index.html'), 'utf8').matchAll(/(?:href|src)="(js\/[^"]+)"/g)].map((m) => m[1]);
   assert.ok(files.length <= 7, `${files.length} files for both layouts together, ${files}`); // five for a visit; they were 31 (#530)
   assert.deepEqual(first.filter((m) => /^(?:backup|backup-io|data-ui|chat\/talks)\.js$/.test(m)), [], 'backups load with ⇅ Your data (#554)');
@@ -78,6 +78,18 @@ test('the real build: the same first download, and every file a script names by 
   }
   assert.ok(moved >= 5, `found ${moved}`);
   for (const f of all(real).filter((x) => x.endsWith('.html'))) for (const [, src] of fs.readFileSync(path.join(real, f), 'utf8').matchAll(/<script[^>]* src="\/?([^"]+)"/g)) assert.ok(fs.existsSync(path.join(real, src)), `${f}: ${src}`);
+});
+
+test('each free scanner asks for a few files of its own, and its AI part only when opened', async () => {
+  await built;
+  for (const page of ['ats-scanner', 'disc']) {
+    const files = [...fs.readFileSync(path.join(real, `${page}.html`), 'utf8').matchAll(/(?:href|src)="(js\/scan\/[^"]+)"/g)].map((m) => m[1]!);
+    assert.ok(files.length >= 1 && files.length <= 8, `${page}: ${files}`);
+    const code = files.map((f) => fs.readFileSync(path.join(real, f), 'utf8')).join('\n');
+    assert.ok(Buffer.byteLength(code) < 130_000, `${page}: ${Buffer.byteLength(code)} bytes`);
+    assert.doesNotMatch(code, /dangerouslyAllowBrowser|indexedDB/, page);
+  }
+  assert.doesNotMatch(fs.readFileSync(path.join(real, 'ats-worker.js'), 'utf8'), /from ?["']\.\/vendor\/ats/, 'the scanner is one file');
 });
 
 test('the app in a few files: names change with what is in them, and the owner’s code is in none that others get (#346)', async () => {
