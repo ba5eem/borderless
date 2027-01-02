@@ -12,6 +12,6 @@ export function postingAt(job: Pick<Job, 'url' | 'sharedUrl'>, careers?: string 
 /** The line beside a box that asks for a posting's words; null when there is nowhere to send you. */
 export function besidePaste(job: Pick<Job, 'url' | 'sharedUrl'>, careers?: string | null): HTMLElement | null {
   const at = postingAt(job, careers);
-  return at && h('div', { class: 'row paste-row' }, h('a', { class: 'sg sm', href: at.href, target: '_blank', rel: 'noopener noreferrer' }, at.own ? 'Open the posting ↗' : 'Open their careers page ↗'),
+  return at && h('div', { class: 'row paste-row' }, h('a', { class: 'sg sm', href: safeUrl(at.href), target: '_blank', rel: 'noopener noreferrer' }, at.own ? 'Open the posting ↗' : 'Open their careers page ↗'),
     h('span', { class: 'mut hint' }, `It opens in a new tab: ${at.own ? '' : 'find the role there, '}copy the words, then come back and paste them here. What is here stays.`));
 }
