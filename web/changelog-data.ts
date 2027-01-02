@@ -8,6 +8,10 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.21.1', date: '2027-01-02', title: 'Baby mode listens with hints', items: [
+    ['better', 'Baby mode: Listen now tells your browser what can be said on the page, such as the numbers and the names of companies, where the browser takes that. It stays on your computer.'],
+    ['better', 'Baby mode: when the browser’s first guess at what you said is nothing that can be done, its other guesses are tried. The bar shows both.'],
+  ] },
   { version: '1.21.0', date: '2027-01-02', title: 'Baby mode', items: [
     ['better', 'Hands-free is now called 🍼 Baby mode: use Borderless by voice when your hands are full. “Baby mode off” turns it off.'],
     ['new', 'Baby mode: companies have numbers too. Say “open company 2”.'],
