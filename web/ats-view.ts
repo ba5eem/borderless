@@ -114,3 +114,16 @@ export function atsPanel(ask: () => Promise<Omit<AtsAsk, 'id' | 'day' | 'full'> 
   if (start) go.click();
   return h('div', { class: 'at-panel', role: 'region', 'aria-label': 'Full ATS report' }, h('div', { class: 'row' }, go, h('span', { class: 'mut hint' }, 'Read in this browser by fixed rules. No AI, no cost.')), out);
 }
+
+/**
+ * A report kept while what is around it is drawn again. Taken straight out of the page to go into the new drawing, it
+ * would leave a gap for a moment, and the browser would move the page to make up for it: what you are reading jumps.
+ * So an empty box as high stands in for it until the new drawing is in the page. The keyboard stays where it was too.
+ */
+export function kept(panel: HTMLElement): HTMLElement {
+  if (!panel.isConnected) return panel;
+  const at = document.activeElement, inside = at instanceof HTMLElement && panel.contains(at) ? at : null, stand = h('div', { class: panel.className });
+  stand.style.height = `${panel.offsetHeight}px`;
+  queueMicrotask(() => { if (stand.isConnected) { stand.replaceWith(panel); inside?.focus({ preventScroll: true }); } });
+  return stand;
+}

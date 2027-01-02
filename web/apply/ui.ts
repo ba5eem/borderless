@@ -16,7 +16,7 @@ import { agoText, jobKey, localDay } from '../tracker.ts';
 import { DIMS, DIM_KEYS, analyze, besidePosting, besideWords, inputOf, styleName } from '../disc.ts';
 import { NOTE } from '../disc-ui.ts';
 import { textDocx } from '../resume-file.ts';
-import { atsPanel } from '../ats-view.ts';
+import { atsPanel, kept } from '../ats-view.ts';
 import { fromBase64 } from '../documents.ts';
 import { DETAIL_FIELDS, LINK_NAME, detailsCount, detailsMissing, knownDetails, suggestDetails, wrongLinks } from './details.ts';
 import { FROM_LABEL, WORK, blocks, learned, toSend, type Filled } from './fill.ts';
@@ -404,7 +404,7 @@ export function createQuickApply(ctx: QuickApplyContext) {
     reports.set(key, panel);
     return [h('ul', { class: 'qa-read' },
       h('li', null, h('span', { class: 'lbl' }, 'ATS score'), ' ', h('span', null, said), x === 'no-posting' ? [' ', pasteBox(p)] : null, typeof x === 'object' && x.missing.length ? h('span', { class: 'mut' }, ` · Asked for, and not found in it: ${x.missing.slice(0, 6).join(', ')}${x.missing.length > 6 ? ` and ${x.missing.length - 6} more` : ''}`) : null),
-      h('li', { title: NOTE }, h('span', { class: 'lbl' }, 'DISC'), ' ', h('span', null, disc.style === null ? 'not enough in it to say how it comes across' : ['it comes across as ', h('strong', null, styleName(disc.style))]), shares ? h('span', { class: 'mut' }, ` · ${DIM_KEYS.map((k) => `${DIMS[k]} ${shares[k]}%`).join(', ')}. An estimate from its words.`) : null), besideLine(p, disc, !!own)), panel];
+      h('li', { title: NOTE }, h('span', { class: 'lbl' }, 'DISC'), ' ', h('span', null, disc.style === null ? 'not enough in it to say how it comes across' : ['it comes across as ', h('strong', null, styleName(disc.style))]), shares ? h('span', { class: 'mut' }, ` · ${DIM_KEYS.map((k) => `${DIMS[k]} ${shares[k]}%`).join(', ')}. An estimate from its words.`) : null), besideLine(p, disc, !!own)), kept(panel)];
   }
   /** What the posting's words ask more of than this résumé shows (#568), in a line. */
   function besideLine(p: Prepared, r: DiscResult, own: boolean) {

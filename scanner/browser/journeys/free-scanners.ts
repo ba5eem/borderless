@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { resumeDocx, textDocx } from '../../../web/resume-file.ts';
 import { resumePdf } from '../../../web/resume-pdf.ts';
 import { RETURNING } from '../harness.ts';
-import { app, accessible, clean, claudeSays, cors, GENERAL, JORDAN, JORDAN_TEXT, journey, until } from '../journey.ts';
+import { app, accessible, aside, clean, claudeSays, cors, GENERAL, JORDAN, JORDAN_TEXT, journey, pick, until } from '../journey.ts';
 import type { Page } from '../harness.ts';
 
 const JOB = 'Backend Engineer\n\nRequirements\n- Strong Node.js\n- Experience with Kubernetes\n\nNice to have\n- GraphQL';
@@ -153,5 +153,28 @@ journey('the full ATS report in the app, from Résumés & letters, on a desktop 
   await accessible(page, 'the report in the app');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await report.evaluate((el) => el.scrollWidth > el.clientWidth + 1), false);
+  clean(problems);
+});
+
+journey('Quick apply: the question you are at stays in place when the score comes in, and the full report stays open', async () => {
+  const { context, page, problems } = await app({ kv: { ...RETURNING, documents: { d1: GENERAL } } });
+  await context.route('**/api/demand', (r) => r.fulfill({ json: DEMAND }));
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await context.route('**/ats-worker.js', async (r) => { await held; await r.continue(); });
+  await pick(page, 'Northwind Remote');
+  await aside(page).locator('.job').first().getByRole('button', { name: '⚡ Quick apply' }).click();
+  const box = page.getByRole('dialog', { name: 'Quick apply' }), why = box.locator('.qa-field', { hasText: 'Why do you want to work at this company?' });
+  const top = () => why.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await box.getByText('scoring it against the posting…').waitFor();
+  await why.locator('.inp').click();
+  const was = await top();
+  release();
+  await box.locator('.qa-read', { hasText: 'of 100' }).waitFor();
+  assert.equal(await top(), was, 'nothing jumps');
+  const report = box.getByRole('region', { name: 'Full ATS report' });
+  await report.getByRole('button', { name: 'Full ATS report' }).click();
+  await report.getByText('out of 100 for this job').waitFor();
+  await accessible(page, 'the report in Quick apply');
   clean(problems);
 });

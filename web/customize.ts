@@ -28,7 +28,7 @@ import { redact } from './redact.ts';
 import { activeProvider, aiName, isClaude, modelFor, priceOf, sentTo } from './llm/providers.ts';
 import { sure } from './sure.ts';
 import { scanner } from './ats-scan.ts';
-import { atsPanel } from './ats-view.ts';
+import { atsPanel, kept } from './ats-view.ts';
 import { fromBase64 } from './documents.ts';
 import type { AtsAsk, AtsDigest } from './ats-worker.ts';
 
@@ -435,7 +435,8 @@ export function createCustomize(ctx: CustomizeContext) {
   /** The full ATS report of the file that was scored, kept while the popup is drawn again around it. */
   function atsOf(S: Work, d: Doc): HTMLElement {
     const key = `${S.key}|${d.id}|${d.updatedAt}|${S.posting.length}`;
-    if (report?.key !== key) report = { key, el: atsPanel(async () => { const f = await ctx.docs.fileOf(d.id); return f && { file: fromBase64(f.data), fileName: f.name, jobText: `${S.job.title ?? ''}\n\n${S.posting}`, jobUrl: S.job.url ?? undefined }; }) };
+    if (report?.key === key) return kept(report.el);
+    report = { key, el: atsPanel(async () => { const f = await ctx.docs.fileOf(d.id); return f && { file: fromBase64(f.data), fileName: f.name, jobText: `${S.job.title ?? ''}\n\n${S.posting}`, jobUrl: S.job.url ?? undefined }; }) };
     return report.el;
   }
   /** The main résumé: the one for your name, contact details and anything the others disagree on. */
