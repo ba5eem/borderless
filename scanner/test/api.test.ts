@@ -437,7 +437,7 @@ test('first load: the app’s modules are a few files that may be kept for good,
 
   const zipped = await fetch(base + '/api/companies/acme', { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(zipped.headers.get('content-encoding'), 'gzip');
-  assert.equal(zipped.headers.get('vary'), 'accept-encoding');
+  assert.equal(zipped.headers.get('vary'), 'accept-encoding, cookie');
   assert.ok(Array.isArray((await zipped.json()).open));
   const plain = await fetch(base + '/api/companies/acme', { headers: { 'accept-encoding': 'identity' } });
   assert.equal(plain.headers.get('content-encoding'), null);
@@ -450,7 +450,7 @@ test('static files are served from web/ only; writes are refused', { skip }, asy
   const idx = await get('/');
   assert.equal(idx.status, 200);
   assert.match(idx.headers.get('content-type')!, /text\/html/);
-  assert.equal(idx.headers.get('x-frame-options') ?? 'none', 'none');
+  assert.equal(idx.headers.get('x-frame-options'), 'DENY');
   assert.match(idx.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
   for (const page of ['/about', '/about/', '/privacy', '/about.html', '/features']) {
     const r = await get(page);

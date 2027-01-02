@@ -85,6 +85,10 @@ proxy, the last address is the CDN's, and everyone behind it would share one lim
 3. Let the firewall take web requests from the CDN's addresses only. Otherwise a visitor who goes past the CDN can write any
    address there.
 
+Requests that come with no visitor's own address (a proxy that passes none on, or a private one) share one limit for reading,
+twenty times one visitor's, so that a wrong setting here does not lock everybody out. When it is reached, the web server's log says so once:
+check `TRUST_PROXY` then. Requests made on the server itself, such as the health check, are not counted. Sign-in and `/mcp` have no such allowance.
+
 ### Reporting a bad listing (⚑ Report)
 
 Every job row has a **⚑ Report** button: pick what is wrong (hybrid, office, limited to one

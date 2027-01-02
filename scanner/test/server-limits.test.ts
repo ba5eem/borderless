@@ -45,8 +45,36 @@ test('reading is limited per visitor, and nobody pays for another or for the pro
     assert.equal((await s.get('/api/companies/acme/history', '9.9.9.7')).status, 429, 'the costly one has its own, lower limit');
     // What every page starts from, and the checks of the proxy and the update, are not counted.
     for (const p of ['/api/build', '/ready']) for (let i = 0; i < 5; i++) assert.notEqual((await s.get(p, '9.9.9.9')).status, 429, p);
-    // Requests with no visitor's address (this machine, or a proxy that passes none on) share none of the limits.
+    // Requests with no visitor's address (this machine, or a proxy that passes none on) share none of the visitors' limits.
     for (let i = 0; i < 6; i++) assert.equal((await s.get('/api/postings/7', i % 2 ? undefined : '172.18.0.1')).status, 404);
+  } finally { await s.close(); }
+});
+
+test('visitors without an address of their own share one limit, far above one visitor’s; only this machine has none (#582)', async (t) => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  const s = await serve(none, { warm, readLimit: rateLimiter({ limit: 2, windowMs: 60_000 }), heavyLimit: rateLimiter({ limit: 1, windowMs: 60_000 }), sessionLimit: rateLimiter({ limit: 1, windowMs: 60_000 }) });
+  const codes = async (n: number, p: string, from: (i: number) => string | undefined, init?: RequestInit) => { const all: number[] = []; for (let i = 0; i < n; i++) all.push((await s.get(p, from(i), init)).status); return all; };
+  // A private address a visitor wrote, another each time, nothing that is an address, or an empty end: one limit for all of it.
+  const made = (i: number) => [`10.0.0.${i}`, '127.0.0.1', 'unknown', '9.9.9.9, '][i % 4];
+  try {
+    assert.deepEqual(await codes(41, '/api/postings/7', made), [...Array(40).fill(404), 429], 'twenty visitors’ worth');
+    assert.equal(warned.mock.callCount(), 1, 'the log says why, once');
+    assert.match(String(warned.mock.calls[0]?.arguments[0]), /TRUST_PROXY/);
+    assert.deepEqual(await codes(21, '/health', made), [...Array(20).fill((await s.get('/health')).status), 429]);
+    assert.equal((await codes(21, '/api/auth/me', made, { headers: { cookie: `__Host-borderless=${'x'.repeat(43)}` } })).at(-1), 429, 'made-up cookies too');
+    assert.equal((await s.get('/api/postings/7', '9.9.9.9')).status, 404, 'a visitor with an address is not held back by them');
+    assert.deepEqual(await codes(60, '/api/postings/7', () => undefined), Array(60).fill(404), 'this machine: health checks, and someone working on it');
+  } finally { await s.close(); }
+});
+
+test('pages refuse to be framed by older browsers too, and an answer that depends on the cookie says so (#582)', async () => {
+  const s = await withSessions({ warm }), zip = (i: RequestInit = {}): RequestInit => ({ headers: { 'accept-encoding': 'gzip', ...i.headers } });
+  try {
+    for (const p of ['/api/build', '/api/companies/acme', '/nope']) assert.equal((await s.get(p)).headers.get('x-frame-options'), 'DENY', p);
+    const vary = async (p: string, i?: RequestInit) => (await s.get(p, undefined, i)).headers.get('vary') ?? '';
+    for (const p of ['/api/companies/acme', '/api/companies/acme/history']) for (const i of [zip(), zip(s.owner)]) assert.match(await vary(p, i), /\bcookie\b/, p);
+    assert.match(await vary('/api/companies/acme', zip()), /\baccept-encoding\b/);
+    for (const p of ['/api/build', '/api/pulse', '/api/news']) assert.doesNotMatch(await vary(p, zip()), /cookie/, p);
   } finally { await s.close(); }
 });
 

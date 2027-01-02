@@ -137,7 +137,8 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 | `GET /health` | Scan health; HTTP 503 when the last full scan failed or is late. Scans the owner starts for one company do not count. Also when no backup ended well for 26 hours or no weekly re-check for 8 days (table `job_runs`, written by `deploy/backup.sh` and `cli.js weekly`); a server is judged from the day its tables were made. |
 
 One address may read 600 companies, roles, careers pages and pictures a minute, and ask 120 times for a company's history or
-`/health`; past that the answer is HTTP 429 (#340). `/api/pulse`, `/api/open` and `/api/labels` come from memory and are not counted.
+`/health`; past that the answer is HTTP 429 (#340). Requests whose visitor has no public address of their own (the proxy
+passes none on) share twenty times that, and those made on the server itself are not counted (#582). `/api/pulse`, `/api/open` and `/api/labels` come from memory and are not counted.
 A cookie that is not a known session is looked up at most 60 times a minute for one address (#532): past that the owner's routes answer 429 without asking the database,
 and the public ones answer as to any visitor.
 When the database has no free connection within 5 seconds, a query takes over 20, or 100 requests are waiting already, the answer is HTTP
