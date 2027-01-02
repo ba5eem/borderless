@@ -103,6 +103,18 @@ test('every system: an empty board is empty, and a maintenance page or an error 
   await assert.rejects(read('greenhouse', json({ jobs: [{ headline: 'Engineer' }, { headline: 'Designer' }] })), /not a list of jobs/, 'rows that are no jobs are not an empty board');
 });
 
+test('every system: jobs whose id is gone are not a list, and never one job called "undefined" (#550)', async () => {
+  const no = [{}, { id: null, uuid: null, shortcode: null }, { id: '', uuid: '', shortcode: '' }], title = { title: 'Engineer', text: 'Engineer', name: 'Engineer', jobOpeningName: 'Engineer' };
+  const list = (rows: object[]): Record<string, unknown> => ({ greenhouse: { jobs: rows }, lever: rows, ashby: { jobs: rows }, workable: { jobs: rows }, recruitee: { offers: rows }, smartrecruiters: { totalFound: rows.length, content: rows }, breezy: rows,
+    workday: { total: rows.length, jobPostings: rows }, rippling: rows, bamboohr: { result: rows }, pinpoint: { data: rows }, gem: rows });
+  for (const platform of Object.keys(EMPTY).filter((p) => p !== 'teamtailor' && p !== 'homerun')) {
+    const rows = (ids: object[]) => json(list(ids.map((x) => ({ ...title, ...x })))[platform]);
+    for (const x of no) await assert.rejects(read(platform, rows([x, x])), /not a list of jobs/, `${platform} ${JSON.stringify(x)}`);
+    const some = await read(platform, rows([{ id: 0, uuid: 0, externalPath: '0' }, ...no]));
+    assert.deepEqual(some.map((j) => j.externalId), ['0'], `${platform}: a number is an id, also 0`);
+  }
+});
+
 test('Workday: a number of places is not an office (#456)', async () => {
   const of = async (locationsText: string | null, remoteType?: string) => (await read('workday', json({ total: 1, jobPostings: [{ title: 'Engineer', externalPath: '/job/1', locationsText, remoteType }] })))[0].workplace;
   for (const [place, remoteType, want] of [[null, undefined, null], ['3 Locations', undefined, null], ['1 location', undefined, null], ['Multiple Locations', undefined, null], ['3 Locations', 'Remote', 'remote'], ['3 Locations', 'Hybrid', 'hybrid'], ['Berlin', undefined, 'onsite'], ['Remote - US', undefined, 'remote'], ['100 Locations Drive, Austin', undefined, 'onsite']] as const) {
