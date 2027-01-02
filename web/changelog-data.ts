@@ -11,7 +11,7 @@ export const CHANGES: Release[] = [
   { version: '1.22.0', date: '2027-01-02', title: 'Opened today, real project links, and quieter tips', items: [
     ['new', 'A small eye marks the companies you opened today, in every list. It is gone the next day.'],
     ['new', 'Beside a posting, the DISC reading says which of the four the posting’s own words ask more of than your résumé shows, quotes them, and can ask for a new résumé with that in mind.'],
-    ['new', 'Each project in a résumé made for a role links to its own page, in the Word file, the PDF and the preview. The address comes from your files or from you: one that is not known is asked for once, never guessed.'],
+    ['new', 'Each project in a résumé made for a role links to its own page, in the Word file, the PDF and the preview. The address comes from your files or from you: one that is not sure is asked for, never guessed, and a wrong one can be changed or removed.'],
     ['better', 'Where a posting has to be pasted, a link beside the box opens it in a new tab, and what you paste is kept for every window that needs it.'],
     ['fixed', 'With explanations on hover turned off in Preferences, nothing pops up by itself any more, the browser’s own tooltips included. When on, they wait until the pointer rests.'],
     ['fixed', 'Picking parts of the page for an issue works in every popup, also in one opened from another.'],

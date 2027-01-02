@@ -16,11 +16,11 @@ import { hold } from './modes.ts';
 import { capitalNouns, mentions, unnamed } from './mentions.ts';
 import { paperBox } from './paper.ts';
 import { besidePaste } from './posting-link.ts';
-import { addressFact, addressOf, projectsIn, toldAddress, webUrl, withProjectLinks } from './project-links.ts';
+import { addressFact, maybeAddress, noAddressFact, projectsIn, strangeAddresses, toldAddress, webUrl, withProjectLinks } from './project-links.ts';
 import { discCard } from './disc-ui.ts';
 import { jobKey, localDay } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
-import { resumeDocx, resumeText, textDocx, DOCX } from './resume-file.ts';
+import { ownLink, resumeDocx, resumeText, textDocx, DOCX } from './resume-file.ts';
 import type { Tight } from './resume-file.ts';
 import { SKILL_BY_KEY, skillsIn } from './skillwords.ts';
 import { toast } from './toast.ts';
@@ -117,7 +117,7 @@ export function onlyYours(r: Partial<ResumeParts>, original: string): { dropped:
   const has = mentions(original), dropped: string[] = [], t = (v: unknown) => String(v ?? '').trim(), list = (xs: string[] | null | undefined) => (xs ?? []).map(t).filter(Boolean);
   const own = (v: unknown) => noDenials(t(v), t(r.name)).text, lines = (xs: string[] | null | undefined) => list(xs).map(own).filter(Boolean);
   const skills = (r.skills ?? []).map((g) => ({ group: t(g.group), items: list(g.items).filter((s) => { const ok = has(s); if (!ok) dropped.push(s); return ok; }) })).filter((g) => g.items.length);
-  const other = (r.other ?? []).map((s) => ({ title: t(s.title), items: lines(s.items) })).filter((s) => s.items.length), links = (r.links ?? []).filter((l) => webUrl(l.url) && other.some((s) => s.items.some((x) => x.includes(l.text))));
+  const other = (r.other ?? []).map((s) => ({ title: t(s.title), items: lines(s.items) })).filter((s) => s.items.length), links = (r.links ?? []).filter((l) => webUrl(l.url) && other.some((s) => s.items.some((x) => ownLink(s.title, x, [l]))));
   return { dropped, resume: {
     name: t(r.name), headline: own(r.headline), contact: list(r.contact), summary: own(r.summary), skills, education: list(r.education),
     experience: (r.experience ?? []).map((e) => ({ role: t(e.role), company: t(e.company), location: t(e.location), dates: t(e.dates), bullets: lines(e.bullets) })),
@@ -130,9 +130,10 @@ export function onlyYours(r: Partial<ResumeParts>, original: string): { dropped:
  * With several résumés (texts), also a title or dates put with an employer that no single one of
  * them puts together. Pure.
  */
-export function notInResume(r: ResumeParts, original: string, posting = '', texts = [original]): string[] {
+export function notInResume(r: ResumeParts, original: string, posting = '', texts = [original], sources: Source[] = texts.map((t) => ({ text: t }))): string[] {
   const has = squash(original), names = mentions(original), nums = new Set(numbers(original)), out: string[] = [], text = resumeText(r);
   for (const n of new Set(numbers(text))) if (!nums.has(n)) out.push(`the number ${n}`);
+  out.push(...strangeAddresses(text, [{ text: original }, ...sources]).map((x) => `the address ${x}`));
   for (const e of r.experience) for (const [k, v] of [['employer', e.company], ['job title', e.role]]) if (v && (!has.includes(squash(v)) || (!/\s/.test(v) && !names(v)))) out.push(`the ${k} “${v}”`);
   if (texts.length > 1) {
     const each = texts.map((t) => ({ has: squash(t), nums: new Set(numbers(t)) }));
@@ -178,6 +179,8 @@ export interface FitOptions {
   write(earlier: EarlierDraft | null): Promise<CustomResume>;
   score(x: Pick<AtsAsk, 'file'>): Promise<AtsDigest>;
   texts: string[];
+  /** The same résumés with the addresses behind words in them (#566). */
+  sources?: Source[];
   posting: string;
   target?: number;
   rounds?: number;
@@ -191,7 +194,7 @@ export interface FitOptions {
  * texts: your résumés, the main one first. → { resume, file, score, before, missing, conflicts, extra, dropped, rounds, usd }. The best draft wins: nothing
  * made up counts before the score, then that it fits the pages you chose. A later round that fails leaves the earlier draft standing.
  */
-export async function fit({ write, score, texts, posting, target = TARGET, rounds = ROUNDS, pages, count, onStep = () => {} }: FitOptions): Promise<Tailored> {
+export async function fit({ write, score, texts, sources, posting, target = TARGET, rounds = ROUNDS, pages, count, onStep = () => {} }: FitOptions): Promise<Tailored> {
   const scan = async (x: Pick<AtsAsk, 'file'>): Promise<AtsDigest> => { try { return await score(x); } catch (err) { console.warn('ATS scan:', err); return { score: null, missing: [], notes: [] }; } };
   const original = texts.join('\n\n'), [main] = texts, before = main === undefined ? null : (await scan({ file: textDocx(main) })).score; // as a Word file too: the same scan on both sides (#366)
   let best: TailoredDraft | null = null, last: TailoredDraft | null = null, spent = 0, n = 0;
@@ -208,7 +211,7 @@ export async function fit({ write, score, texts, posting, target = TARGET, round
     const size = pages && count ? await count(resume, pages).catch((err) => { console.warn('Counting pages:', err); return null; }) : null, file = resumeDocx(resume, size?.tight);
     onStep({ step: 'score', round: n, score: last?.score ?? null });
     const s = await scan({ file });
-    last = { resume, file, dropped, size, score: s.score, notes: s.notes, missing: [...new Set([...out.missing, ...s.missing])], conflicts: out.conflicts ?? [], extra: notInResume(resume, original, posting, texts) };
+    last = { resume, file, dropped, size, score: s.score, notes: s.notes, missing: [...new Set([...out.missing, ...s.missing])], conflicts: out.conflicts ?? [], extra: notInResume(resume, original, posting, texts, sources) };
     if (better(last, best)) best = last;
     // Without a score there is nothing to improve towards.
     if (!last.extra.length && !over(last) && (last.score === null || last.score >= target)) break;
@@ -388,7 +391,7 @@ export function createCustomize(ctx: CustomizeContext) {
       const pages = pagesOf(S), { fitPages } = await import('./resume-pdf.ts');
       const R: NonNullable<Work['R']> = await fit({
         pages, count: fitPages,
-        texts: resumes.map((x) => x.text), posting: S.posting,
+        texts: resumes.map((x) => x.text), sources: resumes, posting: S.posting,
         write: async (earlier) => {
           const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier, pages, wish: S.wish?.trim() }, { signal: ctl.signal });
           // A year you added once is there again, also when the AI leaves it out (#331).
@@ -496,7 +499,7 @@ export function createCustomize(ctx: CustomizeContext) {
     const n = S.changes = (S.changes ?? 0) + 1, { resume } = doc;
     S.doc = doc; S.rescoring = true;
     ctx.onWork?.(S.job, 'edit');
-    if (S.R && resume) { const texts = [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]; S.R.extra = notInResume(resume, texts.join('\n\n'), S.posting, texts); }
+    if (S.R && resume) { const texts = [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]; S.R.extra = notInResume(resume, texts.join('\n\n'), S.posting, texts, ctx.docs.sources().use); }
     render(S);
     if (resume && S.posting.trim()) {
       const file = resumeDocx(resume, doc.tight), { title, url } = S.job;
@@ -540,28 +543,36 @@ export function createCustomize(ctx: CustomizeContext) {
       } }, h('span', null, line), h('span', null, inp, ' ', h('button', { class: 'sg sm', type: 'submit' }, 'Add the year'))));
     })), h('p', { class: 'mut hint' }, todo.some((x) => x.year) ? 'The year is from another résumé of yours. Once added, later résumés have it too.' : 'None of your résumés gives one. Once added, later résumés have it too.')) : null;
   }
-  /** The projects in it and where each one links to (#566): one with no address known is said to have none, and can get it here. */
+  /** The projects in it and where each one links to (#566). One whose address is not sure has no link, and can get it here; a link that is wrong can go. */
   function projects(S: Work): Kid {
-    const r = S.doc?.resume, all = r ? projectsIn(r) : [], links = r?.links ?? [], mine: Source[] = ctx.docs.sources().use, names = all.map((p) => p.name);
-    const rows = all.filter((p) => !p.shown).map((p) => ({ ...p, url: links.find((l) => l.text === p.name)?.url ?? null, found: toldAddress(ctx.career.data, p.name) ?? addressOf(p.name, mine, names) }));
+    const r = S.doc?.resume, all = r ? projectsIn(r) : [], links = r?.links ?? [], mine: Source[] = ctx.docs.sources().use;
+    const rows = all.filter((p) => !p.shown).map((p) => { const told = toldAddress(ctx.career.data, p.name), url = links.find((l) => l.text === p.name)?.url ?? null; return { name: p.name, url, told, maybe: told ? null : maybeAddress(p.name, mine) }; });
     if (!rows.length) return null;
-    const save = async (name: string, raw: string, said: HTMLElement) => {
-      const url = webUrl(raw), [about, text] = addressFact(name, url ?? ''), d = S.doc && ctx.docs.get(S.doc.id), resume = d?.resume && structuredClone(d.resume);
-      if (!url || text.length > 300) { said.textContent = url ? 'That address is too long to keep.' : 'Type a web address, like example.com/project.'; return false; }
-      if (!d || !resume) return false;
-      await ctx.career.setFact(about, text);
-      resume.links = [...(resume.links ?? []).filter((l) => l.text !== name), { text: name, url }];
+    /** url: null for no link, which is remembered too, so that it does not come back by itself. */
+    const save = async (name: string, url: string | null) => {
+      const d = S.doc && ctx.docs.get(S.doc.id), resume = d?.resume && structuredClone(d.resume);
+      if (!d || !resume) return;
+      await ctx.career.setFact(...(url ? addressFact(name, url) : noAddressFact(name)));
+      resume.links = [...(resume.links ?? []).filter((l) => l.text !== name), ...(url ? [{ text: name, url }] : [])];
       const saved = await ctx.docs.saveParts(d.id, { resume });
       S.page = undefined; S.changing = undefined; rescore(S, saved);
-      return true;
     };
-    const none = rows.filter((x) => !x.url && !x.found).length;
+    const button = (text: string, label: string, onclick: () => unknown) => h('button', { class: 'lk', type: 'button', 'aria-label': label, onclick }, text);
+    const change = (name: string) => { S.changing = name; render(S); dialog.querySelector<HTMLElement>('.cz-url')?.focus(); };
+    const none = rows.filter((x) => !x.url && !x.told).length, one = none === 1;
     return h('section', { class: 'cz-ask', 'aria-label': 'Links to your projects' }, h('h3', { class: 'h' }, 'Links to your projects'),
-      none ? h('p', { class: 'mut hint' }, `${none === 1 ? 'The address of one project is' : `The addresses of ${none} projects are`} not known: none of your résumés gives ${none === 1 ? 'it' : 'them'} in a way that is sure. Add ${none === 1 ? 'it' : 'them'} here, and later résumés have ${none === 1 ? 'it' : 'them'} too. One that is nowhere on the web can stay as it is.`) : null,
-      h('ul', null, rows.map(({ name, url, found }) => {
-        if (url && S.changing !== name) return h('li', null, h('div', { class: 'cz-q' }, h('span', null, `${name}: `, ext(url, url)), h('span', null, h('button', { class: 'lk', type: 'button', 'aria-label': `Change the address of ${name}`, onclick: () => { S.changing = name; render(S); dialog.querySelector<HTMLElement>('.cz-url')?.focus(); } }, 'Change'))));
-        const said = h('p', { class: 'err', role: 'alert' }), inp = h('input', { class: 'inp cz-url', type: 'text', inputmode: 'url', autocomplete: 'off', value: url ?? found ?? '', 'aria-label': `Web address of ${name}`, placeholder: 'https://' });
-        return h('li', null, h('form', { onsubmit: async (e: SubmitEvent) => { e.preventDefault(); if (!await save(name, inp.value, said)) inp.focus(); } }, h('div', { class: 'cz-q' }, h('span', null, name, url ? null : h('span', { class: 'mut' }, found ? ' · the address you gave before, not in this résumé yet' : ' · address not known')), h('button', { class: 'sg sm', type: 'submit' }, url ? 'Save the address' : 'Add the address')), inp, said));
+      none ? h('p', { class: 'mut hint' }, `The ${one ? 'address of one project is' : `addresses of ${none} projects are`} not sure from your résumés, so ${one ? 'it has' : 'they have'} no link. Add ${one ? 'it' : 'them'} here, and later résumés have ${one ? 'it' : 'them'} too.`) : null,
+      h('ul', null, rows.map(({ name, url, told, maybe }) => {
+        if ((url || told === 'none') && S.changing !== name) return h('li', null, h('div', { class: 'cz-q' }, h('span', null, `${name}: `, url ? ext(url, url) : h('span', { class: 'mut' }, 'no link, as you said')),
+          h('span', null, button(url ? 'Change' : 'Add one', `${url ? 'Change' : 'Add'} the address of ${name}`, () => change(name)), url ? [' · ', button('Remove', `Remove the link of ${name}`, () => save(name, null))] : null)));
+        const said = h('p', { class: 'err', role: 'alert' }), had = told && told !== 'none' ? told : null, inp = h('input', { class: 'inp cz-url', type: 'text', inputmode: 'url', autocomplete: 'off', value: url ?? had ?? maybe ?? '', 'aria-label': `Web address of ${name}`, placeholder: 'https://' });
+        return h('li', null, h('form', { onsubmit: async (e: SubmitEvent) => {
+          e.preventDefault();
+          const to = webUrl(inp.value);
+          if (to && addressFact(name, to)[1].length <= 300) { await save(name, to); return; }
+          said.textContent = to ? 'That address is too long to keep.' : 'Type a web address, like example.com/project.'; inp.focus();
+        } }, h('div', { class: 'cz-q' }, h('span', null, name, url || told === 'none' ? null : h('span', { class: 'mut' }, had ? ' · the address you gave before, not in this résumé yet' : maybe ? ' · this address stands with it in your résumé. Is it the project’s own?' : ' · address not known')),
+          h('span', null, told || url ? null : [button('It has none', `${name} has no address`, () => save(name, null)), ' '], h('button', { class: 'sg sm', type: 'submit' }, url ? 'Save the address' : !url && maybe && !had ? 'Yes, link to it' : 'Add the address'))), inp, said));
       })));
   }
   function body(S: Work): Kid {

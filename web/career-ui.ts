@@ -105,7 +105,7 @@ export function createCareerView(ctx: CareerViewContext) {
       h('form', { class: 'cp-add', onsubmit: async (e: SubmitEvent) => { e.preventDefault(); const n = name.value.trim(); if (!n) return; toAdd = true; await ctx.career.setSkill(n, { have: true, cat: catOf(n) }); } }, name, h('button', { class: 'sg', type: 'submit' }, 'Add')),
       no.length || facts.length ? h('details', null, h('summary', null, 'Your other answers'), no.length ? h('p', { class: 'mut' }, 'Not done yet, so never asked again and never in a résumé:') : null,
         h('ul', { class: 'cp-no' }, no.map((x) => h('li', null, x.name, ' ', h('button', { class: 'lk', type: 'button', 'aria-label': `I have done ${x.name}`, onclick: () => ctx.career.setSkill(x.name, { have: true }) }, 'I have now'), ' · ', h('button', { class: 'lk', type: 'button', 'aria-label': `Ask me about ${x.name} again`, onclick: () => ctx.career.removeSkill(x.name) }, 'Ask me again'))),
-          facts.map((f) => h('li', null, f.text, ' ', h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${f.text}`, onclick: () => ctx.career.removeFact(f.about) }, 'Remove'))))) : null);
+          facts.map((f) => h('li', null, f.text || `${f.about}: none`, ' ', h('button', { class: 'lk', type: 'button', 'aria-label': `Remove ${f.text || f.about}`, onclick: () => ctx.career.removeFact(f.about) }, 'Remove'))))) : null);
   }
 
   // ---------- findings ----------

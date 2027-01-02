@@ -4,7 +4,7 @@
 
 import { h } from './dom.ts';
 import { confirmAction } from './ask.ts';
-import { linksIn } from './resume-file.ts';
+import { linksIn, ownLink } from './resume-file.ts';
 import { sure } from './sure.ts';
 import type { Kid } from './dom.ts';
 import type { Documents } from './documents.ts';
@@ -24,7 +24,7 @@ const split = (t: string, by: RegExp) => t.split(by).map(trim).filter(Boolean);
 export function rowsOf(d: Parts, empty = false): Row[] {
   const out: Row[] = [], bit = <T, K extends keyof T & string>(o: T, k: K, label: string, more: Partial<Bit> = {}): Bit => ({ label, text: String(o[k] ?? ''), set: (t) => { (o as Record<string, unknown>)[k] = t; }, ...more });
   const row = (kind: LineKind, ...bits: Bit[]) => out.push({ kind, bits });
-  const list = (kind: LineKind, all: string[], label: string, links?: ResumeLink[]) => all.forEach((text, i) => out.push({ kind, bits: [{ label, text, set: (t) => { all[i] = t; }, ...(links ? { links } : {}) }], list: { all, i } }));
+  const list = (kind: LineKind, all: string[], label: string, own: (text: string) => ResumeLink[] | undefined = () => undefined) => all.forEach((text, i) => out.push({ kind, bits: [{ label, text, set: (t) => { all[i] = t; }, ...((links) => (links ? { links } : {}))(own(text)) }], list: { all, i } }));
   const head = (text: string) => row('h', { label: '', text, set() {} });
   const contact = (o: { contact: string[] }) => row('contact', { label: 'Contact details, with | between them', text: o.contact.join(' | '), set: (t) => { o.contact = split(t, /\|/); } });
   if (d.letter) {
@@ -44,7 +44,7 @@ export function rowsOf(d: Parts, empty = false): Row[] {
     if (r.skills.length) head('Skills');
     for (const g of r.skills) row('skill', bit(g, 'group', 'Kind of skill', { bold: true }), { label: 'Skills, with commas between them', text: g.items.join(', '), set: (t) => { g.items = split(t, /,/); }, sep: ': ' });
     if (r.education.length) { head('Education'); list('p', r.education, 'Education'); }
-    for (const s of r.other) if (s.items.length) { row('h', bit(s, 'title', 'Heading')); list('li', s.items, 'Line', r.links); }
+    for (const s of r.other) if (s.items.length) { row('h', bit(s, 'title', 'Heading')); list('li', s.items, 'Line', (x) => ownLink(s.title, x, r.links)); }
   }
   return empty ? out : out.filter((x) => x.bits.some((b) => b.text.trim()));
 }

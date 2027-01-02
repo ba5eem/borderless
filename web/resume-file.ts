@@ -23,7 +23,7 @@ export function lines(r: ResumeParts): Line[] {
   }
   if (r.skills.length) out.push(['h', 'Skills'], ...r.skills.map((g): Line => ['skill', join(g.items, ', '), g.group]));
   if (r.education.length) out.push(['h', 'Education'], ...r.education.map((e): Line => ['p', e]));
-  for (const s of r.other) if (s.items.length) out.push(['h', s.title || 'More'], ...s.items.map((x): Line => (r.links?.length ? ['li', x, undefined, r.links] : ['li', x])));
+  for (const s of r.other) if (s.items.length) out.push(['h', s.title || 'More'], ...s.items.map((x): Line => { const own = ownLink(s.title, x, r.links); return own ? ['li', x, undefined, own] : ['li', x]; }));
   return out.filter(([, t]) => String(t ?? '').trim());
 }
 
@@ -44,9 +44,24 @@ const ENDING = '(?:com|org|net|dev|app|io|ai|co|me|edu|gov|info|page|site|tech|x
 const LINK = new RegExp(String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?://[^\s<>"|]+|(?<![\w@./-])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+${ENDING}(?![\w-]|\.\w)(?:/[^\s<>"|]*)?`, 'gi');
 // Tools whose names look like an address.
 const TOOLS = new Set(['asp.net', 'vb.net', 'ado.net', 'ml.net', 'socket.io', 'draw.io']);
+const PROJECTS = '(?:projects?|portfolio|open[- ]source|selected works?|side work|apps)';
+const TITLE = new RegExp(String.raw`\b${PROJECTS}\b`, 'i'), HEADING = new RegExp(String.raw`^(?:(?:selected|personal|side|key|recent|notable|featured|open[- ]source|my|other|relevant|technical|academic|freelance|software|independent|professional|work) )*${PROJECTS}(?: (?:&|and) [\w-]+(?: [\w-]+)?)?$`, 'i');
+/** Whether a part of a résumé is about projects, by its title; and whether a line of any text is the heading of one. Pure. */
+export const isProjects = (title: string) => TITLE.test(title);
+export const isHeading = (line: string) => HEADING.test(line.trim());
+/** What a line of a projects section calls the project: what stands before its first colon, dash, bracket or comma. Pure. */
+export function projectName(item: string): string {
+  const t = item.replace(/\s+/g, ' ').trim(), cut = /\s[-–—|·]\s|[–—:|(,]/.exec(t), head = (cut?.index ? t.slice(0, cut.index) : t).trim();
+  return head.length <= 80 && head.split(' ').length <= 8 ? head.replace(/[.;]+$/, '') : head.split(' ').slice(0, 6).join(' ');
+}
+/** The link of this one project (#566): a link is on its own project's line only, so “Atlas” is none on that of “Atlas Mobile”. Pure. */
+export function ownLink(title: string, item: string, links: ResumeLink[] | undefined): ResumeLink[] | undefined {
+  const own = links?.length && isProjects(title) ? links.find((l) => l.text === projectName(item)) : undefined;
+  return own && [own];
+}
 /** An address in a line, or words that stand for one. */
 interface Found { at: number; text: string; href: string }
-/** The web and e-mail addresses in a line, as they are written, and where each goes; with `named`, also the words that are a link to somewhere, once each (#566). Pure. */
+/** The web and e-mail addresses in a line, as they are written, and where each goes; with `named`, also the words it starts with that are a link to somewhere (#566). Pure. */
 export function linksIn(text: string, named: ResumeLink[] = []): Found[] {
   const found = [...text.matchAll(LINK)].flatMap((m): Found[] => {
     let t = m[0].replace(/[.,;:!?'’”]+$/, '');
@@ -59,9 +74,8 @@ export function linksIn(text: string, named: ResumeLink[] = []): Found[] {
   });
   for (const { text: name, url } of named) {
     const t = name.replace(/\s+/g, ' ').trim(), part = /[\p{L}\p{N}]/u;
-    let at = t && /^https?:\/\//i.test(url) ? text.indexOf(t) : -1;
-    while (at >= 0 && (part.test(text[at - 1] ?? '') || part.test(text[at + t.length] ?? ''))) at = text.indexOf(t, at + 1);
-    if (at >= 0 && !found.some((l) => at < l.at + l.text.length && l.at < at + t.length)) found.push({ at, text: t, href: url });
+    const at = text.length - text.trimStart().length;
+    if (t && /^https?:\/\//i.test(url) && text.startsWith(t, at) && !part.test(text[at + t.length] ?? '') && !found.some((l) => at < l.at + l.text.length && l.at < at + t.length)) found.push({ at, text: t, href: url });
   }
   return found.sort((a, b) => a.at - b.at);
 }
