@@ -329,7 +329,7 @@ export function createQuickApply(ctx: QuickApplyContext) {
     return h('li', { class: `qa-field f-${x.from}${blocks(x) ? ' open' : ''}` },
       h('label', { class: 'qa-label', for: id }, f.label, f.required ? h('span', { class: 'qa-req', title: 'The form requires it' }, ' *') : null, f.help ? h('span', { class: 'mut hint' }, f.help) : null),
       h('div', { class: 'qa-value' }, control,
-        x.from === 'inferred' && !locked ? h('button', { class: 'sg sm on', type: 'button', onclick: () => { if (x.value !== null) set(x.value); } }, `Confirm: ${shown(x.value)}`) : null,
+        x.from === 'inferred' && !locked ? h('button', { class: 'sg sm on', type: 'button', onclick: () => { if (x.value !== null) set(x.value); } }, 'Confirm: ', h('span', { 'data-private': '' }, shown(x.value))) : null,
         x.held !== undefined && !locked ? h('button', { class: 'lk sm', type: 'button', title: shown(x.held), 'aria-label': `Put it back: ${f.label}`, onclick: putBack }, 'Put it back') : null,
         x.value !== null && f.type !== 'file' && (x.from === 'verified' || x.from === 'found' || x.from === 'generated') ? copy(shown(x.value), f.label) : null),
       h('div', { class: 'qa-src' }, h('span', { class: `qa-badge b-${free ? 'free' : x.from}`, title: tip }, badge), x.from === 'yours' || (f.type === 'file' && !x.value) ? null : h('span', { class: 'mut' }, free && x.why === 'Needs your answer' ? ' Not required. Answer it if you wish.' : ` ${x.why}`),

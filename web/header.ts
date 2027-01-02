@@ -121,7 +121,7 @@ export function renderNote(list: Company[]) {
   const roles = S.q.trim() && S.view !== 'opportunities' ? rolesNamed(S.q) : null;
   noteEl.replaceChildren(...[h('strong', null, `Showing ${list.length} of ${C.length} companies`), need('searches').chips(),
     roles?.roles ? h('button', { class: 'lk', type: 'button', title: 'Search open roles by this title across every employer', onclick: () => { need('opps').now?.search(S.q.trim()); set({ q: '', view: 'opportunities', lim: 60 }); } },
-      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null, effortWait(), hide].filter(Boolean) as Node[]);
+      `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled `, h('span', { 'data-private': '' }, `“${S.q.trim()}”`), ` at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null, effortWait(), hide].filter(Boolean) as Node[]);
 }
 
 /** The roles a title would find. Search roles may still have to load: the line is drawn again with them. */

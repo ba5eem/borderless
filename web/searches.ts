@@ -239,7 +239,7 @@ export function createSearches(ctx: SearchesContext) {
     const keys = changedKeys(S, FILTERS);
     if (!keys.length) return null;
     return h('span', { class: 'fchips', role: 'group', 'aria-label': 'Applied filters' },
-      keys.map((k) => h('button', { class: 'fchip', type: 'button', title: `Remove: ${label(k)}`, 'aria-label': `Remove filter ${label(k)}`, onclick: () => remove(k) }, label(k), h('span', { 'aria-hidden': 'true' }, ' ×'))),
+      keys.map((k) => h('button', { class: 'fchip', type: 'button', title: `Remove: ${label(k)}`, 'aria-label': `Remove filter ${label(k)}`, onclick: () => remove(k) }, k === 'q' ? h('span', { 'data-private': '' }, label(k)) : label(k), h('span', { 'aria-hidden': 'true' }, ' ×'))),
       h('button', { class: 'lk', type: 'button', title: 'Every filter and the sort back to the start', onclick: clearAll }, 'Clear all'));
   }
 
@@ -248,7 +248,7 @@ export function createSearches(ctx: SearchesContext) {
   function syncMenu() {
     const s = active && saved[active];
     const edited = s && !sameFilters(S, s.filters, FILTERS);
-    menu.replaceChildren(...['⌕ Searches', s ? h('span', { class: 'm n' }, ` · ${s.name}${edited ? ' (edited)' : ''}`) : Object.keys(saved).length ? h('span', { class: 'm n' }, ` ${Object.keys(saved).length}`) : null].filter(Boolean) as (Node | string)[]);
+    menu.replaceChildren(...['⌕ Searches', s ? h('span', { class: 'm n' }, ' · ', h('span', { 'data-private': '' }, s.name), edited ? ' (edited)' : '') : Object.keys(saved).length ? h('span', { class: 'm n' }, ` ${Object.keys(saved).length}`) : null].filter(Boolean) as (Node | string)[]);
   }
   syncMenu();
   const dialog = h('dialog', { class: 'settings searches', 'aria-label': 'Saved searches' });
@@ -278,7 +278,7 @@ export function createSearches(ctx: SearchesContext) {
         h('h3', { class: 'h' }, 'Filters in use'),
         h('p', null, summary(cur)),
         h('p', { class: 'mut hint' }, counts(cur)),
-        act && !sameFilters(S, act.filters, FILTERS) ? h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => update(act.id) }, `Update “${act.name}” with these`)) : null,
+        act && !sameFilters(S, act.filters, FILTERS) ? h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => update(act.id) }, 'Update ', h('span', { 'data-private': '' }, `“${act.name}”`), ' with these')) : null,
         h('label', { class: 'fld', for: 'ss-name' }, h('span', { class: 'lbl' }, 'Save them as a new search'), h('div', { class: 'row' }, name, pick,
           h('button', { class: 'sg on', type: 'button', onclick: () => saveNew(name.value, pick?.value) }, 'Save'))),
         h('p', { class: 'mut hint' }, 'A layout is optional: it only changes how the page looks. Using a layout on its own never changes a search.')),

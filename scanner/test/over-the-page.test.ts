@@ -14,7 +14,7 @@ import type { Tracker } from '../../web/tracker.ts';
 let d = page();
 const { h } = await import('../../web/dom.ts');
 const { describe, environment, redact, selectorOf } = await import('../../web/picker.ts');
-const { AREAS, YOURS } = await import('../../web/private.ts');
+const { AREAS, OPEN_POPUPS, YOURS } = await import('../../web/private.ts');
 const { RULE, createNudge, traceEl, wordsOf } = await import('../../web/nudge.ts');
 const { PATTERNS, cleanInsights } = await import('../../web/insights.ts');
 const { createInsights } = await import('../../web/insights-store.ts');
@@ -82,6 +82,18 @@ test('a picked part says what belongs to the page, and [private] for what is you
   assert.equal(label(h('div', { class: 'apps' }, h('h3', null, 'Waiting for an answer'), h('p', null, 'Globex, since May'), h('button', null, 'Follow up'))), 'Waiting for an answer [private] Follow up');
   assert.equal(label(h('article', { class: 'paper' }, h('h2', null, 'Jordan Sample'))), '[private]');
   assert.equal(label(h('p', { 'data-private': '' }, 'x')), '[private]');
+  // The private note of a company, shown in the line of its folded part (the note itself, in a span of the summary).
+  const fold = (sec: string) => h('section', { 'data-sec': sec }, h('details', null, h('summary', null, h('h2', { class: 'h' }, 'Your private note'), h('span', { class: 'fold-key' }, 'My cousin works there'))));
+  assert.equal(label(fold('note')), 'Your private note [private]'); assert.match(label(fold('news'))!, /cousin/, 'in a part that is not about you it is the page’s own');
+  assert.equal(label(h('section', { class: 'apps' }, h('button', { class: 'co' }, 'Globex'), h('button', null, 'Edit'))), '[private] Edit');
+  // A question before something is done names the thing; so does any popup that is not known to be about the page alone.
+  const ask = h('dialog', { class: 'ask-dlg' }, h('h2', null, 'Remove Jordan CV.pdf from this browser?'), h('p', null, 'Two applications used it.'), h('button', null, 'Remove'), h('button', null, 'Cancel'));
+  assert.equal(label(ask), '[private] RemoveCancel'); assert.equal(describe(there(ask.querySelector('button')!)).section, '[private]');
+  assert.equal(label(h('dialog', { class: 'made-later' }, h('h2', null, 'A heading'), h('p', null, 'Something of yours'))), 'A heading [private]');
+  assert.equal(label(h('dialog', { class: 'settings themes' }, h('p', null, 'Ten themes'))), 'Ten themes');
+  assert.equal(label(h('dialog', { class: 'settings owner-dlg' }, h('p', { class: 'olive' }, 'Acme was added'), h('button', null, 'Add'))), '[private] Add');
+  // What you searched for, on the button that takes it away: its label says it too.
+  assert.equal(label(h('button', { class: 'fchip', 'aria-label': 'Remove filter Search: llama farms' }, h('span', { 'data-private': '' }, 'Search: llama farms'), ' ×')), '[private] ×');
   // What is typed in a field inside a picked part is not its words either.
   const note = h('textarea', null, 'my private note');
   assert.equal(label(h('div', null, h('label', null, 'Note'), note)), 'Note');
@@ -94,7 +106,7 @@ test('a picked part says what belongs to the page, and [private] for what is you
 
 test('the places named as yours are still in the app (#578)', () => {
   const web = new URL('../../web/', import.meta.url), src = fs.readdirSync(web, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.startsWith('vendor') && f !== 'private.ts').map((f) => fs.readFileSync(new URL(f, web), 'utf8')).join('\n');
-  const gone = [...AREAS, ...YOURS].flatMap((s) => [...s.matchAll(/\.([\w-]+)|data-sec="([\w-]+)"/g)].map((m) => m[1] ?? m[2])).filter((c) => !new RegExp(`(?:class: [^\\n]{0,40}|'data-sec': '|btn\\([^\\n]*|bubble\\([^\\n]*)['"\` ]?\\b${c}\\b`).test(src));
+  const gone = [...AREAS, ...YOURS, ...OPEN_POPUPS].flatMap((s) => [...s.matchAll(/\.([\w-]+)|data-sec="([\w-]+)"/g)].map((m) => m[1] ?? m[2])).filter((c) => !new RegExp(`(?:class: [^\\n]{0,40}|const sayClass = .{0,30}|'data-sec': '|btn\\([^\\n]*|bubble\\([^\\n]*)['"\` ]?(?<![\\w-])${c}(?![\\w-])`).test(src));
   assert.deepEqual(gone, []);
 });
 

@@ -3,7 +3,6 @@
 // change by hand (paper.ts) and download as Word or PDF. Kept in Résumés & letters, as the letter of this role.
 
 import { confirmedText, CONFIRMED } from './career.ts';
-import { noDenials } from './customize.ts';
 import { h, usd, fmtDay } from './dom.ts';
 import { capitalNouns, mentions, unnamed } from './mentions.ts';
 import { hold } from './modes.ts';
@@ -29,54 +28,93 @@ const day = (d = new Date()) => d.toLocaleDateString('en-US', { year: 'numeric',
 
 // ---------- what you have not done (#579) ----------
 
-// Ways a letter speaks of a gap that a résumé does not have, besides "I have not …" (noDenials in customize.ts).
+// A sentence is taken out only when it is you who says it of yourself, in one of a few plain forms ("I have no experience
+// with …", "I have not used X"). "I trained 40 colleagues who had no experience with SQL" is what you did, and a rule of
+// words cannot always tell: whatever else sounds like a gap stays in the letter and is pointed out to you.
 const THING = String.raw`(?:experience|exposure|background|knowledge|familiarity|training|expertise|certifications?|qualifications?|skills?|degree)`;
-const FEW = String.raw`(?:lack|lacking|no|little|limited|minimal|without(?: any)?|not having(?: any)?)\s+(?:of\s+)?(?:[\w-]+\s+){0,3}?${THING}\b(?!\s+(?:data|sets?|budget|material|time)\b)`;
-const GAP = new RegExp(String.raw`\bmy (?:lack|limited|little|missing)\b|\b(?:I|my)\b.*\b${FEW}|^(?:with |despite |having )?${FEW}|\bmy\b.*\b${THING} (?:\w+ (?:[\w-]+ )?)?(?:is|are) (?:still |rather |quite )?(?:limited|minimal|thin|weak|missing)\b|\bnot having (?:used|worked|done|held|built)\b|\b(?:is|are) (?:still )?new to me\b|\bgaps? in my\b|\bI(?: must| have to)? apologi[sz]e\b`, 'i');
-/** What sounds like a gap and is none: "not only …, but also", "I don’t have to be asked twice". */
-const NOT_ONLY = /(?:\bnot|n['’]t)\s+(?:only|just|merely|simply|have to)\b/i;
-/** "Although …, I …": what is granted first, and what is said then. */
-const GRANTED = /^(?:although|though|even though|even if|as|since|because|while|whilst|whereas|despite|in spite of)\s+(.+?),\s+((?:I|my|what|this|that)\b.+)$/iu;
-const sentences = (s: string) => s.split(/(?<=[.!?])\s+(?=[\p{Lu}\d“"])/u);
-/** The parts of a sentence that could stand alone. */
-const clauses = (s: string) => s.split(/[;:—–]\s*|,\s+|\s+(?:(?:that|and|but|because|since|so)\s+)?(?=I\b)/u).map((c) => c.trim()).filter(Boolean);
-const denies = (c: string, name: string) => !NOT_ONLY.test(c) && (GAP.test(c) || noDenials(c, name).cut.length > 0);
+const SOFT = String.raw`(?:(?:also|currently|still|yet|as yet|personally|really|simply|honestly)\s+)*`;
+/** What may follow, to the end: "with Kubernetes in production", and not "that I did not use". */
+const AFTER = String.raw`(?:\s+(?:with|in|of|using|on|as|at|yet|so far)\b(?!.*\b(?:when|until|before|but|who|that|which|because|so|without|than)\b).*)?$`;
+const OF_ME = [
+  String.raw`^I\s+${SOFT}(?:have|hold|possess|bring)\s+${SOFT}(?:(?:only|very)\s+)?(?:no|little|limited|minimal)\s+(?:[\w-]+\s+){0,3}?${THING}${AFTER}`,
+  String.raw`^I\s+${SOFT}(?:do not|don't|may not|might not)\s+${SOFT}(?:have|hold|possess|bring)\s+(?:(?!(?:gaps?|lack|doubts?|with|without|in|for|from|who)\b)[\w+.#-]+\s+){0,6}?(?:${THING}|years)${AFTER}`,
+  String.raw`^I\s+${SOFT}lack\s+(?:[\w+.#-]+\s+){0,4}?${THING}${AFTER}`,
+  String.raw`^my\s+(?:[\w+.#-]+\s+){0,3}?${THING}\s+(?:(?:with|in|of)\s+[\w+.# -]+?\s+)?is\s+(?:(?:still|rather|quite|fairly|very)\s+)?(?:limited|minimal|thin|weak)$`,
+  String.raw`^I\s+(?:(?:must|have to|want to)\s+)?apologi[sz]e\s+for\s+(?:(?:the|a|any|my)\s+)?(?:gaps?|lack|limited|missing|not having)\b`,
+].map((x) => new RegExp(x, 'i'));
+/** The same, but only of a tool or a name: "I have never worked with Terraform", not "… with a nicer team". */
+const OF_ME_AND = [
+  String.raw`^I\s+${SOFT}(?:have\s+not|haven't|have\s+never|'ve\s+never|'ve\s+not|never)\s+${SOFT}(?:used|worked\s+(?:with|in|on)|written|touched|tried)\s+(.+)$`,
+  String.raw`^I(?:\s+am|'m)\s+(?:not\s+(?:yet\s+)?(?:an?\s+)?|less\s+)(?:expert|experienced|familiar|proficient|skilled|certified|trained|fluent)\s+(?:in|with|on)\s+(.+)$`,
+  String.raw`^I\s+have\s+yet\s+to\s+(?:work\s+(?:with|in|on)|use|learn|try|touch)\s+(.+)$`,
+  String.raw`^(.+?)\s+is\s+(?:(?:still|all)\s+)?new\s+to\s+me$`,
+].map((x) => new RegExp(x, 'i'));
+/** "Despite my lack of …": only what comes after such a word. */
+const DESPITE = new RegExp(String.raw`^(?:my|the)\s+(?:lack\s+of|limited|little|missing)\s+(?:[\w+.#-]+\s+){0,4}?${THING}${AFTER}|^(?:having\s+(?:no|little|limited)|not\s+having(?:\s+any)?)\s+(?:[\w+.#-]+\s+){0,4}?${THING}${AFTER}`, 'i');
+const isName = (x: string) => !/\b(?:when|until|without|who|that|which|than|outside|as|since|because|not)\b|[,;]/i.test(x) && (/^(?:the\s+)?\p{Lu}/u.test(x) || skillsIn('', x).length > 0);
+/** Words before the point: "Unfortunately, …", "I must admit that …". */
+const LEAD = /^(?:(?:unfortunately|honestly|admittedly|to be honest|however|but|yet|and|so),?\s+|I\s+(?:must|should|want to|have to)\s+(?:be\s+(?:honest|clear|open)|admit|say|confess)(?:\s+that)?,?\s+|you\s+(?:may|will|might)\s+(?:notice|see)\s+(?:that\s+)?)+/i;
+const plainly = (c: string) => c.replace(/[’‘]/g, "'").replace(/[.!?\s]+$/, '').replace(LEAD, '').trim();
+/** You say of yourself that you lack something, and no more than that. */
+function lacks(part: string): boolean {
+  const c = plainly(part);
+  return OF_ME.some((re) => re.test(c)) || OF_ME_AND.some((re) => { const m = re.exec(c); return !!m?.[1] && isName(m[1]); });
+}
+// What only sounds like a gap: of you or of somebody else, this cannot say.
+const SOUNDS = new RegExp(String.raw`\b(?:(?:lack|lacking|no|little|limited|minimal|without(?:\s+any)?|not having(?:\s+any)?)\s+(?:of\s+)?(?:[\w-]+\s+){0,3}?${THING}(?!\s+(?:data|checks?|budget|material))|(?:not|n't|never|yet to)\s+(?:[\w-]+\s+){0,3}?(?:used?|worked?|have|held|hold|know|expert|experienced|familiar|proficient|skilled|certified|trained|qualified)|less (?:familiar|experienced)|still learning|(?:need|have) to learn|(?<!not )new to me|gaps? in my (?:experience|knowledge|skills?|cv|r[ée]sum[ée]|background|work history))\b|\b${THING}\s+(?:(?:with|in|of)\s+[\w+.# -]+?\s+)?is\s+(?:(?:still|rather|quite)\s+)?(?:limited|minimal|thin|weak)\b`, 'i');
+/** What makes such words no gap of yours: somebody else they are about, or a turn of phrase. */
+const OTHERS = /\b(?:who|whom|whose|for|because|our|we|they|their|them|people|users?|customers?|clients?|colleagues?|teams?|hires?|many|trained|taught|mentor\w*)\b|\b(?:not|n't)\s+(?:only|just|merely|simply|have to|need)\b|\bno\s+(?:doubt|longer|downtime)\b/i;
+const sounds = (s: string) => { const c = s.replace(/[’‘]/g, "'"), m = SOUNDS.exec(c); return !!m && !OTHERS.test(c.slice(0, m.index + m[0].length)); };
 
-/** A sentence without what it says you lack: a part of it when it can stand without, else nothing of it. */
-function withoutGap(s: string, name: string): string {
-  if (!clauses(s).some((c) => denies(c.replace(/^(?:although|though|even though|as|since|because|while|whilst|unfortunately|honestly|admittedly|to be honest|however|but|yet|and|so)\s+/i, ''), name))) return NOT_ONLY.test(s) ? s : noDenials(s, name).text;
-  const [, granted = '', then = ''] = GRANTED.exec(s) ?? [];
-  if (then && !clauses(then).some((c) => denies(c, name))) return denies(granted, name) || clauses(granted).some((c) => denies(c, name)) ? then.charAt(0).toUpperCase() + then.slice(1) : s;
-  const [, first = '', second = ''] = /^(.+?)[,;]\s+(?:and|but|so)\s+(?=I\b)(.+)$/iu.exec(s) ?? [];
-  const rest = second && denies(second, name) ? `${first}.` : noDenials(s, name).text;
-  return rest && rest !== s && !clauses(rest).some((c) => denies(c, name)) ? rest : '';
+const sentences = (s: string) => s.split(/(?<=[.!?])\s+(?=[\p{Lu}\d“"])/u);
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** A sentence without what it says you lack, and the words that went. A fact in the same sentence stays; where the two cannot be told apart, all of it does. */
+function withoutGap(s: string): { rest: string; cut: string } | null {
+  if (lacks(s)) return { rest: '', cut: s };
+  // "Although I have not used X, I …"
+  const granted = /^((?:although|though|even though|even if|while|whilst|whereas|as|since|because|despite|in spite of)\s+(.+?)),\s+((?:I|my)\b.+)$/iu.exec(s);
+  if (granted?.[1] && granted[2] && granted[3] && (lacks(granted[2]) || DESPITE.test(plainly(granted[2])))) return lacks(granted[3]) ? { rest: '', cut: s } : { rest: upper(granted[3]), cut: granted[1] };
+  // "I run X, but I have not used Y", and the other way round.
+  for (const m of s.matchAll(/[,;]?\s+(?:but|and|so|though|although|however|while)\s+(?=(?:I|my)\b)/giu)) {
+    const first = s.slice(0, m.index), second = s.slice(m.index + m[0].length);
+    if (lacks(second)) return lacks(first) ? { rest: '', cut: s } : { rest: `${first}.`, cut: second };
+    if (lacks(first)) return { rest: upper(second), cut: first };
+  }
+  return null;
 }
 /** The parts of your note that ask the letter to speak of a gap. "Don't mention my gap" is not one. */
 function gapsAskedFor(notes: string): string {
   const silence = /\b(?:do not|don['’]t|never|avoid|no need to|without|leave out|skip)\s+(?:[\w-]+\s+){0,2}?(?:mention|say|writ|bring|talk|includ|apologi|stat|tell|admit|explain|nam|point|my|the|any)/i;
   const asks = /\b(?:gaps?|career break|lack|unemployed|out of work|laid off|(?:still|am|['’]m) learning|new to|no (?:[\w-]+\s+){0,3}?experience|(?:not|n['’]t|never)\s+(?:[\w-]+\s+){0,3}?(?:use|used|know|have|had|work|worked|done|hold|held))\b/i;
-  return sentences(notes.replace(/\n+/g, '. ')).filter((s) => !silence.test(s) && (asks.test(s) || clauses(s).some((c) => denies(c, '')))).join(' ');
+  return sentences(notes.replace(/\n+/g, '. ')).filter((s) => !silence.test(s) && (asks.test(s) || sounds(s) || !!withoutGap(s))).join(' ');
 }
-/** Text without a word about what you lack, and what went. A gap your own note speaks of stays: that is your choice. Pure. */
-export function withoutGaps(body: string[], { name = '', notes = '' }: { name?: string; notes?: string } = {}): { body: string[]; cut: string[] } {
-  const asked = gapsAskedFor(notes), named = new Set(skillsIn('', asked).map(([k]) => k)), noted = mentions(notes), cut: string[] = [];
+/**
+ * Text without what you say you lack, unless your own note speaks of it: that is your choice. cut: the words that went. look: sentences left
+ * in that may say it too. Taking things out never leaves a letter empty: then they all stay, to look at. Pure.
+ */
+export function withoutGaps(body: string[], { notes = '' }: { notes?: string } = {}): { body: string[]; cut: string[]; look: string[] } {
+  const asked = gapsAskedFor(notes), named = new Set(skillsIn('', asked).map(([k]) => k)), noted = mentions(notes), cut: string[] = [], look: string[] = [];
   /** Whether it is the gap the note speaks of, and not another one. */
   const wanted = (s: string) => { const about = skillsIn('', s); return !!asked && (about.length ? about.every(([k]) => named.has(k)) : !unnamed(s, noted).length); };
   const out = body.map((p) => sentences(p).map((s) => {
-    const rest = withoutGap(s, name);
-    if (rest === s || wanted(s)) return s;
-    cut.push(s);
+    const x = wanted(s) ? null : withoutGap(s), rest = x ? x.rest : s;
+    if (x) cut.push(x.cut);
+    if (rest && sounds(rest) && !wanted(rest)) look.push(rest);
     return rest;
   }).filter(Boolean).join(' ')).filter(Boolean);
-  return { body: out, cut };
+  return cut.length && !out.length ? { body, cut: [], look: body.flatMap(sentences) } : { body: out, cut, look };
 }
 
-/** The AI's letter made safe to keep: trimmed, dated, and without a word about what you have not done unless your note asks for it. cut: the sentences that said so. Pure. */
-export function letterOf(x: Partial<LetterParts>, { company = '', notes = '', today = day() }: { company?: string | null; notes?: string; today?: string } = {}): { letter: LetterParts; cut: string[] } {
+/** The parts of a letter, trimmed and dated, with what the AI left out filled in. */
+function partsOf(x: Partial<LetterParts>, company: string | null, today: string): LetterParts {
   const t = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim(), list = (v: unknown) => (Array.isArray(v) ? v : []).map(t).filter(Boolean);
-  const { body, cut } = withoutGaps(list(x.body), { name: t(x.name), notes });
-  return { cut, letter: { name: t(x.name), contact: list(x.contact), date: today, to: list(x.to).length ? list(x.to) : [t(company)].filter(Boolean),
-    greeting: t(x.greeting) || `Dear ${company ? `${company} team` : 'hiring team'},`, body, closing: t(x.closing) || 'Kind regards,' } };
+  return { name: t(x.name), contact: list(x.contact), date: today, to: list(x.to).length ? list(x.to) : [t(company)].filter(Boolean),
+    greeting: t(x.greeting) || `Dear ${company ? `${company} team` : 'hiring team'},`, body: list(x.body), closing: t(x.closing) || 'Kind regards,' };
+}
+/** The AI's letter made safe to keep: see withoutGaps for what is taken out (cut) and what you are asked to look at (look). Pure. */
+export function letterOf(x: Partial<LetterParts>, { company = '', notes = '', today = day() }: { company?: string | null; notes?: string; today?: string } = {}): { letter: LetterParts; cut: string[]; look: string[] } {
+  const letter = partsOf(x, company, today), { body, cut, look } = withoutGaps(letter.body, { notes });
+  return { letter: { ...letter, body }, cut, look };
 }
 
 // ---------- what nothing you gave it says ----------
@@ -127,10 +165,11 @@ export function notInSources(l: LetterParts, sources: string[], { posting = '', 
 export function blankLetter(resume: Pick<Doc, 'text' | 'resume'> | null, job: Pick<Job, 'title' | 'companyName'>, today = day()): LetterParts {
   const rows = String(resume?.text ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
   const name = resume?.resume?.name ?? (rows[0] && /^[\p{L}][\p{L}’'. -]{2,60}$/u.test(rows[0]) ? rows[0] : ''), mail = /[\w.+-]+@[\w-]+\.[\w.-]+/.exec(rows.slice(0, 8).join(' '))?.[0];
-  return letterOf({ name, contact: resume?.resume?.contact ?? (mail ? [mail] : []), body: [
+  // Not through withoutGaps: a job can be called "Assistant, No Experience Required".
+  return partsOf({ name, contact: resume?.resume?.contact ?? (mail ? [mail] : []), body: [
     `The ${job.title ?? 'role'} role: say here the most relevant thing you have done for it, and what came of it.`,
     'Then one more example from your work that answers what the posting asks for most.',
-    `I would be glad to talk about how I can help${job.companyName ? ` ${job.companyName}` : ''}.`] }, { company: job.companyName, today }).letter;
+    `I would be glad to talk about how I can help${job.companyName ? ` ${job.companyName}` : ''}.`] }, job.companyName ?? null, today);
 }
 
 export interface CoverContext {
@@ -165,6 +204,8 @@ interface Work {
   extra: string[];
   /** What was left out of it, because it said what you lack. */
   cut: string[];
+  /** What is still in it and may say what you lack. */
+  look: string[];
   paid?: number;
   ctl?: AbortController;
   page?: { id: string; el: HTMLElement };
@@ -183,7 +224,7 @@ export function createCover(ctx: CoverContext) {
   async function open(job: Job) {
     const key = jobKey(job);
     let S = all.get(key);
-    if (!S) all.set(key, S = { key, job, state: 'loading', posting: job.jd ?? '', resumeId: null, use: new Set(), notes: '', error: '', extra: [], cut: [] });
+    if (!S) all.set(key, S = { key, job, state: 'loading', posting: job.jd ?? '', resumeId: null, use: new Set(), notes: '', error: '', extra: [], cut: [], look: [] });
     shown = S;
     render();
     if (!dialog.open) dialog.showModal();
@@ -230,7 +271,7 @@ export function createCover(ctx: CoverContext) {
     ctx.tracker.setDocs(S.key, { cover: S.doc.id });
   }
   async function byHand(S: Work) {
-    try { S.extra = []; S.cut = []; S.paid = undefined; await keep(S, blankLetter(S.resumeId ? ctx.docs.get(S.resumeId) : null, S.job), true); } catch (err) { S.error = (err as Error).message; }
+    try { S.extra = []; S.cut = []; S.look = []; S.paid = undefined; await keep(S, blankLetter(S.resumeId ? ctx.docs.get(S.resumeId) : null, S.job), true); } catch (err) { S.error = (err as Error).message; }
     render(S);
   }
   async function write(S: Work) {
@@ -245,9 +286,9 @@ export function createCover(ctx: CoverContext) {
       if (!ai) throw new Error('This part could not be loaded. Check your connection and try again.');
       const r = await ai.writeCoverLetter(await ai.makeClient(key), ask, { signal: ctl.signal });
       ctx.addSpend(r.usd); S.paid = r.usd;
-      const { letter, cut } = letterOf(r.letter, { company: S.job.companyName, notes: S.notes });
+      const { letter, cut, look } = letterOf(r.letter, { company: S.job.companyName, notes: S.notes });
       if (!letter.body.length) throw new Error('The answer had no letter in it. Try again.');
-      S.cut = cut;
+      S.cut = cut; S.look = look;
       S.extra = notInSources(letter, [...ask.resumes, ...(ask.letters ?? [])].map((x) => x.text).concat(S.notes), { posting: S.posting, company: S.job.companyName, title: S.job.title });
       await keep(S, letter);
       if (shown !== S) toast(h('span', null, `Your cover letter for ${S.job.title} is ready. `, button('Read it', () => open(S.job), 'lk')), { ms: 8000 });
@@ -293,7 +334,8 @@ export function createCover(ctx: CoverContext) {
     return [
       h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.blank ? 'Your letter, to fill in.' : S.paid === undefined ? `Your letter for this role, from ${fmtDay(d.addedAt)}.` : 'Your letter is ready.')), h('div', { class: 'row' }, ctx.docs.saveButtons(d, 'sg on'))),
       S.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Your files and answers do not say: ', S.extra.join('; '), '.') : null,
-      S.cut.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Left out of it: '), S.cut.map((x) => `“${x}”`).join(' '), ' A letter here does not say what you lack. To speak of it, say so in the box for what it should say, or add it by hand.') : null,
+      S.cut.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Left out of it: '), S.cut.map((x) => `“${x}”`).join(' '), ' It says what you have not done or do not have. To speak of it, say so in the box for what it should say, or add it by hand.') : null,
+      S.look.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Still in it: '), S.look.map((x) => `“${x}”`).join(' '), ' This may say what you have not done. Keep it if that is what you want to say.') : null,
       S.page.el,
       h('p', { class: 'mut hint' }, `${S.paid === undefined ? '' : `Cost ${usd(S.paid)}. `}Kept in 📄 Résumés & letters, in this browser only, and set as the cover letter for this role.`),
       h('details', { class: 'cz-use' }, h('summary', null, 'Write another one'), h('p', { class: 'mut hint' }, 'This one stays in Résumés & letters.'), form(S))];
