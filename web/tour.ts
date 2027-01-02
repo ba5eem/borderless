@@ -11,7 +11,7 @@ import { modes } from './modes.ts';
 import * as store from './store.ts';
 import type { AppState, Company } from './types.ts';
 
-/** What the tour needs of the app (app.ts). */
+/** What the tour needs of the app (desktop.ts). */
 export interface TourContext {
   S: AppState;
   set: (patch: Partial<AppState>) => void;
@@ -64,7 +64,7 @@ function rectOf(t: Target): Edges | null {
 }
 
 /**
- * ctx: { S, set(patch), select(id), companies(), isWatched(id) } from app.ts.
+ * ctx: { S, set(patch), select(id), companies(), isWatched(id) } from desktop.ts.
  */
 export function createTour(ctx: TourContext) {
   const steps = buildSteps(ctx);

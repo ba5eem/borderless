@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_PROFILE, passesCodeFilter, eligibility, worthScoring, locationExcerpt, fitExcerpt, profileHash, textLabel, reachKind } from '../../web/filters.ts';
-import { cost, estimate, HAIKU, SONNET } from '../../web/claude.ts';
+import { cost, estimate, HAIKU, SONNET } from '../../web/llm/price.ts';
 import type { LabelScope, PlacedJob, SomeProfile } from '../../web/types.ts';
 import { limit, wrong } from './make.ts';
 

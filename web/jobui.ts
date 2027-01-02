@@ -8,7 +8,7 @@ import { AGE_NAME, AGE_TIP, AGES } from './age.ts';
 import { limitOf, limitText } from './avoid.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
 import { OUTCOMES, REJECT_WHY, durText, agoText, eventsOf, outcomePick, outcomeText } from './tracker.ts';
-import { reportButton } from './report.ts';
+import { reportButton } from './report-button.ts';
 import { eligibility, placesOf } from './filters.ts';
 import { activeProvider, aiName } from './llm/providers.ts';
 import { linkOf, resolveLink, lookupFailed } from './links.ts';
@@ -249,11 +249,11 @@ export function applyControl(job: Job, { tracker, onChange, cls = 'jb apply' }: 
  * Open posting was called Apply until #446, and only ever opened the posting. It used to mark the role applied too, which counted every
  * posting you looked at as an application; "Mark applied" is now the only way to say you did.
  */
-// Set by app.ts: opens customize.ts for a job. Here so that every list has the button without passing it on.
+// Set by popups.ts: opens customize.ts for a job. Here so that every list has the button without passing it on.
 let customizer: ((job: Job) => unknown) | null = null;
 export const setCustomizer = (fn: typeof customizer) => { customizer = fn; };
 export const customizeResume = (job: Job) => customizer?.(job);
-// Set by app.ts too: opens Quick apply for a job, from wherever it is listed (#430).
+// Set by popups.ts too: opens Quick apply for a job, from wherever it is listed (#430).
 let quick: ((job: Job) => unknown) | null = null;
 export const setQuickApply = (fn: typeof quick) => { quick = fn; };
 /** ⚡ Quick apply for one job: walks through the résumé, what the form asks and sending it. */

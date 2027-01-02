@@ -7,7 +7,7 @@ import { canonicalLink, requisitionKey, dedupeKeys, groupRows, pruneSources, wit
 import { combine, report, rank } from '../../web/research/evaluate.ts';
 import { estimate, budget, mayDispatch, plan, spentToday, redact, nextRun } from '../../web/research/budget.ts';
 import { compatState } from '../../web/research/compat.ts';
-import { HAIKU, OPUS } from '../../web/claude.ts';
+import { HAIKU, OPUS } from '../../web/llm/price.ts';
 import { part } from './make.ts';
 
 test('links: tracking parameters and spelling differences go; meaningful identifiers stay (#166)', () => {

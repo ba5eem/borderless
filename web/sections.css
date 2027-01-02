@@ -2,7 +2,7 @@
 
 /* A popup or the company panel scrolls through several sections: each starts with a bar in its
    own colour that stays at the top until the next one takes its place. In a popup that is under its
-   header, which is as tall as its title needs: --shead says how tall (app.ts, #557). */
+   header, which is as tall as its title needs: --shead says how tall (attention.ts, #557). */
 dialog.settings:not(.stats) .sform > section, dialog.research > section + section { border-top: 10px solid var(--panel); }
 dialog.settings:not(.stats) .shead + section, dialog.settings:not(.stats) .sform > section:first-child { border-top: 0; }
 dialog.settings:not(.stats) .sform > section > h3.h:first-child, dialog.research > section > h3.h:first-child,

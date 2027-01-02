@@ -9,7 +9,7 @@ import { redact } from './redact.ts';
 import { modelFor } from './llm/providers.ts';
 import { worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
 import { TOP } from './semantic/closeness.ts';
-import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, priceKnown, describeError, Refused, TooLong } from './claude.ts';
+import { HAIKU, SONNET, WW_VERSION, estimate, priceKnown } from './llm/price.ts';
 import type { AiClient, PaidError } from './claude.ts';
 import type { AiLabel, CareersPage, CareersPageText, Fit, IsoTime, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
 
@@ -216,11 +216,13 @@ export interface RunOptions extends Paid {
   onProgress?(state: RunState): void;
 }
 
+type Claude = typeof import('./claude.ts');
 /**
  * Sends a batch; on a cut-short reply or a decline, splits it and tries the halves, so one odd
  * posting does not sink the others. Returns how many postings were given up on.
  */
-async function resilient<T extends { title: string }>(batch: T[], call: (batch: T[]) => Promise<unknown>, state: RunState, { signal, spend }: { signal?: AbortSignal; spend?: (usd: number) => Promise<unknown> } = {}): Promise<number> {
+async function resilient<T extends { title: string }>(ai: Claude, batch: T[], call: (batch: T[]) => Promise<unknown>, state: RunState, { signal, spend }: { signal?: AbortSignal; spend?: (usd: number) => Promise<unknown> } = {}): Promise<number> {
+  const { describeError, Refused, TooLong } = ai;
   if (signal?.aborted) throw new Stop('Stopped.');
   try {
     await call(batch);
@@ -230,8 +232,8 @@ async function resilient<T extends { title: string }>(batch: T[], call: (batch: 
     if (signal?.aborted || (err as Error | undefined)?.name === 'AbortError' || (err as Error | undefined)?.name === 'APIUserAbortError') throw new Stop('Stopped.');
     if ((err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
-      return (await resilient(batch.slice(0, mid), call, state, { signal, spend }))
-        + (await resilient(batch.slice(mid), call, state, { signal, spend }));
+      return (await resilient(ai, batch.slice(0, mid), call, state, { signal, spend }))
+        + (await resilient(ai, batch.slice(mid), call, state, { signal, spend }));
     }
     if (err instanceof TooLong || err instanceof Refused || err instanceof SyntaxError) {
       state.notes.push(`Skipped “${batch[0].title}”: ${err instanceof Refused ? 'the AI declined it' : 'no usable answer'}.`);
@@ -249,6 +251,7 @@ async function resilient<T extends { title: string }>(batch: T[], call: (batch: 
  * Returns the final state: { stage, done, total, usd, notes, skipped, stopped }.
  */
 export async function run(p: RunPlan, { client, profile, profHash, labels, fits, pages, companyName, signal, onProgress }: RunOptions): Promise<RunState> {
+  const ai = await import('./claude.ts'), { checkWorldwide, scoreFit, readCareersPage } = ai; // whoever made the client has loaded it
   const state: RunState = { stage: 'labels', done: 0, total: p.needLabel.length, usd: 0, notes: [], skipped: 0, stopped: null, counts: { labels: 0, fits: 0, pages: 0 } };
   const tick = () => onProgress?.({ ...state });
   const text = new Map<number, string>(); // posting id → description, fetched once per run
@@ -267,7 +270,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(chunks(p.needLabel, LABEL_BATCH), LABEL_PARALLEL, async (batch) => {
       await fetchTexts(batch);
-      const skipped = await resilient(batch, async (b) => {
+      const skipped = await resilient(ai, batch, async (b) => {
         const { labels: got, usd } = await checkWorldwide(client, b.map((q) => ({
           id: q.id, title: q.title, company: company(q), location: q.location ?? '', workplace: q.workplace ?? '', text: locationExcerpt(text.get(q.id)),
         })), { signal });
@@ -289,7 +292,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(chunks(toFit, FIT_BATCH), FIT_PARALLEL, async (batch) => {
       await fetchTexts(batch);
-      const skipped = await resilient(batch, async (b) => {
+      const skipped = await resilient(ai, batch, async (b) => {
         const { fits: got, usd } = await scoreFit(client, profile, b.map((q) => {
           const l = labels.get(labelKey(q))!;
           return { id: q.id, title: q.title, company: company(q), location: q.location ?? '', worldwide: `${l.scope}${l.regions.length ? ': ' + l.regions.join(', ') : ''}${l.timezone ? ' (' + l.timezone + ')' : ''}`, text: fitExcerpt(text.get(q.id)) };
@@ -311,7 +314,7 @@ export async function run(p: RunPlan, { client, profile, profHash, labels, fits,
     tick();
     await parallel(p.needPage, PAGE_PARALLEL, async (pg) => {
       const fake = { title: companyName(pg.company) + ' careers page' };
-      const skipped = await resilient([fake], async () => {
+      const skipped = await resilient(ai, [fake], async () => {
         const page = await getJson<CareersPageText>(`/api/careers-pages/${encodeURIComponent(pg.company)}`, signal);
         const r = await readCareersPage(client, { company: companyName(pg.company), url: page.finalUrl ?? page.url, text: page.text }, { signal });
         await spend(r.usd);

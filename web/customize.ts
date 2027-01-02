@@ -21,7 +21,7 @@ import { matchSkills } from './workspace.ts';
 import { resumeDocx, resumeText, textDocx, DOCX } from './resume-file.ts';
 import type { Tight } from './resume-file.ts';
 import { SKILL_BY_KEY, skillsIn } from './skillwords.ts';
-import { toast } from './issue.ts';
+import { toast } from './toast.ts';
 import { redact } from './redact.ts';
 import { activeProvider, aiName, isClaude, modelFor, priceOf, sentTo } from './llm/providers.ts';
 import type { AtsAnswer, AtsAsk, AtsDigest } from './ats-worker.ts';

@@ -1,4 +1,4 @@
-// Company intelligence views, wired once for app.ts and mobile.ts: Watchlist (#153), Compare
+// Company intelligence views, wired once for both layouts (services.ts): Watchlist (#153), Compare
 // (#159), Trends (#160) and Skills (#161), plus the evidence and consistency blocks of the
 // company panel (#143, #160). Each view is self-contained and has one entry point (`views`),
 // so the top-level navigation can place them wherever it ends up (#147).
@@ -6,9 +6,9 @@
 import { h } from './dom.ts';
 import { createHistory } from './history.ts';
 import { createWatchlist } from './watchlist.ts';
-import { createCompare } from './compare.ts';
+import { createComparePick } from './compare-pick.ts';
 import { createTrends, consistency as steadiness, consistencySection } from './trends.ts';
-import { createSkills } from './skills.ts';
+import { later } from './later.ts';
 import { companyEvidence, evidenceBlock, reachChip } from './evidence.ts';
 import { growth } from './growth.ts';
 import type { Kid } from './dom.ts';
@@ -56,7 +56,8 @@ export function createIntel(ctx: IntelContext) {
   const history = createHistory({ onLoad: rerender, keptOrNot: ctx.keptOrNot });
   const watched = (id: string) => !!ctx.mine.watch[id];
   const base = { ...ctx, rerender };
-  const compare = createCompare({ ...base, history });
+  const compare = createComparePick(base);
+  const comparison = later(() => import('./compare.ts').then((m) => m.createCompareView({ ...base, history }, compare)), rerender);
   const watchlist = createWatchlist({ ...base, compare });
   const trends = createTrends({
     ...base, watched, history,
@@ -65,30 +66,22 @@ export function createIntel(ctx: IntelContext) {
       return `The catalog count in the header (${g.delta !== null ? `${g.delta >= 0 ? '+' : ''}${g.delta} since ${g.since}` : 'companies added over time'}) counts companies added to Borderless, not employers growing.`;
     },
   });
-  const skills = createSkills({ ...base, watched, history });
-  /** A view that loads when it is first opened. */
-  const later = (get: () => Promise<{ view(): HTMLElement }>) => {
-    let it: { view(): HTMLElement } | null = null, loading = false, failed = false;
-    const load = () => { loading = true; failed = false; get().then((v) => { it = v; }, () => { failed = true; }).finally(() => { loading = false; rerender(); }); };
-    return (): HTMLElement => {
-      if (it) return it.view();
-      if (!loading && !failed) load();
-      return failed ? h('div', { class: 'intel' }, h('div', { class: 'wempty' }, h('p', null, 'This view could not be loaded.'), h('button', { class: 'jb', type: 'button', onclick: () => { load(); rerender(); } }, 'Try again'))) : h('div', { class: 'loading' }, 'Loading…');
-    };
-  };
-  const platforms = later(() => import('./platforms-ui.ts').then((m) => m.createPlatforms(base)));
+  const skills = later(() => import('./skills.ts').then((m) => m.createSkills({ ...base, watched, history })), rerender);
+  const platforms = later(() => import('./platforms-ui.ts').then((m) => m.createPlatforms(base)), rerender);
   let career: CareerPage | null = null, section = '';
-  const profile = later(() => ctx.careerView!(rerender).then((v) => { if (section) v.focusSection(section); return (career = v); }));
+  const profile = later(() => ctx.careerView!(rerender).then((v) => { if (section) v.focusSection(section); return (career = v); }), rerender);
   const P: { cat: string; month: string | null; id: string | null } = { cat: 'all', month: null, id: null };
 
   return {
     history, compare, watchlist,
     /** The side panel of Career and Applications (#403, #434): what to do next. It loads with the Career view. */
-    careerAside: (onCareer: boolean): HTMLElement[] => career?.aside(onCareer) ?? [profile()],
+    careerAside: (onCareer: boolean): HTMLElement[] => career?.aside(onCareer) ?? [profile.view((v) => v.view())],
     /** Career, from one of its parts on: it may still have to load (#559). Going there is the caller's. */
     focusCareer(id: string) { if (career) career.focusSection(id); else section = id; rerender(); },
     load: () => watchlist.load(),
-    views: { watchlist: () => watchlist.view(), compare: () => compare.view(), trends: (list: Company[]) => trends.view(list), skills: () => skills.view(), platforms, profile },
+    views: { watchlist: () => watchlist.view(), compare: () => comparison.view((v) => v.view()), trends: (list: Company[]) => trends.view(list), skills: () => skills.view((v) => v.view()), platforms: () => platforms.view((v) => v.view()), profile: () => profile.view((v) => v.view()) },
+    /** Fetches the code of a view that comes later; the others are here. */
+    ready: (view: string): Promise<unknown> => (view === 'compare' ? comparison.load() : view === 'skills' ? skills.load() : view === 'platforms' ? platforms.load() : view === 'profile' ? profile.load() : Promise.resolve()),
     /** The label of a view button, with the unread count on Watchlist. */
     label: (k: string, t: string): Kid => (k === 'watchlist' ? [t, ' ', h('span', { class: 'm n' }, watchlist.count())] : t),
     /** Company panel: the evidence block next to Watch. */
@@ -116,7 +109,7 @@ export function createIntel(ctx: IntelContext) {
       return h('div', { class: 'intel-m' },
         tabs.length > 1 ? h('div', { class: 'segs isub', role: 'group', 'aria-label': 'Views' }, tabs.map(([k, t]) =>
           h('button', { class: 'sg sm' + (M.tab === k ? ' on' : ''), type: 'button', 'aria-pressed': String(M.tab === k), onclick: () => { M.tab = k; onTab?.(k); ctx.rerender(); } }, t))) : null,
-        M.tab === 'compare' ? compare.view({ stacked: true }) : M.tab === 'trends' ? trends.view(ctx.companies().filter((c) => watched(c.id)), { stacked: true }) : M.tab === 'skills' ? skills.view() : M.tab === 'platforms' ? platforms() : M.tab === 'profile' ? profile() : watchlist.view());
+        M.tab === 'compare' ? comparison.view((v) => v.view({ stacked: true })) : M.tab === 'trends' ? trends.view(ctx.companies().filter((c) => watched(c.id)), { stacked: true }) : M.tab === 'skills' ? skills.view((v) => v.view()) : M.tab === 'platforms' ? platforms.view((v) => v.view()) : M.tab === 'profile' ? profile.view((v) => v.view()) : watchlist.view());
     },
   };
 }

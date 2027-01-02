@@ -52,22 +52,28 @@ function onlyTypes(src: string, file: string) {
     || (ts.isImportDeclaration(s) && !!s.importClause?.isTypeOnly) || (ts.isExportDeclaration(s) && (s.isTypeOnly || (!s.moduleSpecifier && !!s.exportClause && ts.isNamedExports(s.exportClause) && !s.exportClause.elements.length))));
 }
 
-const APP_TAG = '<script type="module" src="app.js"></script>';
-const PHONE_TAG = /<link rel="modulepreload" href="mobile\.js"( media="[^"]*")?>/;
+const APP_TAG = '<script type="module" src="boot.js"></script>';
+/** boot.ts loads one of these; index.html names both, each for its own screens, so that one comes with the page. */
+const LAYOUTS = ['desktop.js', 'mobile.js'];
+/** The layouts as the page asks for them before they are joined. */
+const LAYOUT_TAG = /<link rel="modulepreload" href="(\w+\.js)"( media="[^"]*")?>/g;
+/** The modules the first visit loads, with the desktop layout and with the phone's. */
+interface First { first: string[]; phone: string[] }
 
 /**
- * Joins the app's modules into a few files in js/ (#346), so that a first visit asks for a handful
+ * Joins the app's modules into a few files in js/ (#346, #530), so that a first visit asks for a handful
  * of files and not for every module. Each name holds a hash of what is in the file, so a browser may keep it
  * for good. What is loaded on demand (import()) stays in files of its own, and what only the owner may see in js/owner/.
  * The names of functions are kept, so an error still says where it was. index.html then names these files.
- * Returns the modules that the first visit loads.
  */
-async function bundleApp(dir: string): Promise<string[]> {
+async function bundleApp(dir: string): Promise<First> {
   const page = path.join(dir, 'index.html');
-  const html = fs.existsSync(page) && fs.existsSync(path.join(dir, 'app.js')) ? fs.readFileSync(page, 'utf8') : '';
-  if (!html.includes(APP_TAG)) return [];
+  const html = fs.existsSync(page) && fs.existsSync(path.join(dir, 'boot.js')) ? fs.readFileSync(page, 'utf8') : '';
+  if (!html.includes(APP_TAG)) return { first: [], phone: [] };
   const { build } = need('esbuild') as typeof import('esbuild');
   const at = (file: string) => `/${path.relative(dir, file).split(path.sep).join('/')}`;
+  /** What a module has to bring along beside its own imports, and the modules of each such set. */
+  let along = new Map<string, string[]>(), sets = new Map<string, string[]>();
   const fix: Plugin = {
     name: 'addresses',
     setup(b) {
@@ -76,30 +82,63 @@ async function bundleApp(dir: string): Promise<string[]> {
         const file = at(path.resolve(a.resolveDir, a.path));
         return /^\/vendor\/ats\//.test(file) ? null : { path: file, external: true };
       });
+      b.onResolve({ filter: /^together:/ }, (a) => ({ path: a.path, namespace: 'together' }));
+      b.onLoad({ filter: /./, namespace: 'together' }, (a) => ({ loader: 'js', resolveDir: dir, contents: (sets.get(a.path) ?? []).map((m) => `import ${JSON.stringify(`./${m}`)};\n`).join('') }));
       // A module that names a file beside it (a worker, a font) means beside the module, not beside js/.
-      b.onLoad({ filter: /\.js$/ }, (a) => ({ loader: 'js', contents: fs.readFileSync(a.path, 'utf8').replaceAll('import.meta.url', `new URL(${JSON.stringify(at(a.path))}, import.meta.url).href`) }));
+      b.onLoad({ filter: /\.js$/ }, (a) => ({ loader: 'js', contents: fs.readFileSync(a.path, 'utf8').replaceAll('import.meta.url', `new URL(${JSON.stringify(at(a.path))}, import.meta.url).href`)
+        + (along.get(at(a.path).slice(1)) ?? []).map((x) => `\nimport ${JSON.stringify(x)};`).join('') }));
     },
   };
   const owner = fs.existsSync(path.join(dir, 'owner')) ? fs.readdirSync(path.join(dir, 'owner')).filter((f) => f.endsWith('.js')).map((f) => path.join(dir, 'owner', f)) : [];
-  const { metafile } = await build({
-    absWorkingDir: dir, entryPoints: [path.join(dir, 'app.js'), ...owner], outbase: dir, outdir: path.join(dir, 'js'),
+  const bundle = (write: boolean) => build({
+    absWorkingDir: dir, entryPoints: [path.join(dir, 'boot.js'), ...owner], outbase: dir, outdir: path.join(dir, 'js'),
     entryNames: '[dir]/[name]-[hash]', chunkNames: '[name]-[hash]', bundle: true, splitting: true, format: 'esm', target: 'es2023',
-    minifyWhitespace: true, minifySyntax: true, metafile: true, logLevel: 'silent', plugins: [fix],
+    minifyWhitespace: true, minifySyntax: true, metafile: true, logLevel: 'silent', plugins: [fix], write,
   });
+  // The bundler makes one file for each different set of pages and popups that need a module: with dozens of popups, dozens of
+  // files that the first visit all needs (#530). So whoever needs one module of the first visit asks for all of them, which
+  // are there already, and they become one file.
+  ({ along, sets } = together((await bundle(false)).metafile));
+  const { metafile } = await bundle(true);
   const out = metafile.outputs;
   for (const [file, o] of Object.entries(out)) {
     const leak = Object.entries(o.inputs).find(([i, x]) => i.startsWith('owner/') && x.bytesInOutput > 0);
     if (leak && !file.startsWith('js/owner/')) throw new Error(`${leak[0]}: the owner's code would be in ${file}, which everyone may read`);
   }
-  const app = fileOf(metafile, 'app.js');
-  if (!app) throw new Error('The build has no app.js');
-  const first = loads(metafile, app);
-  const phone = fileOf(metafile, 'mobile.js');
+  const app = fileOf(metafile, 'boot.js');
+  if (!app) throw new Error('The build has no boot.js');
+  const first = [app, ...loads(metafile, app)];
+  const more = (layout: string) => { const f = fileOf(metafile, layout); return f ? [f, ...loads(metafile, f)].filter((x) => !first.includes(x)) : []; };
   const link = (f: string, media = '') => `<link rel="modulepreload" href="${f}"${media}>`;
   fs.writeFileSync(page, html
-    .replace(PHONE_TAG, (_, media = '') => (phone ? [phone, ...loads(metafile, phone)].filter((f) => !first.includes(f)).map((f) => link(f, media)).join('\n') : ''))
-    .replace(APP_TAG, [...first.map((f) => link(f)), `<script type="module" src="${app}"></script>`].join('\n')));
-  return [app, ...first].flatMap((f) => Object.keys(outputOf(metafile, f).inputs)).sort();
+    .replace(LAYOUT_TAG, (_, layout: string, media = '') => more(layout).map((f) => link(f, media)).join('\n'))
+    .replace(APP_TAG, [...first.slice(1).map((f) => link(f)), `<script type="module" src="${app}"></script>`].join('\n')));
+  const modules = (layout: string) => [...first, ...more(layout)].flatMap((f) => Object.keys(outputOf(metafile, f).inputs)).filter((m) => !m.startsWith('together:')).sort();
+  return { first: modules('desktop.js'), phone: modules('mobile.js') };
+}
+/**
+ * Which modules are to end in one file: those that every first visit loads, and those one layout loads and some popup needs
+ * too. Each page or popup that needs one of a set then asks for the whole set.
+ */
+function together(m: Metafile) {
+  const reach = (from: string): Set<string> => {
+    const seen = new Set([from]);
+    for (const f of seen) for (const i of m.inputs[f]?.imports ?? []) if (i.kind === 'import-statement' && !i.external) seen.add(i.path);
+    return seen;
+  };
+  const starts = new Set(Object.values(m.outputs).flatMap((o) => o.entryPoint ?? []));
+  const needs = new Map([...starts].map((e) => [e, reach(e)]));
+  const boot = needs.get('boot.js') ?? new Set<string>(), [wide, narrow] = LAYOUTS.map((l) => needs.get(l) ?? new Set<string>());
+  const core = new Set([...boot, ...[...wide].filter((x) => narrow.has(x))]);
+  const others = [...needs].filter(([e]) => !LAYOUTS.includes(e)).map(([, r]) => r);
+  const shared = (r: Set<string>) => [...r].filter((x) => !core.has(x) && !starts.has(x) && others.some((o) => o.has(x)));
+  const along = new Map<string, string[]>(), sets = new Map<string, string[]>();
+  for (const [name, list] of [['together:core', [...core]], ['together:desktop', shared(wide)], ['together:phone', shared(narrow)]] as [string, string[]][]) {
+    if (list.length < 2) continue;
+    sets.set(name, list);
+    for (const [e, r] of needs) if (list.some((x) => r.has(x))) along.set(e, [...(along.get(e) ?? []), name]);
+  }
+  return { along, sets };
 }
 const fileOf = (m: Metafile, entry: string) => Object.entries(m.outputs).find(([, o]) => o.entryPoint === entry)?.[0];
 function outputOf(m: Metafile, file: string) { const o = m.outputs[file]; if (!o) throw new Error(`The build has no ${file}`); return o; }
@@ -120,11 +159,11 @@ function swap(next: string, to: string) {
   fs.rmSync(last, { recursive: true, force: true });
 }
 
-/** Builds `from` into `to`. The last good build stays in place until the new one is complete. `first`: the modules the first visit loads. */
+/** Builds `from` into `to`. The last good build stays in place until the new one is complete. `first` and `phone`: the modules the first visit loads on a desktop and on a phone. */
 export async function buildWeb({ from = path.join(root, 'web'), to = path.join(root, 'dist', 'web') } = {}) {
   const next = `${to}.next`;
   fs.rmSync(next, { recursive: true, force: true });
-  let files = 0, first: string[];
+  let files = 0, first: First;
   try {
     for (const e of fs.readdirSync(from, { withFileTypes: true, recursive: true })) {
       if (!e.isFile() || e.name.endsWith('.d.ts')) continue;
@@ -146,7 +185,7 @@ export async function buildWeb({ from = path.join(root, 'web'), to = path.join(r
     first = await bundleApp(next);
   } catch (err) { fs.rmSync(next, { recursive: true, force: true }); throw err; }
   swap(next, to);
-  return { files, first };
+  return { files, ...first };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

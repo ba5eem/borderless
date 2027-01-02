@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { webBuild } from '../src/server.ts';
-import { repeat, safeToReload } from '../../web/build.ts';
+import { askOnceMore, repeat, safeToReload } from '../../web/build.ts';
 import { hold } from '../../web/modes.ts';
 
 test('the build id changes with any script, stylesheet or page in web/, and only with those', () => {
@@ -70,4 +70,14 @@ test('open tabs do not ask the server in step: each wait is up to a fifth shorte
   t.mock.timers.tick(2); assert.equal(n, 2);
   stop();
   t.mock.timers.tick(5000); assert.equal(n, 2);
+});
+
+test('a layout that is gone because a new version went live is asked for once more, and not again and again (#346, #530)', () => {
+  let state: unknown = { view: 'matrix' }, loads = 0;
+  const had = { history: globalThis.history, location: globalThis.location };
+  Object.assign(globalThis, { history: { get state() { return state; }, replaceState: (s: unknown) => { state = s; } }, location: { reload: () => { loads++; } } });
+  try {
+    assert.deepEqual([askOnceMore(), loads, state], [true, 1, { view: 'matrix', again: true }]);
+    assert.deepEqual([askOnceMore(), loads], [false, 1], 'then the page says what is wrong');
+  } finally { Object.assign(globalThis, had); }
 });

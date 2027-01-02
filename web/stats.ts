@@ -121,7 +121,6 @@ const pct = (a: number, b: number) => (b ? `${Math.round(a / b * 100)}%` : '–'
 
 export function createStats({ tracker, companyName, selectCompany, companyOf = () => null }: StatsOptions) {
   const dialog = h('dialog', { class: 'settings stats', 'aria-label': 'Analytics' });
-  const button = h('button', { class: 'sg sm', type: 'button', title: 'Analytics: how you use Borderless, what you look at, your applications, prep time and what came back (this browser only)', onclick: () => open() }, '▤ Analytics');
   const Q: { tab: Tab; filter: HistoryFilter; lim: number } = { tab: 'overview', filter: 'applied', lim: 50 };
 
   const tile = (label: string, value: Kid, sub: string, tip: string) => h('div', { class: 'kpi', title: tip }, h('div', { class: 'lbl' }, label), h('div', { class: 'm kv' }, value), sub ? h('div', { class: 'mut ks' }, sub) : null);
@@ -276,7 +275,7 @@ export function createStats({ tracker, companyName, selectCompany, companyOf = (
   }
   function open() { render(); if (!dialog.open) dialog.showModal(); }
   tracker.onChange(() => { if (dialog.open) render(); });
-  return { button, dialog, open, render };
+  return { dialog, open, render };
 }
 
 export { OUTCOME_LABEL } from './tracker.ts';

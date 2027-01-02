@@ -1,7 +1,7 @@
 // The notice that stays while this browser does not keep what you do (#459, #460).
 
 import { h } from './dom.ts';
-import { stackToast } from './issue.ts';
+import { stackToast } from './toast.ts';
 import { onTrouble, retryNow } from './keeper.ts';
 import type { Trouble } from './keeper.ts';
 

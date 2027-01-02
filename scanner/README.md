@@ -144,7 +144,7 @@ When the database has no free connection within 5 seconds, a query takes over 20
 503 (#341). Scans, migrations and the owner's own scans have connections of their own, without these limits.
 
 `build-web.ts` joins the app's modules into a few files in `js/`, with a hash of the contents in each name, so browsers keep them for
-good. The single modules stay beside them for the plain pages and the workers. With `NODE_ENV=production` the server reads the build once, when it
+good: one that starts the page (`web/boot.ts`), one with what both layouts need, one for the desktop and one for the phone, and one for each part that loads when it is opened (#530). The single modules stay beside them for the plain pages and the workers. With `NODE_ENV=production` the server reads the build once, when it
 starts; without it, a changed file is served at once.
 
 Whether the kept answers are still good is asked of the database every 2 seconds at most, for everyone together (`WATCH_MS` in `src/api.ts`). Someone signed in always gets the newest, so the owner sees a change at once; the cookie is looked up first, and a made-up one gets the kept answers (#531).

@@ -30,13 +30,14 @@
 <link rel="stylesheet" href="boot.css">
 <script src="theme.js"></script>
 <link rel="preload" href="/api/pulse" as="fetch" crossorigin>
+<link rel="modulepreload" href="desktop.js" media="(min-width: 821px)">
 <link rel="modulepreload" href="mobile.js" media="(max-width: 820px)">
 <link rel="preload" href="mobile.css" as="style" media="(max-width: 820px)">
-<script type="module" src="app.js"></script>
+<script type="module" src="boot.js"></script>
 </head>
 <body>
 <div class="app" id="app">
-  <!-- The screen's outline, painted before any script or data has arrived (#279). app.ts replaces it. -->
+  <!-- The screen's outline, painted before any script or data has arrived (#279). desktop.ts or mobile.ts replaces it. -->
   <div class="sk" id="boot">
     <div class="sk-top"><span class="brand">BORDERLESS <span>PULSE</span></span><span class="sk-load" role="status">Loading hiring data…</span><span class="sk-slow">Still on its way. A first visit, or a slow connection, takes a little longer.</span></div>
     <div class="sk-prog" aria-hidden="true"></div>

@@ -37,7 +37,7 @@ export function mountDialog(...dialogs: HTMLDialogElement[]) {
   for (const d of dialogs) if (d.parentNode !== home) home.append(d);
 }
 
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const safeUrl = (u: unknown): string | null => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 export const ext = (href: string | null | undefined, text: Kid) => (safeUrl(href) ? h('a', { href: safeUrl(href), target: '_blank', rel: 'noopener noreferrer' }, text) : null);
 export const host = (u: string | null | undefined) => (u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');

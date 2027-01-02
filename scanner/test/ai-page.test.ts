@@ -85,8 +85,8 @@ test('a key that cannot be encrypted is kept for the tab, never on the device (#
     const s = kv().get('settings');
     assert.deepEqual([s.apiKey, s.apiKeySealed, s.keyMode], [undefined, undefined, 'session']);
     assert.equal(sessionStorage.getItem('borderless.apiKey'), 'sk-ant-left-in-plain-text');
-    ai.openSettings();
-    assert.match(seen(ai.dialog).textContent, /not on HTTPS.*never saves a key in plain text/);
+    await ai.openSettings();
+    assert.match(seen(document.querySelector('[aria-label="AI settings"]')).textContent, /not on HTTPS.*never saves a key in plain text/);
     const again = await startAI(s);
     await again.settle();
     assert.equal(again.ai.apiKey, 'sk-ant-left-in-plain-text', 'there after a reload of this tab');

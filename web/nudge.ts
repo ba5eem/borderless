@@ -4,7 +4,7 @@
 
 import { LIMITS, decide } from './insights.ts';
 import { h } from './dom.ts';
-import { dayPlus } from './applications.ts';
+import { dayPlus } from './app-lists.ts';
 import type { InsightsStore } from './insights-store.ts';
 import type { Pattern, Signal } from './insights.ts';
 import type { Kid } from './dom.ts';

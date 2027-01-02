@@ -9,8 +9,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { checkWorldwide, scoreFit, customizeResume, makeClient, useProvider, estimate, describeError, claudePrice } from '../../web/claude.ts';
-import { PROVIDERS, NO_KEY, priceOf } from '../../web/llm/providers.ts';
+import { checkWorldwide, scoreFit, customizeResume, makeClient, estimate, describeError, claudePrice } from '../../web/claude.ts';
+import { PROVIDERS, NO_KEY, priceOf, setActive } from '../../web/llm/providers.ts';
 import { fit } from '../../web/customize.ts';
 import { askJob } from '../../web/chat/ai.ts';
 import { resumeText } from '../../web/resume-file.ts';
@@ -249,8 +249,8 @@ async function main(argv: string[]) {
   const config: ProviderConfig = { provider, ...(typeof o.model === 'string' ? { fast: o.model, strong: o.model } : {}), ...(price ? { prices: Object.fromEntries((['fast', 'strong'] as ModelSize[]).map((s) => [s, { in: price[0], out: price[1] }])) } : {}) };
   // Without a price nothing would count towards the cap.
   if (provider !== 'anthropic' && !PROVIDERS[provider].local) for (const m of new Set([config.fast ?? PROVIDERS[provider].fast, config.strong ?? PROVIDERS[provider].strong])) if (!m || !priceOf(m, config)) throw new Error(`The price of ${m ?? 'its model'} is not known, so --cap could not hold. Add --price in,out (dollars per million tokens).`);
-  if (provider === 'anthropic' && config.strong && !claudePrice(config.strong)) throw new Error(`The price of ${config.strong} is not known, so --cap could not hold. Its price goes in web/claude.ts first.`);
-  if (provider !== 'anthropic') useProvider(config);
+  if (provider === 'anthropic' && config.strong && !claudePrice(config.strong)) throw new Error(`The price of ${config.strong} is not known, so --cap could not hold. Its price goes in web/llm/price.ts first.`);
+  if (provider !== 'anthropic') setActive(config);
   const client = await makeClient(key), swap = provider === 'anthropic' && typeof o.model === 'string' ? o.model : null;
   let spent = 0, failed = false;
   const passed = readPassed();

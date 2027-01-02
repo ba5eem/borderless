@@ -8,15 +8,11 @@
 import { h, safeUrl, mountDialog } from './dom.ts';
 import { jobKey } from './tracker.ts';
 import { resolveLink } from './links.ts';
+import { LABEL, REASONS } from './report-button.ts';
+import type { ReportContext } from './report-button.ts';
 import type { Tracker } from './tracker.ts';
 import type { Job } from './types.ts';
 
-export interface ReportContext {
-  tracker: Tracker;
-  onChange?: () => unknown;
-  /** The reason the dialog starts with. */
-  reason?: string | null;
-}
 /** What the server says about a report: the issue it filed, or why it did not. */
 interface ReportReply { status: number; data: { issue?: { url: string; number: number }; error?: string } | null }
 interface ReportResult extends ReportReply { ok: boolean; reason: string; note: string }
@@ -32,18 +28,6 @@ interface ReportForm {
 export const DEFAULT_REPO = 'ba5eem/borderless';
 // owner/name as GitHub allows them; no '.' or '..' that could step out of the path.
 const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.\.?$)[\w.-]{1,100}$/;
-// Keep in step with REASONS in scanner/src/reports.ts.
-export const REASONS: [key: string, label: string, hint: string][] = [
-  ['hybrid', 'Hybrid', 'It asks for days in an office'],
-  ['onsite', 'Office or on-site', 'Not remote at all'],
-  ['country_limited', 'Remote, but one country or region only', 'And it was not flagged as limited'],
-  ['closed', 'Closed or dead link', 'The posting is gone'],
-  ['duplicate', 'Duplicate', 'The same role is listed more than once'],
-  ['not_a_job', 'Not a real job', 'A talent pool, a general application, spam'],
-  ['wrong_category', 'Wrong role type', 'Filed under the wrong kind of role'],
-  ['other', 'Something else', 'Say what in the note'],
-];
-const LABEL: Record<string, string> = Object.fromEntries(REASONS.map(([k, l]) => [k, l]));
 
 /** The repository pre-filled issues go to: `repo` if it looks like owner/name, else Borderless's own. */
 export const validRepo = (repo: unknown): string => (typeof repo === 'string' && REPO_RE.test(repo) ? repo : DEFAULT_REPO);
@@ -119,7 +103,8 @@ const forms = new Map<string, ReportForm>();
 let dialog: HTMLDialogElement | null = null, shown: { key: string; render: () => void } | null = null;
 const rerender = (key: string) => { if (shown?.key === key && dialog?.open) shown.render(); };
 
-function open(job: Job, { tracker, onChange, reason: preset = null }: ReportContext) {
+/** Opens the dialog for one role. */
+export function openReport(job: Job, { tracker, onChange, reason: preset = null }: ReportContext) {
   if (!dialog) { dialog = h('dialog', { class: 'settings report', 'aria-label': 'Report a listing' }); mountDialog(dialog); }
   const key = jobKey(job);
   // A list without links (Matches, Opportunities) still drafts with the official link (#152).
@@ -212,21 +197,4 @@ function open(job: Job, { tracker, onChange, reason: preset = null }: ReportCont
   shown = { key, render };
   render();
   if (!dialog.open) dialog.showModal();
-}
-
-/** The Report button of a job row. Shows as pressed once you have reported the role. */
-/** The report dialog on its own, for layouts with their own buttons (the phone, #149). */
-export const openReport = (job: Job, ctx: ReportContext) => open(job, ctx);
-
-// Reporting is for signed-in users only (#199): app.ts says when that changes.
-let signedIn = false;
-export function setReportsAllowed(on: unknown) { signedIn = !!on; }
-export const reportsAllowed = () => signedIn;
-
-export function reportButton(job: Job, ctx: ReportContext) {
-  if (!signedIn) return null;
-  const rep = ctx.tracker.get(job)?.reported;
-  return h('button', { class: 'jb rep', type: 'button', 'aria-pressed': String(!!rep),
-    title: rep ? `You reported this as “${LABEL[rep.reason] ?? rep.reason}”. Click for the issue.` : 'Should this role not be here? Report it (hybrid, office, dead link…) and an issue is opened for it.',
-    onclick: () => open(job, ctx) }, rep ? '⚑ Reported' : '⚑ Report');
 }

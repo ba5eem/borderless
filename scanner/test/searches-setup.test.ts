@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveFilters, changedKeys, pickFilters, sameFilters, coverageSplit, cleanSearch, SEARCH_KEYS } from '../../web/searches.ts';
-import { startingWatch, offerSetup, SAMPLE_EMPLOYERS } from '../../web/setup.ts';
+import { startingWatch, offerSetup, SAMPLE_EMPLOYERS } from '../../web/setup-start.ts';
 import { readPrefs } from '../../web/prefs.ts';
 import { validateBackup, mergeKv, summarize } from '../../web/backup.ts';
 import { wrong } from './make.ts';

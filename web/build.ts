@@ -46,9 +46,20 @@ export function safeToReload(doc: Document = document, carried: (field: HTMLElem
   return !(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !carried(a));
 }
 
+/**
+ * The page came just as a new version went live, and a file it names is gone already (#346): it is asked for once more, and no
+ * more than once. theme.js does the same for the first script. → whether it is on its way
+ */
+export function askOnceMore(): boolean {
+  if (history.state?.again) return false;
+  history.replaceState({ ...history.state, again: true }, '');
+  location.reload();
+  return true;
+}
+
 export interface BuildOptions { reload: () => unknown; fetchFn?: () => Promise<string | null>; doc?: Document; every?: number }
 /**
- * Starts watching. reload() saves what is pending and reloads (app.ts). Returns { bar, stale }.
+ * Starts watching. reload() saves what is pending and reloads (layout-switch.ts). Returns { bar, stale }.
  * fetchFn and doc are for tests.
  */
 export function watchBuild({ reload, fetchFn = fetchBuild, doc = document, every = EVERY_MS }: BuildOptions = {} as BuildOptions) {

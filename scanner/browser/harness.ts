@@ -51,6 +51,7 @@ export interface Locator extends Finders {
   waitFor(options?: Timeout & { state?: 'attached' | 'detached' | 'visible' | 'hidden' }): Promise<void>;
   click(options?: Timeout & { position?: { x: number; y: number } }): Promise<void>;
   check(): Promise<void>;
+  selectText(): Promise<void>;
   fill(value: string): Promise<void>;
   focus(): Promise<void>;
   hover(): Promise<void>;

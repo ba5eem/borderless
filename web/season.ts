@@ -9,7 +9,7 @@
 
 import { h, ext, num } from './dom.ts';
 import { startupEl } from './startup.ts';
-import { CATEGORIES } from './categories.ts';
+import { CAT_LABEL } from './constants.ts';
 import type { Company, Pulse } from './types.ts';
 
 type Months = Pick<Company, 'monthTotals'>;
@@ -31,7 +31,6 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 export const monthName = (ym: string) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 const nextYear = (ym: string) => `${+ym.slice(0, 4) + 1}${ym.slice(4)}`;
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-const CAT_LABEL: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
 
 /** Fewer roles than this in a year says nothing about when an employer hires. */
 export const MIN_ROLES = 5;

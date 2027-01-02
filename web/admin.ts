@@ -1,4 +1,4 @@
-// The owner's sign-in and admin (milestone 6). Visitors never need it: everything public works
+// The owner's sign-in and admin (milestone 6), loaded by sign-in.ts when it is needed. Visitors never need it: everything public works
 // without signing in. The owner signs in with a code emailed to the address in the server's
 // config; the session lives in an HttpOnly cookie this page cannot read.
 //
@@ -8,14 +8,12 @@
 
 import { h, fmtDay, num, safeUrl } from './dom.ts';
 import { confirmAction, promptInput } from './ask.ts';
+import { api } from './sign-in.ts';
 import type { Kid } from './dom.ts';
+import type { OwnerContext, Session, SignIn } from './sign-in.ts';
 import type { ReviewContext, ReviewQueue } from './owner/review.ts';
 import type { AiLabel, CompanyFacts, Day, IsoTime, StatusError } from './types.ts';
 
-/** One of the owner's sign-ins. */
-export interface OwnerSession { id: string; created_at: IsoTime; last_seen_at: IsoTime; expires_at: IsoTime; agent: string | null }
-/** /api/auth/me: signed out, only `available` comes with it. */
-export interface Me { signedIn: boolean; available?: boolean; session?: { id: string }; sessions?: OwnerSession[] }
 export interface ScanJob { kind: string; company: string | null; startedAt: IsoTime }
 /** A company's job board being looked for, or how that went. */
 export interface BoardCheck { state: string; error?: string; warning?: string; at: IsoTime }
@@ -53,21 +51,10 @@ export interface Overview {
   log: { at: IsoTime; action: string; target: string | null }[];
   excluded: { id: string; name: string; website: string | null; excluded: string }[];
 }
-export interface OwnerContext {
-  companyName: (id: string) => string;
-  selectCompany: (id: string) => void;
-  reloadPulse: () => Promise<unknown>;
-  uploadLabels: () => Promise<{ received: number; saved: number }>;
-  onChange: () => void;
-  openResearch?: (() => void) | null;
-}
-export type Owner = ReturnType<typeof createOwner>;
+export type Admin = ReturnType<typeof createAdmin>;
 type ReviewModule = typeof import('./owner/review.ts');
 interface CompanyDraft { name: string; website: string; careers: string; jobs: string; status: string; evidence: string; note: string }
-interface OwnerState {
-  signedIn: boolean;
-  available: boolean;
-  me: Me | null;
+interface OwnerState extends Session {
   step: 'email' | 'code';
   email: string;
   note: string;
@@ -87,47 +74,9 @@ const STATUS_TEXT: Record<string, string> = {
 const CONF_TEXT: Record<string, string> = { high: 'High: the company’s own careers page or job post', medium: 'Medium', low: 'Low', unverified: 'Unverified' };
 const SCOPE_TEXT = { worldwide: 'Worldwide', regional: 'Regional', single_country: 'One country', onsite_or_hybrid: 'Office or hybrid', unclear: 'Not stated' };
 
-async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
-  const r = await fetch(path, {
-    method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: 'same-origin',
-  });
-  let data = null;
-  try { data = await r.json(); } catch { /* empty */ }
-  if (!r.ok) {
-    const err = new Error(data?.error ?? `HTTP ${r.status}`);
-    (err as StatusError).status = r.status;
-    throw err;
-  }
-  return data;
-}
-
-export function createOwner({ companyName, selectCompany, reloadPulse, uploadLabels, onChange, openResearch = null }: OwnerContext) {
-  const O: OwnerState = { signedIn: false, available: false, me: null, step: 'email', email: '', note: '', overview: null, poll: null };
-  const button = h('button', { class: 'sg sm owner-btn', title: 'Owner sign-in' });
+export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLabels, onChange, openResearch = null }: OwnerContext, { session, renderButton, check }: SignIn) {
+  const O: OwnerState = Object.assign(session, { step: 'email', email: '', note: '', overview: null, poll: null } as const);
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'Owner' });
-
-  function renderButton() {
-    button.textContent = O.signedIn ? 'Admin' : 'Sign in';
-    button.title = O.signedIn ? 'Owner admin' : 'Owner sign-in (only the owner has an account)';
-    button.classList.toggle('on', O.signedIn);
-    // Visitors have no accounts, so a server without owner sign-in shows no button at all.
-    button.hidden = !O.signedIn && O.me != null && !O.available && location.hash !== '#owner';
-  }
-  button.addEventListener('click', () => open());
-
-  async function init() {
-    try {
-      O.me = await api<Me>('GET', '/api/auth/me');
-      O.signedIn = !!O.me.signedIn;
-      O.available = O.me.available !== false;
-    } catch { O.signedIn = false; }
-    renderButton();
-    if (location.hash === '#owner') open();
-    return O.signedIn;
-  }
 
   function open() {
     render();
@@ -177,7 +126,7 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
       try {
         await api('POST', '/api/auth/verify', { email: O.email, code: code.value.trim() });
         O.signedIn = true; O.step = 'email'; O.note = 'Signed in.';
-        renderButton(); await init(); render(); loadOverview(); onChange();
+        renderButton(); await check(); render(); loadOverview(); onChange();
       } catch (err) { say((err as Error).message); }
     };
     return [h('section', null,
@@ -441,12 +390,11 @@ export function createOwner({ companyName, selectCompany, reloadPulse, uploadLab
           label?.source === 'owner' ? h('button', { class: 'sg', type: 'button', onclick: () => run(() => api('POST', `/api/admin/postings/${postingId}/label-clear`, {}), 'Your label was removed.') }, 'Remove my label') : null, msg)));
   }
 
-  renderButton();
   /** Adds an employer from an application you typed in (#408). → its id */
   async function addCompany(x: { name: string; website?: string; careers?: string }): Promise<string> {
     const { id } = await api<{ id: string }>('POST', '/api/admin/companies', { name: x.name, website: x.website, careers_url: x.careers ?? '' });
     await reloadPulse().catch(() => {}); // it is added all the same
     return id;
   }
-  return { button, dialog, init, open, companyTools, postingTools, addCompany, get signedIn() { return O.signedIn; } };
+  return { dialog, open, companyTools, postingTools, addCompany };
 }

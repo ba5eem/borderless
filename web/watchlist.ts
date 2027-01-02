@@ -22,7 +22,7 @@ import { localDay } from './browser-safe.ts';
 import { createKeeper } from './keeper.ts';
 import type { Company, CompanyDetail, Day, DetailPosting, JobRecord, PulseCompany, SomeProfile } from './types.ts';
 import type { IntelContext } from './intel.ts';
-import type { Compare } from './compare.ts';
+import type { ComparePick } from './compare-pick.ts';
 
 declare module './store.ts' {
   interface KvSchema { watchlist: Partial<WatchlistData>; }
@@ -119,7 +119,7 @@ export function unread(items: Change[], dismissed: Record<string, Day>) {
   return { list, counts, total: list.length };
 }
 
-export type WatchlistContext = IntelContext & { compare?: Compare | null };
+export type WatchlistContext = IntelContext & { compare?: ComparePick | null };
 export function createWatchlist({ companies, pulse, mine, save, details, loadDetail, tracker, profile, select, rerender, compare }: WatchlistContext) {
   let W: WatchlistData = { v: 1, marks: Object.create(null), dismissed: Object.create(null) };
   let loaded = false, revision = 0; // revision: another number when W changes

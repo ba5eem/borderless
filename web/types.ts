@@ -645,7 +645,7 @@ export interface Draft { resume: DraftPart; cover: DraftPart; posting?: string; 
 export interface Sealed { v: number; iv: Uint8Array<ArrayBuffer>; ct: ArrayBuffer }
 export interface Settings { keyMode?: 'device' | 'session'; apiKey?: string; apiKeySealed?: Sealed; /** Small runs may start as the page opens (#376). */ autoRun?: boolean; [more: string]: unknown }
 
-// ---------- the app's own state (app.ts, mobile.ts) ----------
+// ---------- the app's own state (companies.ts) ----------
 /** The filters over the company list; a saved search keeps these (searches.ts). */
 export interface Filters {
   q: string;
