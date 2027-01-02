@@ -674,7 +674,7 @@ const LABELS_KEY = `(SELECT count(*) || '-' || coalesce(floor(extract(epoch FROM
 
 /** What the kept answers depend on: the scan and catalog key, the labels, and the newest settled posting event. */
 export interface DataMark { scan: string; labels: string; latest: number }
-/** `fresh` asks the database again: the owner sees a change they just made, whichever process answers. */
+/** `fresh` asks the database again: the owner sees a change they just made, whichever process answers. Only for a session that was looked up, never for a cookie alone (#531). */
 export interface ReadOptions { fresh?: boolean }
 export interface DataWatch {
   (db: Queryable, opts?: ReadOptions): Promise<DataMark>;
