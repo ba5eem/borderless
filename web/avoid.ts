@@ -7,7 +7,7 @@
 //
 // Hiding here is yours alone. Taking an employer out for everyone is the owner's edit (admin.ts).
 
-import { h, fmtDay } from './dom.ts';
+import { h, fmtDay, mountDialog } from './dom.ts';
 import { localDay, newId } from './browser-safe.ts';
 import { sendIssue, toast } from './issue.ts';
 import { reportsAllowed } from './report.ts';
@@ -74,7 +74,7 @@ let hideDialog: HTMLDialogElement | null = null, hideShown: string | null = null
 
 function askWhy(tracker: Pick<Tracker, 'setAway'>, c: Named, after: () => void) {
   const dialog = hideDialog ??= h('dialog', { class: 'settings report', 'aria-label': 'Hide a company' });
-  if (!dialog.isConnected) document.body.append(dialog);
+  mountDialog(dialog);
   hideShown = c.id;
   const F: HideForm = hideForms.get(c.id) ?? { reason: 'mine', note: '', ref: newId(), again: false, error: '' };
   hideForms.set(c.id, F);

@@ -5,6 +5,7 @@
 // imports from before the queue. Each can be inspected, corrected, deferred or checked again.
 
 import { h, fmtDay, num, ext } from '../dom.ts';
+import { promptInput } from '../ask.ts';
 import type { Attrs, Kid } from '../dom.ts';
 import type { Day, IsoTime } from '../types.ts';
 
@@ -84,13 +85,13 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
   const post = (path: string, body: object = {}, done?: string, opts?: ActOptions) => act(() => api('POST', path, body), done, opts);
   const item = (key: string, action: string, body: object, done: string, opts: ActOptions = { reload: false }) => post(`/api/admin/review/${action}`, { key, ...body }, done, opts);
   const btn = (label: string, onclick: () => unknown, attrs: Attrs = {}) => h('button', { class: 'jb', type: 'button', onclick, ...attrs }, label);
-  const deferBtn = (i: ReviewItem) => btn('Defer', () => {
-    const d = prompt(`Put “${i.title}” off for how many days?`, '14');
+  const deferBtn = (i: ReviewItem) => btn('Defer', async () => {
+    const d = await promptInput(`Put “${i.title}” off for how many days?`, { value: '14', type: 'number', required: true, yes: 'Defer' });
     if (d === null) return;
     item(i.key, 'defer', { days: Number(d) }, `Deferred for ${d} days.`);
   });
-  const resolveBtn = (i: ReviewItem, label = 'Mark verified', resolution = 'verified') => btn(label, () => {
-    const note = prompt(`${label}: a note for the record (optional)`, '');
+  const resolveBtn = (i: ReviewItem, label = 'Mark verified', resolution = 'verified') => btn(label, async () => {
+    const note = await promptInput(`${label}: ${i.title}`, { label: 'A note for the record (optional)', yes: label });
     if (note === null) return;
     item(i.key, 'resolve', { resolution, note }, `Recorded: ${RESOLUTION[resolution]}.`);
   });
@@ -127,11 +128,11 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
       case 'employer': return [
         // Only an employer confirmed on its own site can be approved.
         i.canApprove ? btn('Approve', () => post(`/api/admin/candidates/${id}/approve`, {}, `Approved ${i.title}. It is on the list now and its board is being read.`), { title: 'Put it on the public list' }) : null,
-        btn('Reject', () => { const why = prompt(`Reject ${i.title}? It stays private and is not queued again.\n\nReason:`); if (!why) return; post(`/api/admin/candidates/${id}/reject`, { reason: why }, `Rejected ${i.title}.`, { reload: false }); }),
+        btn('Reject', async () => { const why = await promptInput(`Reject ${i.title}?`, { detail: 'It stays private and is not queued again.', label: 'Reason', required: true, yes: 'Reject' }); if (!why) return; post(`/api/admin/candidates/${id}/reject`, { reason: why }, `Rejected ${i.title}.`, { reload: false }); }),
         recheckBtn(i)];
       case 'import': return [
         btn('Keep', () => post(`/api/admin/companies/${id}/confirm-import`, {}, `${i.title} reviewed. From now on it is left out while it has no job board or careers page, like any company.`)),
-        btn('Remove', () => { const why = prompt(`Remove ${i.title}? Its history is kept and you can restore it.\n\nReason (optional):`); if (why === null) return; post(`/api/admin/companies/${id}/remove`, { reason: why }, `Removed ${i.title}.`); })];
+        btn('Remove', async () => { const why = await promptInput(`Remove ${i.title}?`, { detail: 'Its history is kept and you can restore it.', label: 'Reason (optional)', yes: 'Remove' }); if (why === null) return; post(`/api/admin/companies/${id}/remove`, { reason: why }, `Removed ${i.title}.`); })];
       case 'evidence': return [evidenceForm(i), resolveBtn(i), deferBtn(i)];
       case 'board': case 'page': return [recheckBtn(i, 'Re-check board'), resolveBtn(i, 'Leave as is', 'wont_fix'), deferBtn(i)];
       case 'culture': return [cultureForm(i), recheckBtn(i), deferBtn(i)];

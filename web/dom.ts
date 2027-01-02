@@ -27,6 +27,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: Attrs<H
   return el;
 }
 
+/**
+ * Puts a popup where all of them are (#559): beside the page and not in it, so that whatever is drawn, hidden or switched
+ * off on the page leaves an open one alone. Calling it again changes nothing.
+ */
+export function mountDialog(...dialogs: HTMLDialogElement[]) {
+  let home = document.getElementById('dialogs');
+  if (!home) document.body.append(home = h('div', { id: 'dialogs' }));
+  for (const d of dialogs) if (d.parentNode !== home) home.append(d);
+}
+
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const safeUrl = (u: unknown): string | null => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 export const ext = (href: string | null | undefined, text: Kid) => (safeUrl(href) ? h('a', { href: safeUrl(href), target: '_blank', rel: 'noopener noreferrer' }, text) : null);

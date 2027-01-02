@@ -83,7 +83,7 @@ export function createInsightsPart(ctx: InsightsPartContext) {
     if (!H.on) return h('section', { class: 'hw', id: 'cp-insights' }, title, h('p', null, 'Turned off. Nothing is noticed, suggested or written down here.'), h('button', { class: 'sg on', type: 'button', id: 'hw-turn', onclick: () => keep(insights.turn(true)) }, 'Turn it on'));
     const x = workStyle(ctx.tracker.data, H, drafts);
     return h('section', { class: 'hw', id: 'cp-insights' }, h('div', { class: 'hw-head' }, h('div', null, title, h('p', { class: 'mut' }, 'Counted from what you do here. There is no right way to search; this is yours.')), h('button', { class: 'sg on', type: 'button', onclick: () => ctx.choose() }, 'Help me choose a role')),
-      h('div', { class: 'hw-two' }, rhythm(x.rhythm), path(x)), facts(x), h('div', { class: 'hw-two hw-ctl' }, notices(), kept()));
+      h('div', { class: 'hw-two' }, rhythm(x.rhythm), path(x)), facts(x), h('div', { class: 'hw-two hw-ctl', id: 'hw-ctl' }, notices(), kept()));
   }
   return { load, view };
 }

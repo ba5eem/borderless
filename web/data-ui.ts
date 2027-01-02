@@ -3,6 +3,7 @@
 // checks and merging are in backup.ts; reading and writing in store.ts.
 
 import { h, num } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import { localDay } from './browser-safe.ts';
 import * as store from './store.ts';
 import { summarize, validateBackup, mergeKv, STORES, CONFLICT_LABEL } from './backup.ts';
@@ -39,7 +40,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
   let host: HTMLElement | null = null;
 
   async function exportData(withKey = false) {
-    if (withKey && apiKey() && !confirm('The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.\n\nExport with the key?')) return false;
+    if (withKey && apiKey() && !await confirmAction('Export with your API key?', { detail: 'The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.', yes: 'Export with the key', danger: true })) return false;
     const data = await store.exportAll({ apiKey: withKey ? apiKey() : '' });
     const mine = getMine();
     if (mine) data.kv.mine = { ...mine };
@@ -64,7 +65,8 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
   async function restore() {
     const p = preview;
     if (!p?.check.ok) return;
-    if (p.mode === 'replace' && !confirm('Replace the data in this browser with the backup? What is here and not in the file will be gone.')) return;
+    if (p.mode === 'replace' && !await confirmAction('Replace the data in this browser with the backup?', { detail: 'What is here and not in the file will be gone.', yes: 'Replace it', danger: true })) return;
+    if (preview !== p || !p.check.ok) return; // put away, or another file picked, meanwhile
     try {
       const n = await store.importAll(p.data, { restoreKey, mode: p.mode, prefer: p.prefer, tabKey: !!apiKey(), lock: true });
       preview = null; msg = `Restored ${num(n)} entries. Reloading…`; fill();

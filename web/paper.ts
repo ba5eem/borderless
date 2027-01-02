@@ -3,6 +3,7 @@
 // order resume-file.ts gives them. Used by Customize résumé, the cover letter box and Résumés & letters.
 
 import { h } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import { linksIn } from './resume-file.ts';
 import type { Kid } from './dom.ts';
 import type { Documents } from './documents.ts';
@@ -120,7 +121,7 @@ export function paperBox(doc: Doc, { docs, onSaved = () => {}, editing = false }
         try { const d = await docs.saveParts(doc.id, tidyParts(work!)); work = null; draw(); onSaved(d); }
         catch (err) { warn.textContent = `Could not save: ${(err as Error).message}`; }
       }, 'sg sm on'),
-      button('Cancel', () => { if (!dirty || confirm('Leave without your changes?')) { work = null; draw(); } }), warn,
+      button('Cancel', async () => { if (!dirty || await confirmAction('Leave without your changes?', { yes: 'Leave', no: 'Keep editing', danger: true })) { work = null; draw(); } }), warn,
       h('span', { class: 'mut hint' }, 'Click any line and type. Enter adds a line after a bullet or paragraph; an emptied line goes.')),
     paper(work, () => { dirty = true; }));
   }

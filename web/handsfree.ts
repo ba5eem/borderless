@@ -132,6 +132,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     // Of two, the one behind is dead, and a dead one is not found at its own place.
     return (open.length > 1 ? open.find((d) => { const r = d.getBoundingClientRect(); return document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).includes(d); }) : null) ?? open.at(-1) ?? null;
   };
+  /** The buttons of a question the page is asking (ask.ts, #541). It is the question, so its buttons are not asked about again. */
+  const question = () => { const d = front(), b = (a: string) => d!.querySelector<HTMLButtonElement>(`[data-answer="${a}"]`)!; return d?.matches('.ask-dlg') ? { yes: b('yes'), no: b('no'), text: nameOf(d.querySelector('h2')!) } : null; };
   const mine = (el: Node) => layer.contains(el);
   /** What stays the same about something on the page when it is drawn again: what it is, and which one of those. */
   function keyOf(el: Element, what: string, used: Set<string>): string {
@@ -325,7 +327,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   function press(el: HTMLElement, sure = false, of = '') {
     const name = nameOf(el);
     if (!el.isConnected) { tell('That is no longer on the page. Look at the numbers again.'); soon(); return; }
-    if (!sure && needsYes(name)) { asking = { el, of }; tell(`${of}Press “${name}”? Say yes or no.`); return; }
+    if (!sure && !el.closest('.ask-dlg') && needsYes(name)) { asking = { el, of }; tell(`${of}Press “${name}”? Say yes or no.`); return; }
     lastPressed = el;
     if (el instanceof HTMLSelectElement) {
       choose(`${name}: say a number`, [...el.options].filter((o) => !o.disabled).map((o) => ({ text: o.label, run: () => { el.value = o.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); tell(`${name}: ${o.label}`); } })));
@@ -333,6 +335,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     }
     if (isText(el) || el.isContentEditable) { field = el; fieldName = name; tell(`Writing in “${name}”: say what goes there, then “done”.`); return; }
     el.click();
+    const q = question();
+    if (q && !q.yes.contains(el)) { field = null; draw(); return tell(`${q.text} Say yes or no.`); }
     tell(of + (el instanceof HTMLAnchorElement && el.target === '_blank' ? `Opened “${name}” in a new tab. If none came, allow pop-ups for this site.` : `Pressed “${name}”.`));
   }
   /** The field you chose, also after the page drew it again, as Quick apply does when it saves what you said (#470): by its id, else the only one with its name. */
@@ -444,14 +448,18 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       }
       case 'help': return choose('What you can say', HELP.map(([a, b]) => ({ text: `${a}: ${b}`, run: () => {} })));
       case 'stop': return toggle(false);
-      default: return tell('There is nothing to answer.');
+      default: {
+        const q = question();
+        if (!q) return tell('There is nothing to answer.');
+        return press(c.kind === 'yes' ? q.yes : q.no, true);
+      }
     }
   }
   /** Counts again from the first job, which keeps its numbers small. */
   const onlyJobs = () => { all = false; numbers = new Map(); };
   /** Whether a command has something to act on now. Changes nothing. */
   function works(c: Command): boolean {
-    if (asking && (c.kind === 'yes' || c.kind === 'no')) return true;
+    if ((asking || question()) && (c.kind === 'yes' || c.kind === 'no')) return true;
     if (options && c.kind === 'number') return !!options[c.n - 1];
     switch (c.kind) {
       case 'number': return byNumber.has(c.n);
@@ -472,7 +480,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     draw();
     const text = field ? guesses[0] : bestGuess(guesses, works);
     // A yes that was only a later guess presses nothing.
-    if (asking && text !== guesses[0] && parseCommand(text)?.kind === 'yes') { heard.textContent = `“${guesses[0]}”`; return tell(`Press “${nameOf(asking.el)}”? Say yes or no again.`); }
+    const q = question();
+    if ((asking || q) && text !== guesses[0] && parseCommand(text)?.kind === 'yes') { heard.textContent = `“${guesses[0]}”`; return tell(asking ? `Press “${nameOf(asking.el)}”? Say yes or no again.` : `${q!.text} Say yes or no again.`); }
     hearing(text);
     if (on && text !== guesses[0]) heard.textContent = `“${text}” · first heard as “${guesses[0]}”`;
   }
@@ -490,7 +499,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   }
 
   // ---------- listening ----------
-  const hints = () => hintsFor({ jobs: jobs.map((j) => numbers.get(j.key)!), companies: companies.map((c) => companyNumbers.get(c.key)!), writing: !!field, asking: !!asking,
+  const hints = () => hintsFor({ jobs: jobs.map((j) => numbers.get(j.key)!), companies: companies.map((c) => companyNumbers.get(c.key)!), writing: !!field, asking: !!asking || !!question(),
     names: [...companies.map((c) => c.name), ...jobs.map((j) => j.name), ...targets.filter((t) => !t.co).map((t) => t.name)] });
   const canHint = (e: Recognizer) => takesHints && 'phrases' in e && !!phraseApi();
   /** Hints count from the start of listening, so a page with other names on it starts it again: in a pause, and not all the time. */

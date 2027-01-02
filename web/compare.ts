@@ -10,6 +10,7 @@
 // your location stay in this browser.
 
 import { h, ext, host, fmtDay } from './dom.ts';
+import { promptInput } from './ask.ts';
 import { flagEl } from './flags.ts';
 import { startupEl } from './startup.ts';
 import { companyEvidence, evidenceBlock, roleReach, REACH } from './evidence.ts';
@@ -136,7 +137,7 @@ export function createCompare({ companies, pulse, mine, details, loadDetail, his
       h('span', { class: 'mut' }, ' · every claim with its source and date; “Unknown” is never zero'),
       h('span', { class: 'r' }, picker(),
         cs.length ? h('button', { class: 'lk sm', type: 'button', title: 'Copy a link with these company ids only. Your notes and location are not in it.',
-          onclick: async () => { const url = shareUrl(location.origin + location.pathname, ids); try { await navigator.clipboard.writeText(url); copied = true; } catch { prompt('Copy this link', url); } rerender(); } }, copied ? 'Link copied' : 'Copy link') : null));
+          onclick: async () => { const url = shareUrl(location.origin + location.pathname, ids); try { await navigator.clipboard.writeText(url); copied = true; } catch { await promptInput('Copy this link', { value: url, readOnly: true, yes: 'Done', no: 'Close' }); } rerender(); } }, copied ? 'Link copied' : 'Copy link') : null));
     const suggest = watched.length && cs.length < MAX_COMPARE ? h('p', { class: 'mut note' }, 'From your watchlist: ', watched.slice(0, 12).map((c, i) => [i ? ' · ' : '', h('button', { class: 'lk', type: 'button', onclick: () => add(c.id) }, c.name)])) : null;
     if (!cs.length) {
       return h('div', { class: 'intel compare' }, head, h('div', { class: 'wempty' },

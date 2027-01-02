@@ -15,7 +15,8 @@
 //
 //   kv 'applications' { remindedDay, sort }   the day the follow-up reminder was last dismissed; the order you chose
 
-import { ext, h, safeUrl, fmtDay } from './dom.ts';
+import { ext, h, safeUrl, fmtDay, mountDialog } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import * as store from './store.ts';
 import { keep } from './keeper.ts';
 import { MANUAL, DECISIONS, eventLabel, outcomePick, outcomeText, agoText, durText, localDay, eventsOf, currentOutcome, sameRoles, hiddenByYou } from './tracker.ts';
@@ -252,9 +253,9 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
         h('label', { class: 'fld', for: 'aa-out' }, h('span', { class: 'lbl' }, 'What came back'), outcome), backF, stageF,
         h('label', { class: 'fld', for: 'aa-note' }, h('span', { class: 'lbl' }, 'Private note (optional)'), note), more,
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit', value: 'done' }, r ? 'Save' : 'Add'),
-          r ? h('button', { class: 'lk', type: 'button', onclick: () => { if (confirm('Remove this application? Its history and note go too.')) { tracker.removeManual(r.key); adder.close(); render(); } } }, 'Remove')
+          r ? h('button', { class: 'lk', type: 'button', onclick: async () => { if (await confirmAction('Remove this application?', { detail: 'Its history and note go too.', yes: 'Remove', danger: true })) { tracker.removeManual(r.key); adder.close(); render(); } } }, 'Remove')
             : h('button', { class: 'sg', type: 'submit', value: 'again' }, 'Add another')))));
-    if (!adder.isConnected) document.body.append(adder);
+    mountDialog(adder);
     if (!adder.open) adder.showModal();
     (r ? title : co).focus();
   }

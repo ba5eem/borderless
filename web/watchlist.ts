@@ -12,6 +12,7 @@
 // last scan; counts always come from the same list that is shown.
 
 import { h, ext, fmtDay } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import { flagEl } from './flags.ts';
 import { startupEl } from './startup.ts';
 import { roleReach, REACH } from './evidence.ts';
@@ -165,9 +166,11 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
     for (const x of row.list) if (x.kind === 'coverage' || x.kind === 'followup') W.dismissed[x.key] = P.asOf;
     persist(); rerender();
   }
-  function markAllRead(rows: Row[]) {
-    if (!confirm(`Mark every change at ${rows.length} employer${rows.length === 1 ? '' : 's'} as read?`)) return;
-    rows.forEach((r) => { const P = pulse(); W.marks[r.c.id] = { at: P.asOf, snap: policySnap(r.c), added: r.mark?.added ?? P.asOf }; for (const x of r.list) if (x.kind === 'coverage' || x.kind === 'followup') W.dismissed[x.key] = P.asOf; });
+  async function markAllRead(rows: Row[]) {
+    // Only what was on the screen when it was asked: a newer scan that came meanwhile is not read yet.
+    const P = pulse();
+    if (!await confirmAction(`Mark every change at ${rows.length} employer${rows.length === 1 ? '' : 's'} as read?`, { yes: 'Mark all read' })) return;
+    rows.forEach((r) => { W.marks[r.c.id] = { at: P.asOf, snap: policySnap(r.c), added: r.mark?.added ?? P.asOf }; for (const x of r.list) if (x.kind === 'coverage' || x.kind === 'followup') W.dismissed[x.key] = P.asOf; });
     persist(); rerender();
   }
   // Dismissed keys of changes that can no longer appear are dropped after 90 days.
@@ -234,7 +237,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
       h('div', { class: 'vhead' }, h('strong', null, `Watchlist · ${list.length} employer${list.length === 1 ? '' : 's'}`),
         h('span', { class: 'mut' }, ` · ${g.total} unread change${g.total === 1 ? '' : 's'} · last scan ${P.lastScan ? new Date(P.lastScan.finishedAt!).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not finished yet'}`),
         h('span', { class: 'r' }, g.total ? h('button', { class: 'lk sm', type: 'button', onclick: () => markAllRead(g.rows.filter((r) => r.total)) }, 'Mark all read') : null,
-          h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: () => { if (!confirm(`Remove all ${list.length} companies from your watchlist?`)) return; for (const c of list) delete mine.watch[c.id]; save({ now: true }); rerender(); } }, 'Clear'))),
+          h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: async () => { if (!await confirmAction(`Remove all ${list.length} companies from your watchlist?`, { yes: 'Remove all', danger: true })) return; for (const c of list) delete mine.watch[c.id]; save({ now: true }); rerender(); } }, 'Clear'))),
       h('div', { class: 'segs wkinds', role: 'group', 'aria-label': 'Kind of change' }, chip('all', 'All', g.total), KINDS.map(([k, t]) => chip(k, t, g.counts[k]))),
       pending ? h('p', { class: 'mut note' }, `Loading roles and news for ${pending} employer${pending === 1 ? '' : 's'}…`) : null,
       changed.length ? changed.map((r) => employerEl(r, { quiet: false }))

@@ -28,7 +28,8 @@ export function setTheme(id: string) {
 
 export function createThemes({ onChange }: { onChange?: (id: string) => void } = {}) {
   const dialog = h('dialog', { class: 'settings themes', 'aria-label': 'Theme' });
-  const button = h('button', { class: 'sg sm', type: 'button', title: 'Change the colours of the whole site', onclick: () => { render(); dialog.showModal(); } }, '◐ Theme');
+  const open = () => { render(); if (!dialog.open) dialog.showModal(); };
+  const button = h('button', { class: 'sg sm', type: 'button', title: 'Change the colours of the whole site', onclick: open }, '◐ Theme');
 
   function render() {
     const cur = currentTheme();
@@ -44,5 +45,5 @@ export function createThemes({ onChange }: { onChange?: (id: string) => void } =
       h('span', { class: 'tname' }, name, cur === id ? ' ✓' : ''),
       h('span', { class: 'tdesc' }, desc)))));
   }
-  return { button, dialog };
+  return { button, dialog, open };
 }

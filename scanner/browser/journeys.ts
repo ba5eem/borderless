@@ -1463,6 +1463,19 @@ journey('a hiring system you met before is named on the company and the posting,
   clean(problems);
 });
 
+journey('phone: from a posting opened in Chat, the hiring system note leaves Chat for the Hiring systems view (#559)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: { ...RETURNING, tracker: metBefore } });
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await rowsIn(page).filter({ hasText: 'Northwind' }).first().click();
+  await page.locator('.ct-chips').getByRole('button', { name: 'Whole posting' }).click();
+  const d = page.getByRole('dialog', { name: 'Posting' });
+  await d.getByText('Shared hiring platform detected').click();
+  await d.getByRole('button', { name: /What is known/ }).click();
+  await page.getByRole('heading', { name: 'Hiring systems' }).waitFor();
+  assert.equal(await page.locator('.ct').isVisible(), false, 'Chat does not cover it');
+  clean(problems);
+});
+
 journey('phone: the hiring system note opens the Hiring systems view (#330)', async () => {
   const { page, problems } = await app({ width: 390, height: 844, hash: '#northwind', kv: { ...RETURNING, tracker: metBefore } });
   await page.getByText('Shared hiring platform detected').click();
@@ -1643,7 +1656,6 @@ journey('how your words come across: a résumé and LinkedIn read here, side by 
     const { page, context, problems } = await app({ ...size, kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } } });
     const asked: any[] = [], posts: string[] = [];
     page.on('request', (r) => { if (r.method() !== 'GET' && !r.url().includes('api.anthropic.com')) posts.push(r.url()); });
-    page.on('dialog', (d) => d.accept());
     await context.route('https://api.anthropic.com/**', async (route) => {
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
       const b = route.request().postDataJSON(); asked.push(b);
@@ -1694,6 +1706,7 @@ journey('how your words come across: a résumé and LinkedIn read here, side by 
     await v.getByRole('button', { name: /^Delete the reading of General/ }).first().click();
     await until(async () => (await v.locator('.dx-hist > ul > li').count()) === 2, 'one reading less');
     await v.getByRole('button', { name: 'Delete all readings' }).click();
+    await page.getByRole('alertdialog', { name: 'Delete all 2 readings from this browser?' }).getByRole('button', { name: 'Delete them' }).click();
     await until(async () => (await v.locator('.dx-hist').count()) === 0, 'none left');
     assert.deepEqual(posts, [], 'nothing goes to the Borderless server');
     clean(problems);
@@ -1927,7 +1940,13 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   await aside(page).getByRole('heading', { name: /Northwind Remote/ }).waitFor();
   assert.ok(await d.isVisible(), 'the panel stays beside the page');
   assert.ok(!other.join('').includes('sk-openai'), 'the key never goes to Borderless');
-  await d.getByRole('textbox', { name: 'Your question' }).press('Escape');
+  // Escape closes what is in front, and then the panel, also from out on the page (#541).
+  await aside(page).locator('.job').first().getByRole('button', { name: 'Read', exact: true }).press('Enter');
+  await page.getByRole('dialog', { name: 'Posting' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Posting' }).waitFor({ state: 'hidden' });
+  assert.ok(await d.isVisible(), 'the panel under the popup stays');
+  await page.locator('header .search').press('Escape');
   await d.waitFor({ state: 'hidden' });
   // Remembered after a reload, and on a phone width.
   // Crossing 820 px makes the app reload itself: a second reload from here would race with it.
@@ -2585,10 +2604,62 @@ journey('searches saved in two open tabs are all kept, and shown in both (#461)'
   for (const d of [a, b]) for (const name of ['From tab A', 'From tab B']) await d.getByRole('button', { name, exact: true }).waitFor();
   const names = async () => Object.values(await kvOf(page, 'savedSearches') as Record<string, { name: string }>).map((s) => s.name).sort();
   assert.deepEqual(await names(), ['From tab A', 'From tab B']);
-  page.on('dialog', (d) => d.accept());
   await a.getByRole('button', { name: 'Delete search From tab B' }).click();
+  await page.getByRole('alertdialog', { name: 'Delete the saved search “From tab B”?' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await b.getByRole('button', { name: 'From tab B', exact: true }).waitFor({ state: 'detached' });
   assert.deepEqual(await names(), ['From tab A']);
+  clean(problems);
+});
+
+journey('a question before something goes: over the popup it is about, Escape is a no, and Baby mode can answer it (#541)', async () => {
+  const search = (id: string, name: string) => ({ id, name, filters: { fCat: 'swe' }, layout: null, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
+  const { page, problems } = await app({ height: 1000, kv: { ...RETURNING, savedSearches: { s1: search('s1', 'Engineers'), s2: search('s2', 'Support') } } });
+  await page.locator('button.rn').first().waitFor();
+  await page.getByRole('button', { name: /Searches/ }).first().click();
+  const d = page.getByRole('dialog', { name: 'Saved searches' }), del = d.getByRole('button', { name: 'Delete search Engineers' });
+  const q = page.getByRole('alertdialog', { name: 'Delete the saved search “Engineers”?' }), focused = (l: Locator) => l.evaluate((el) => el === document.activeElement);
+  await del.click();
+  await q.getByText('The filters in use stay as they are.').waitFor();
+  assert.ok(await focused(q.getByRole('button', { name: 'Cancel' })), 'the focus is on what changes nothing');
+  await accessible(page, 'A question');
+  if (shots) await page.screenshot({ path: path.join(shots, 'question.png') });
+  await page.keyboard.press('Escape');
+  await q.waitFor({ state: 'detached' });
+  assert.ok(await d.isVisible(), 'the popup under it stays');
+  await until(() => focused(del), 'the focus back on Delete');
+  // A name, asked for the same way.
+  await d.locator('li', { hasText: 'Support' }).getByRole('button', { name: 'Rename' }).click();
+  const name = page.getByRole('dialog', { name: 'Name of this search' }).getByRole('textbox', { name: 'Name of this search' });
+  assert.equal(await name.inputValue(), 'Support');
+  await name.fill('Support roles');
+  await name.press('Enter');
+  await d.getByRole('button', { name: 'Support roles', exact: true }).waitFor();
+  // By voice: the question is said, and yes or no answers it.
+  await page.keyboard.press('Alt+Shift+V');
+  const told = page.locator('.hf-say'), speak = speaker(page), ask = async () => { await speak('delete search engineers'); await told.getByText(/^Press “Delete search Engineers”/).waitFor(); await speak('yes'); await told.getByText('Delete the saved search “Engineers”? Say yes or no.').waitFor(); };
+  await page.getByRole('textbox', { name: 'Say or type a command' }).waitFor();
+  await ask();
+  await speak('no');
+  await q.waitFor({ state: 'detached' });
+  assert.ok(await del.isVisible());
+  await ask();
+  await speak('yes');
+  await del.waitFor({ state: 'detached' });
+  await until(async () => Object.keys(await kvOf(page, 'savedSearches')).join() === 's2', 'only the other one is kept');
+  clean(problems);
+});
+
+journey('the offer of a start page: a part of the page, put away with Escape from anywhere (#541)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await page.evaluate(() => localStorage.setItem('borderless.start', JSON.stringify({ desktop: { start: null, firsts: ['opportunities', 'opportunities'], snoozed: {} } })));
+  await page.reload();
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  const offer = page.getByRole('region', { name: 'Start page' });
+  await offer.getByRole('button', { name: 'Not now' }).focus();
+  await page.keyboard.press('Escape');
+  await offer.waitFor({ state: 'detached' });
+  await until(() => page.evaluate(() => document.activeElement?.textContent?.startsWith('Opportunities')), 'the focus back on what was pressed');
   clean(problems);
 });
 
@@ -3082,6 +3153,18 @@ journey('a role opened on several days: where you stand; “Not now” holds aft
   const h = await kvOf(page, 'insights');
   assert.deepEqual([h.on, h.shown.length, h.set.browse.n], [false, 0, 50]);
   clean(problems);
+});
+
+journey('from a suggestion to what is noticed: Career opens on it, though it has still to load, on desktop and phone (#559)', async () => {
+  const T = { jobs: { 1: ROLE(1, 'Backend Engineer') }, opens: ['17', '15', '12'].map((d) => ({ key: '1', at: `2026-12-${d}T09:00:00Z`, kind: 'read' })) };
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: T } });
+    const bar = page.locator('.focus-banner.hint');
+    await bar.getByRole('button', { name: 'Why this?' }).click();
+    await bar.getByRole('button', { name: 'Change what is noticed' }).click();
+    await until(() => page.evaluate(() => (document.querySelector('.mb-host')?.shadowRoot ?? document).activeElement?.id === 'hw-ctl'), 'on what is noticed');
+    clean(problems);
+  }
 });
 
 journey('a résumé edited by hand counts as one session, and quiet mode says nothing (#414)', async () => {

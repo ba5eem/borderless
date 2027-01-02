@@ -122,5 +122,7 @@ export function createCopilot(ctx: CopilotContext) {
   }
   dialog.addEventListener('close', () => { back?.focus?.({ preventScroll: true }); back = null; });
   dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); dialog.close(); } });
+  // It is beside the page, so the focus may be out there (#541). What lies over both closes first: a popup, a menu (nav.ts keeps the key), the explain mode.
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dialog.open && !e.defaultPrevented && !document.querySelector('dialog:modal, html.helpmode')) dialog.close(); });
   return { dialog, open };
 }

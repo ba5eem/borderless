@@ -2,6 +2,7 @@
 // and the worldwide/fit badges on roles. Everything personal stays in this browser.
 
 import { h, ext, usd, num } from './dom.ts';
+import { confirmAction } from './ask.ts';
 import type { Kid } from './dom.ts';
 import * as store from './store.ts';
 import { createKeeper } from './keeper.ts';
@@ -384,7 +385,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       refresh({ auto: false });
     };
     const clearResults = async () => {
-      if (!confirm('Delete every worldwide check, fit score and careers-page reading saved in this browser? They cost money to redo.')) return;
+      if (!await confirmAction('Delete every AI result saved in this browser?', { detail: 'Every worldwide check, fit score and careers-page reading goes. They cost money to redo.', yes: 'Delete them', danger: true })) return;
       for (const s of ['labels', 'fits', 'pages'] as const) { for (const k of (await store.all(s)).keys()) await store.del(s, k); }
       A.labels.clear(); A.fits.clear(); A.pages.clear();
       renderSettings('Cleared.', readDraft()); refresh({ auto: false });

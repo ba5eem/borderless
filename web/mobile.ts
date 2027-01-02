@@ -81,6 +81,8 @@ export interface MobileContext {
   openResearch?: () => void;
   ahead?: () => Kid;
   handoff?: Handoff | null;
+  /** Something outside the phone's own pages opened one of them: what covers it steps aside (#559). */
+  onNavigate?: () => void;
   /** What applying asks of you (#501). */
   effort: EffortUI;
   effortWait: () => HTMLElement | null;
@@ -904,7 +906,7 @@ export async function startMobile(ctx: MobileContext) {
     profEl.inert = up || !prof;
     shell.inert = up || prof;
     tabbar.inert = up;
-    for (const el of ctx.app.children) if (el !== hostEl && el.localName !== 'dialog') (el as HTMLElement).inert = up;
+    for (const el of ctx.app.children) if (el !== hostEl) (el as HTMLElement).inert = up;
   }
   /** Quick profile edits, then the full Claude settings and owner sign-in as on the desktop. */
   function openSettings() {
@@ -1044,7 +1046,7 @@ export async function startMobile(ctx: MobileContext) {
   ctx.app.append(hostEl); // the stylesheet only loads once the shadow root is in the document
   await cssReady;
   root.append(shell, tabbar, profEl, scrim, sheet);
-  ctx.app.replaceChildren(hostEl, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog);
+  ctx.app.replaceChildren(hostEl);
   // Coming from the desktop layout (a rotation or a resize, #149): the same area and view, the
   // company you had opened, the same rows in view and the same focus.
   const hand = ctx.handoff;
@@ -1072,7 +1074,8 @@ export async function startMobile(ctx: MobileContext) {
   return {
     update,
     tracked,
-    go,
+    // The three ways in from elsewhere; the phone's own tabs and rows do not come through here.
+    go: (tab: Area) => { ctx.onNavigate?.(); go(tab); },
     root,
     /** The view on screen, for the explain mode (helpmode.ts). */
     view: () => (U.tab === 'opportunities' ? U.opp : U.tab === 'intelligence' ? U.intel : U.tab),
@@ -1086,9 +1089,9 @@ export async function startMobile(ctx: MobileContext) {
     },
     area: () => U.tab,
     company: () => profId,
-    open: (id: string) => { closeSheet(); openCompany(id); },
+    open: (id: string) => { ctx.onNavigate?.(); closeSheet(); openCompany(id); },
     /** Shows a view of the Intelligence tab, from wherever you are (#330). */
-    openIntel: (view: IntelView) => { closeSheet(); U.intel = view; go('intelligence'); if (!profId) update(); },
+    openIntel: (view: IntelView) => { ctx.onNavigate?.(); closeSheet(); U.intel = view; go('intelligence'); if (!profId) update(); },
     onDetail(id: string) {
       if (profId === id) { const py = profEl.scrollTop; renderProfile(); profEl.scrollTop = py; }
       if (U.tab === 'watchlist' && mine.watch[id] && !profId) update();
