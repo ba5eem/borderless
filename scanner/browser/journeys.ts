@@ -129,8 +129,14 @@ journey('first launch: four optional steps, saved in this browser only', async (
   await d.getByRole('radio', { name: /I need a job now/ }).check();
   await d.getByRole('button', { name: 'Next' }).click();
   await d.getByText('Watch an employer').waitFor();
-  await page.locator('#su-find').fill('northwind');
-  await d.getByRole('button', { name: '☆ Watch' }).click();
+  // The field is never made anew while you type in it: a letter put in the middle stays there, with the caret (#558).
+  const find = page.locator('#su-find');
+  await find.fill('north');
+  await find.evaluate((el) => { (el as HTMLInputElement).setSelectionRange(2, 2); (el as HTMLElement).dataset.was = 'here'; });
+  await page.keyboard.type('X');
+  assert.deepEqual(await find.evaluate((el) => [(el as HTMLInputElement).value, (el as HTMLInputElement).selectionStart, (el as HTMLElement).dataset.was]), ['noXrth', 3, 'here']);
+  await find.fill('northwind');
+  await d.getByRole('button', { name: '☆ Watch' }).first().press('Enter');
   await d.getByText('1 on your watchlist.').waitFor();
   await d.getByRole('button', { name: 'Show results' }).click();
   await d.waitFor({ state: 'hidden' });
@@ -807,6 +813,19 @@ journey('error recovery: a failing API shows what failed and Try again / Retry w
   await context.route('**/api/postings/new*', (r) => r.abort('failed'));
   await page.reload();
   await page.locator('button.rn').first().waitFor();
+
+  // One posting: what failed, and another try in the same popup; the focus is never lost (#558).
+  await pick(page, 'Northwind');
+  await context.route(/\/api\/postings\/\d+$/, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The posting is not there now"}' }));
+  await aside(page).locator('.job').first().getByRole('button', { name: 'Read', exact: true }).click();
+  const posting = page.getByRole('dialog', { name: 'Posting' }), inside = () => posting.evaluate((el) => el.contains(document.activeElement));
+  await posting.getByRole('alert').waitFor();
+  assert.ok(await inside());
+  await context.unroute(/\/api\/postings\/\d+$/);
+  await posting.getByRole('button', { name: 'Try again' }).press('Enter');
+  await posting.locator('.desc').waitFor();
+  assert.ok(await inside(), 'the focus is still in the popup');
+  await page.keyboard.press('Escape');
   clean(problems, { errors: [/status of 50[03]/, /ERR_FAILED/] });
 });
 

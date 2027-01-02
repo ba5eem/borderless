@@ -3,6 +3,7 @@
 
 import { h, ext, usd, num } from './dom.ts';
 import { confirmAction } from './ask.ts';
+import { putChildren } from './keepfocus.ts';
 import type { Kid } from './dom.ts';
 import * as store from './store.ts';
 import { createKeeper } from './keeper.ts';
@@ -448,14 +449,20 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   const matchesView = () => matches.view();
 
   // A posting's full text in a dialog, so you can read it before applying.
-  const postingDialog = h('dialog', { class: 'settings posting' });
+  const postingDialog = h('dialog', { class: 'settings posting', 'aria-label': 'Posting' });
+  const postingTitle = h('h2', null), postingHead = h('div', { class: 'shead' }, postingTitle, h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close'));
+  /** The title and Close stay while the rest comes in, so the focus does too; from what is gone it goes to Close (#558). */
+  function fillPosting(title: string, ...kids: (Node | null | undefined)[]) {
+    const inside = postingDialog.contains(document.activeElement);
+    postingTitle.textContent = title;
+    putChildren(postingDialog, [postingHead, ...kids.filter((k): k is Node => !!k)]);
+    if (inside && !postingDialog.contains(document.activeElement)) postingHead.querySelector('button')!.focus();
+  }
   let postingReq = 0; // only the latest request may fill the dialog, and not once it is closed (#102)
   async function openPosting(id: number) {
     const req = ++postingReq;
     const current = () => req === postingReq && postingDialog.open;
-    postingDialog.replaceChildren(
-      h('div', { class: 'shead' }, h('h2', null, 'Loading…'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
-    );
+    fillPosting('Posting', h('p', { class: 'mut', role: 'status' }, 'Loading…'));
     if (!postingDialog.open) postingDialog.showModal();
     try {
       const r = await fetch(`/api/postings/${id}`);
@@ -463,9 +470,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       const d = await r.json() as PostingDetail;
       if (!current()) return;
       const fit = fitOf(id), label = labelOf(id);
-      // replaceChildren would print a null as the text "null", so leave them out.
-      postingDialog.replaceChildren(...[
-        h('div', { class: 'shead' }, h('h2', null, d.title), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
+      fillPosting(d.title,
         h('p', { class: 'mut' }, (d.companies ?? []).map(companyName).join(' / '), ' · ', d.location ?? '', ' ', whereBadge(label, { limit: d.facts?.limit })),
         notOpen(d.closed_on, d.tracked_until) ? h('p', { class: 'warn' }, `${notOpen(d.closed_on, d.tracked_until)}.`) : null,
         d.companies?.[0] ? sharedHiring?.(d.companies[0], d.platform) : null,
@@ -474,13 +479,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('div', { class: 'row' }, ext(d.url, 'Open the posting to apply ↗'),
           openWork ? h('button', { class: 'sg on', type: 'button', title: 'The posting beside your résumé: compare the skills, edit, and save a version for this role', onclick: () => { postingDialog.close(); openWork({ id: d.id ?? id, title: d.title, company: d.companies?.[0] ?? null, companyName: (d.companies ?? []).map(companyName).join(' / '), url: d.url, location: d.location, workplace: d.workplace, platform: d.platform }); } }, '✎ Work on it with your résumé') : null),
         owner?.postingTools(id, label, async () => { await mergeServerLabels(); revision++; onChange(); await openPosting(id); }),
-        h('div', { class: 'desc' }, d.description || 'No description.')].filter(Boolean) as Node[]);
+        h('div', { class: 'desc' }, d.description || 'No description.'));
     } catch (err) {
       if (!current()) return;
-      postingDialog.replaceChildren(
-        h('div', { class: 'shead' }, h('h2', null, 'Could not load posting'), h('button', { class: 'jb', type: 'button', onclick: () => postingDialog.close() }, 'Close')),
-        h('p', { class: 'mut' }, String((err as Error | null)?.message ?? err)),
-      );
+      fillPosting('Could not load posting', h('p', { class: 'mut', role: 'alert' }, String((err as Error | null)?.message ?? err)),
+        h('div', { class: 'row' }, h('button', { class: 'sg', type: 'button', onclick: () => openPosting(id) }, 'Try again')));
     }
   }
 
