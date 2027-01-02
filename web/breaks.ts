@@ -22,35 +22,35 @@ export const BREAK_CATS = {
 export type BreakCat = keyof typeof BREAK_CATS;
 export interface Activity {
   id: string; cat: BreakCat; icon: string; title: string; text: string;
-  /** Seconds to count down, where that helps. */
-  secs?: number;
+  /** A stretch: one of these is in every break. */
+  stretch?: boolean;
   /** The circle grows and shrinks with the breath. */
   breathe?: boolean;
 }
 export const ACTIVITIES: Activity[] = [
   { id: 'posture', cat: 'body', icon: '🪑', title: 'Where are your shoulders?', text: 'Let them drop, sit back, and put both feet on the floor. That is the whole exercise.' },
-  { id: 'chin', cat: 'body', icon: '🐢', title: 'Be a turtle in reverse', text: 'Look straight ahead and slide your chin gently back, as if making a double chin. Hold, let go, and do it again a few times.', secs: 30 },
-  { id: 'shoulders', cat: 'body', icon: '🔄', title: 'Roll it off', text: 'Roll your shoulders slowly backwards, then tilt your head to one side and the other. Nothing should hurt.', secs: 45 },
-  { id: 'stand', cat: 'body', icon: '🧍', title: 'Up you get', text: 'Stand up and walk somewhere, even if it is only to the window and back.', secs: 120 },
-  { id: 'hips', cat: 'body', icon: '🤸', title: 'Undo the chair', text: 'Take a long step forward, sink a little, and feel the front of your hip stretch. Then the other side.', secs: 60 },
-  { id: 'eyes', cat: 'body', icon: '👀', title: 'Look at something far away', text: 'The 20-20-20 rule: every 20 minutes, something 20 feet (6 metres) away, for 20 seconds.', secs: 20 },
-  { id: 'dance', cat: 'body', icon: '🕺', title: 'One song, no witnesses', text: 'Put on something you like and move however you want until it ends.' },
+  { id: 'chin', cat: 'body', icon: '🐢', title: 'Be a turtle in reverse', text: 'Look straight ahead and slide your chin gently back, as if making a double chin. Hold, let go, and do it again a few times.', stretch: true },
+  { id: 'shoulders', cat: 'body', icon: '🔄', title: 'Roll it off', text: 'Roll your shoulders slowly backwards, then tilt your head to one side and the other. Nothing should hurt.', stretch: true },
+  { id: 'stand', cat: 'body', icon: '🧍', title: 'Up you get', text: 'Stand up and walk somewhere, even if it is only to the window and back.' },
+  { id: 'hips', cat: 'body', icon: '🤸', title: 'Undo the chair', text: 'Take a long step forward, sink a little, and feel the front of your hip stretch. Then the other side.', stretch: true },
+  { id: 'eyes', cat: 'body', icon: '👀', title: 'Look at something far away', text: 'The 20-20-20 rule: every 20 minutes, something 20 feet (6 metres) away, for 20 seconds.' },
+  { id: 'dance', cat: 'body', icon: '🕺', title: 'One song, no witnesses', text: 'Put on something you like and move however you want until the minute is up.' },
   { id: 'hug', cat: 'people', icon: '💛', title: 'Go and hug someone you love', text: 'A kiss counts double. If they are far away, tell them you thought of them.' },
-  { id: 'play', cat: 'people', icon: '🧸', title: 'Five minutes of play', text: 'If there are children around, let them choose the game. They will remember it longer than you remember this tab.', secs: 300 },
+  { id: 'play', cat: 'people', icon: '🧸', title: 'A minute of play', text: 'If there are children around, let them choose the game. They will remember it longer than you remember this tab.' },
   { id: 'checkin', cat: 'people', icon: '📱', title: 'Who have you not heard from?', text: 'Send one short message to someone you have not spoken to in a while. Not about jobs.' },
   { id: 'compliment', cat: 'people', icon: '💬', title: 'Say something nice', text: 'Tell someone one thing they do well. Be specific.' },
-  { id: 'family', cat: 'people', icon: '🏡', title: 'Be in the other room', text: 'Spend a few minutes with the people at home, and leave the phone here.', secs: 300 },
-  { id: 'pet', cat: 'people', icon: '🐕', title: 'Somebody wants a walk', text: 'If you have a dog, you know who. If not, take yourself.' },
-  { id: 'breathe', cat: 'mind', icon: '🌬️', title: 'Five slow breaths', text: 'In as the circle grows, out as it shrinks.', secs: 50, breathe: true },
+  { id: 'family', cat: 'people', icon: '🏡', title: 'Be in the other room', text: 'Go and see the people at home for a minute, and leave the phone here.' },
+  { id: 'pet', cat: 'people', icon: '🐕', title: 'Somebody wants a walk', text: 'If you have a dog, go and say when. If not, take yourself to the door and back.' },
+  { id: 'breathe', cat: 'mind', icon: '🌬️', title: 'Breathe slowly', text: 'In as the circle grows, out as it shrinks. About five seconds each way.', breathe: true },
   { id: 'air', cat: 'mind', icon: '🌤️', title: 'Get some fresh air', text: 'Open a window or step outside. See what the weather is doing.' },
-  { id: 'close', cat: 'mind', icon: '😌', title: 'Close your eyes', text: 'For one minute, nothing needs you.', secs: 60 },
+  { id: 'close', cat: 'mind', icon: '😌', title: 'Close your eyes', text: 'For this minute, nothing needs you.' },
   { id: 'water', cat: 'mind', icon: '💧', title: 'Drink a glass of water', text: 'All of it. Coffee does not count, but nobody is checking.' },
   { id: 'grateful', cat: 'mind', icon: '🌱', title: 'One good thing', text: 'Think of one thing you are glad about today. Small ones are fine.' },
-  { id: 'away', cat: 'mind', icon: '🚪', title: 'Leave the search here', text: 'Walk away from the screen for a bit. The jobs will still be here when you come back.', secs: 180 },
+  { id: 'away', cat: 'mind', icon: '🚪', title: 'Leave the search here', text: 'Walk away from the screen. The jobs will still be here when you come back.' },
   { id: 'tidy', cat: 'space', icon: '🧹', title: 'Clear one corner', text: 'Put away three things on your desk. Only three.' },
   { id: 'refill', cat: 'space', icon: '🫗', title: 'Fill it up again', text: 'Refill your water and bring it back with you.' },
   { id: 'room', cat: 'space', icon: '👣', title: 'Once around the room', text: 'A slow lap. Touch every wall if you like.' },
-  { id: 'lunch', cat: 'space', icon: '🍲', title: 'Have you eaten?', text: 'If it is anywhere near a meal, have a proper one, away from the screen.' },
+  { id: 'lunch', cat: 'space', icon: '🍲', title: 'Have you eaten?', text: 'If it is anywhere near a meal, decide what it will be, and have it away from the screen.' },
   { id: 'proud', cat: 'space', icon: '📝', title: 'What did you get done?', text: 'Say one thing you finished today, out loud. Reading and deciding count too.' },
 ];
 
@@ -88,17 +88,29 @@ const asActivity = (h: OwnHabit): Activity => ({ id: h.id, cat: 'mine', icon: '�
 export const choices = (H: HabitData): Activity[] => [...ACTIVITIES, ...H.mine.map(asActivity)].filter((a) => !H.off.includes(a.id) && !H.offCats.includes(a.cat));
 
 /**
- * The next activity: none of those shown lately (half of all there are), and another kind than the last one
- * where there is a choice. `id` asks for one of your own by name. Null when everything is turned off. Pure.
+ * What each minute of a break is for (#516): a minute of breathing, a stretch, then one thing after another, each of
+ * another kind than the one before and none shown lately (half of all there are) where there is a choice. `id` is one of
+ * your own that is due: it comes third, or first in a break too short for that. What you turned off is never in it;
+ * with everything off it is empty, and the break is a rest. Pure.
  */
-export function nextActivity(H: HabitData, { id = null, random = Math.random }: { id?: string | null; random?: () => number } = {}): Activity | null {
-  const all = choices(H), asked = id && all.find((a) => a.id === id);
-  if (asked) return asked;
-  const lately = H.recent.filter((r) => all.some((a) => a.id === r)).slice(0, Math.floor(all.length / 2));
-  const fresh = all.filter((a) => !lately.includes(a.id)), last = all.find((a) => a.id === lately[0])?.cat;
-  const other = fresh.filter((a) => a.cat !== last), pool = other.length ? other : fresh;
-  return pool[Math.floor(random() * pool.length)] ?? null;
+export function planBreak(H: HabitData, minutes: number, { id = null, random = Math.random }: { id?: string | null; random?: () => number } = {}): Activity[] {
+  const all = choices(H), out: Activity[] = [], own = all.find((a) => a.id === id) ?? null;
+  const lately = new Set(H.recent.filter((r) => all.some((a) => a.id === r)).slice(0, Math.floor(all.length / 2)));
+  const pick = (from: Activity[]): Activity | null => {
+    const last = out.at(-1), unused = from.filter((a) => !out.includes(a) && a !== own), fresh = unused.filter((a) => !lately.has(a.id)), other = fresh.filter((a) => a.cat !== last?.cat);
+    // In a long break things come round again, but never twice in a row.
+    const again = from.filter((a) => a !== last), pool = [other, fresh, unused, again, from].find((x) => x.length) ?? [];
+    return pool[Math.floor(random() * pool.length)] ?? null;
+  };
+  while (all.length && out.length < minutes) {
+    const i = out.length, breathe = i === 0 ? all.find((a) => a.breathe) : null;
+    const next = own && !out.includes(own) && (minutes < 3 ? i === 0 : i >= 2) ? own : breathe ?? (i === 1 ? pick(all.filter((a) => a.stretch)) : null) ?? pick(all);
+    out.push(next!);
+  }
+  return out;
 }
+/** The same plan again, by what was kept of it: after a reload the break goes on where it was. Pure. */
+export const planOf = (H: HabitData, ids: string[]): Activity[] => { const all = [...ACTIVITIES, ...H.mine.map(asActivity)]; return ids.map((id) => all.find((a) => a.id === id)).filter((a) => a !== undefined); };
 
 /** Your own habit that is due: the one waiting longest past its time. Counted in active seconds of today. Pure. */
 export function ownDue(H: HabitData, day: Day, active: number): OwnHabit | null {

@@ -7,17 +7,18 @@
 //   kv 'focus' { quiet, breaks, work: minutes, rest: minutes, goalOn, goal: applications a day,
 //                weekGoal, monthGoal (#339, shown by goals.ts),
 //                motivation, mark: { day, s } active seconds at the end of the last break,
-//                breakUntil: ms, breakAt: { day, s } active seconds when it began,
-//                snoozeTo: active seconds, doneDay: day the goal was hit,
+//                breakUntil: ms, breakAt: { day, s } active seconds when it began, breakPlan: what its minutes are for,
+//                doneDay: day the goal was hit,
 //                session: { kind, minutes, day, s, paused, doneDay },
-//                level: how a break asks (#413), apps: a break every so many applications, edit: and after so
-//                many minutes at a résumé or letter (0 for never), appsMark: { day, n } applications by the last
-//                break, skips: { day, n } breaks skipped in a row }
+//                apps: a break every so many applications (#413), edit: and after so many minutes at a résumé
+//                or letter (0 for never), appsMark: { day, n } applications by the last break }
+// A break starts by itself and lasts its minutes (#516): there is no way to skip, close or put it off. Whether there
+// are breaks at all, how often and how long is set beforehand, in Focus.
 // What to do in a break and the habits are in breaks.ts and breaks-ui.ts.
 // Saved before #157 as { on, work, rest, goal }: `on` turned both break and goal prompts on or
 // off, so it becomes breaks and goalOn, and everything else is kept.
 
-import { createHabits, ownDue } from './breaks.ts';
+import { createHabits, ownDue, planBreak, planOf } from './breaks.ts';
 import { countsOf, MAX_GOAL } from './goals.ts';
 import { h } from './dom.ts';
 import * as store from './store.ts';
@@ -47,23 +48,18 @@ export interface FocusData {
   mark?: FocusMark;
   breakUntil?: number;
   breakAt?: FocusMark | null;
-  snoozeTo?: number;
+  breakPlan?: string[];
   doneDay?: Day | null;
-  /** How a break asks (#413): a line at the top, a card, or the whole screen. */
-  level: BreakLevel;
   apps: number;
   edit: number;
   appsMark?: { day: Day; n: number };
-  skips?: { day: Day; n: number };
   /** Before #157: breaks and goal in one. */
   on?: boolean;
 }
-export const LEVELS = { line: 'a line at the top', card: 'a card', full: 'the whole screen' } as const;
-export type BreakLevel = keyof typeof LEVELS;
 type Browse = Record<Day, number>;
 
 // A first visit has no goal: research and preparation count as much as applying.
-const DEFAULTS: FocusData = { quiet: false, breaks: true, work: 25, rest: 5, goalOn: false, goal: 5, motivation: true, session: null, level: 'card', apps: 5, edit: 20 };
+const DEFAULTS: FocusData = { quiet: false, breaks: true, work: 25, rest: 5, goalOn: false, goal: 5, motivation: true, session: null, apps: 5, edit: 20 };
 export const SESSION_KINDS: Record<string, string> = { research: 'Research employers', prep: 'Prepare applications', apply: 'Apply' };
 
 /** Settings as saved, brought up to date: an older `on` keeps its meaning (#157). */
@@ -76,17 +72,16 @@ export function upgradeFocus(saved: Partial<FocusData> | null | undefined): Focu
     delete F.on;
   }
   if (!(F.goal > 0)) F.goalOn = false;
-  if (!Object.hasOwn(LEVELS, F.level)) F.level = 'card';
+  // Before #516 a break could be put off, skipped, or only asked for in a line.
+  for (const k of ['snoozeTo', 'skips', 'level']) delete (F as unknown as Record<string, unknown>)[k];
   return F;
 }
 
-/** On a new local day the active-time count starts again from 0, and so does a snooze, which
- *  counts in the same seconds (#119). A break under way (breakUntil, a clock time) is kept.
- *  Returns true if it changed F. */
-export function rollDay(F: Pick<FocusData, 'mark' | 'snoozeTo'>, day: Day): boolean {
+/** On a new local day the active-time count starts again from 0. A break under way (breakUntil,
+ *  a clock time) is kept. Returns true if it changed F. */
+export function rollDay(F: Pick<FocusData, 'mark'>, day: Day): boolean {
   if (F.mark?.day === day) return false;
   F.mark = { day, s: 0 };
-  F.snoozeTo = 0;
   return true;
 }
 
@@ -106,26 +101,22 @@ export const sessionSeconds = (ses: FocusSession | null | undefined, browse: Bro
 export const GAP_S = 10 * 60;
 export type BreakWhy = 'time' | 'apps' | 'edit' | 'own';
 export interface BreakSigns { since: number; applied: number; day: Day; /** Seconds at a résumé or letter since the last break. */ editing?: number; /** One of your own reminders is due. */ own?: boolean }
-/**
- * Why a break is due, or null (#413). After two breaks skipped in a row that day the next ones wait half as long
- * again, and after four twice as long: whoever skips is busy. Pure.
- */
+/** Why a break is due, or null (#413). Pure. */
 export function breakDue(F: FocusData, { since, applied, day, editing = 0, own = false }: BreakSigns): BreakWhy | null {
-  if (F.quiet || !F.breaks || since < (F.snoozeTo ?? 0)) return null;
-  const skips = F.skips?.day === day ? F.skips.n : 0, wait = skips >= 4 ? 2 : skips >= 2 ? 1.5 : 1;
-  if (since >= F.work * 60 * wait) return 'time';
-  if (since < GAP_S * wait) return null;
+  if (F.quiet || !F.breaks) return null;
+  if (since >= F.work * 60) return 'time';
+  if (since < GAP_S) return null;
   if (own) return 'own';
   if (F.apps > 0 && applied - (F.appsMark?.day === day ? F.appsMark.n : 0) >= F.apps) return 'apps';
-  return F.edit > 0 && editing >= F.edit * 60 * wait ? 'edit' : null;
+  return F.edit > 0 && editing >= F.edit * 60 ? 'edit' : null;
 }
 
 /** What the bar should say now, if anything: break, goal or session. Pure, for tests. */
 export function prompt(F: FocusData, { sessionS, now = Date.now(), ...signs }: BreakSigns & { sessionS: number; now?: number }): 'goal' | 'rest' | 'back' | 'session' | 'work' | null {
   const { applied, day } = signs;
   if (F.quiet) return null;
+  if (F.breakUntil && now < F.breakUntil) return 'rest'; // before all else: a break under way is not left for a message
   if (F.goalOn && F.goal > 0 && applied >= F.goal && F.doneDay !== day) return 'goal';
-  if (F.breakUntil && now < F.breakUntil) return 'rest';
   if (F.breakUntil) return 'back';
   if (F.session && F.session.doneDay !== day && sessionS >= F.session.minutes * 60) return 'session';
   return breakDue(F, signs) ? 'work' : null;
@@ -135,7 +126,6 @@ export type Focus = ReturnType<typeof createFocus>;
 export interface FocusContext {
   tracker: Tracker;
   motive?: HTMLElement | null;
-  play?: (() => void) | null;
   /** Something is under way that a break must not cover: a dialog, the tour, typing. */
   busy?: () => boolean;
   /** A résumé or letter is open for work. */
@@ -143,12 +133,12 @@ export interface FocusContext {
   /** A suggestion for when the bar has nothing else to say (nudge.ts, #414). */
   hint?: () => HTMLElement | null;
 }
-export function createFocus({ tracker, motive = null, play = null, busy = () => false, editing = () => false, hint = () => null }: FocusContext) {
+export function createFocus({ tracker, motive = null, busy = () => false, editing = () => false, hint = () => null }: FocusContext) {
   let F: FocusData = { ...DEFAULTS };
   let note = '';
   const habits = createHabits();
   const at = () => ({ day: localDay(), s: activeToday() });
-  let breaksUI: Promise<BreaksUI> | null = null, onScreen = false, plain = false; // plain: the card could not be loaded, so the line at the top does
+  let breaksUI: Promise<BreaksUI> | null = null, onScreen = false, plain = false; // plain: the break could not be loaded, so the line at the top counts it
   const loadUI = () => (breaksUI ??= import('./breaks-ui.ts').then((m) => m.createBreaksUI({ habits, at, searched: () => Object.keys(browse()).filter((d) => browse()[d] >= 60) })).catch((err) => { breaksUI = null; throw err; }));
   // Seconds at a résumé or letter since the last break: of the active seconds, those with one open.
   let edited = 0, seen: FocusMark | null = null;
@@ -191,14 +181,14 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
   function endBreak() {
     // Time used during the break does not count toward a planned session.
     if (F.session && F.breakAt) F.session.paused = (F.session.paused ?? 0) + activeSince(F.breakAt, browse(), localDay());
-    F.breakUntil = 0; F.snoozeTo = 0; F.breakAt = null;
+    F.breakUntil = 0; F.breakAt = null; delete F.breakPlan;
     F.mark = here();
     F.appsMark = { day: localDay(), n: appliedToday() }; edited = 0;
     save(); tick();
   }
-  function startBreak() {
+  function startBreak(plan: string[] = []) {
     F.breakUntil = Date.now() + F.rest * 60_000;
-    F.breakAt = here();
+    F.breakAt = here(); F.breakPlan = plan;
     save(); tick();
   }
   const WHY: Record<BreakWhy, () => string> = {
@@ -208,37 +198,30 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
     own: () => 'A reminder from yourself.',
   };
   const signs = () => { const own = ownDue(habits.data, localDay(), activeToday()); return { since: sinceBreak(), applied: appliedToday(), day: localDay(), editing: edited, own: !!own, ownId: own?.id ?? null, ownTitle: own?.title ?? '' }; };
-  /** Shows something to do. `asked`: you pressed for it, so nothing has to be due. */
+  /** The break, from its first second to its last. `asked`: you pressed for it, so nothing has to be due. One under way goes on where it was. */
   async function openBreak(asked: boolean) {
     if (onScreen) return;
     onScreen = true;
     try {
       const ui = await loadUI();
-      if (!asked) {
-        // Another tab may have had this break already.
-        const saved = await store.get('kv', 'focus').catch(() => null);
-        if (saved) F = upgradeFocus(saved);
-        await habits.load();
-        if (busy() || !document.hasFocus() || prompt(F, { ...signs(), sessionS: sessionS() }) !== 'work') return;
-      }
-      const x = signs(), why = breakDue(F, x), from = here(), resting = !!F.breakUntil;
+      // Another tab may have had this break already, or be in it.
+      const saved = await store.get('kv', 'focus').catch(() => null);
+      if (saved) F = upgradeFocus(saved);
+      await habits.load();
+      const now = prompt(F, { ...signs(), sessionS: sessionS() }), resting = !!F.breakUntil && Date.now() < F.breakUntil;
+      if (!asked && (busy() || !document.hasFocus() || !(now === 'work' || now === 'rest'))) return;
+      const x = signs(), why = breakDue(F, x);
+      const plan = resting ? planOf(habits.data, F.breakPlan ?? []) : planBreak(habits.data, F.rest, { id: why === 'own' ? x.ownId : null });
       banner.hidden = true;
-      const end = await ui.open({ why: why ? WHY[why]() : 'A break, because you said so.', full: F.level === 'full', id: why === 'own' ? x.ownId : null, rest: F.rest });
-      if (resting && end !== 'back') return; // the break under way goes on
-      if (!why && (end === 'later' || end === 'skip')) return; // you looked, and nothing was due
-      if (end === 'later') { snooze(); return; }
-      const n = F.skips?.day === localDay() ? F.skips.n : 0;
-      F.skips = { day: localDay(), n: end === 'skip' ? n + 1 : 0 };
-      if (end === 'rest') startBreak(); // its time counts from when this opened
-      F.breakAt = resting ? F.breakAt : from;
-      if (end === 'rest') save(); else endBreak();
+      if (!resting) startBreak(plan.map((a) => a.id));
+      await ui.open({ why: resting ? 'Your break goes on.' : why ? WHY[why]() : 'A break, because you said so.', plan, minutes: F.rest, until: F.breakUntil! });
+      endBreak();
     } catch (err) {
       console.warn(err);
       plain = true;
-      if (asked) startBreak();
+      if (!F.breakUntil) startBreak();
     } finally { onScreen = false; tick(); }
   }
-  function snooze() { F.snoozeTo = sinceBreak() + 5 * 60; save(); tick(); }
   function startSession(kind: string, minutes: number) { F.session = { kind, minutes, ...here(), paused: 0 }; save(); tick(); }
   function endSession() { F.session = null; save(); tick(); }
 
@@ -270,11 +253,9 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
         h('button', { class: 'sg sm', type: 'button', onclick: thanks }, 'Thanks'), dismiss(thanks, 'Dismiss'));
     }
     if (what === 'rest') {
+      if (!plain && !busy() && document.visibilityState === 'visible' && document.hasFocus()) { openBreak(false); return; }
       const left = Math.ceil((F.breakUntil! - Date.now()) / 60_000);
-      return show('rest', h('strong', null, `Break: ${left} min left.`), ' Stand up, drink some water, look at something far away.',
-        h('button', { class: 'sg sm', type: 'button', onclick: () => openBreak(true) }, 'Something to do'),
-        play ? h('button', { class: 'sg sm', type: 'button', title: 'Seven small games for the break', onclick: play }, '☕ Play a game') : null,
-        h('button', { class: 'sg sm', type: 'button', onclick: endBreak }, 'End break'));
+      return show('rest', h('strong', null, `Break: ${left} min left.`), ' Stand up, drink some water, look at something far away.');
     }
     if (what === 'back') {
       return show('back', h('strong', null, 'Break’s over.'), ' Back to it, one step at a time.',
@@ -288,10 +269,9 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
         h('button', { class: 'sg sm', type: 'button', onclick: () => { F.session = { ...ses, minutes: ses.minutes + 10 }; save(); tick(); } }, '10 more minutes'), dismiss(finish, 'Finish the session'));
     }
     if (what === 'work') {
-      if (F.level !== 'line' && !plain && !busy() && document.visibilityState === 'visible' && document.hasFocus()) { openBreak(false); return; }
-      return show('work', h('strong', null, WHY[breakDue(F, now)!]()), breakDue(F, now) === 'own' ? ` ${now.ownTitle}` : ' Time for a short break.',
-        h('button', { class: 'sg sm on', type: 'button', onclick: () => openBreak(true) }, 'Take a break'),
-        h('button', { class: 'sg sm', type: 'button', onclick: snooze }, '5 more minutes'), dismiss(snooze, 'Remind me in 5 minutes'));
+      if (plain) { startBreak(); return; }
+      if (!busy() && document.visibilityState === 'visible' && document.hasFocus()) { openBreak(false); return; }
+      return show('work', h('strong', null, WHY[breakDue(F, now)!]()), ` Your ${F.rest}-minute break starts as soon as you are done here.`);
     }
     const tip = F.quiet ? null : hint();
     // Left as it is while it stays: you may be reading it, or be on one of its buttons.
@@ -305,14 +285,13 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
     const quiet = chk('f-quiet', F.quiet), breaks = chk('f-breaks', F.breaks), goalOn = chk('f-goalon', F.goalOn), motiv = chk('f-motive', F.motivation);
     const work = num('f-work', F.work, 5, 120), rest = num('f-rest', F.rest, 1, 60), goal = num('f-goal', F.goal, 1, 100);
     const kind = h('select', { id: 'f-kind', class: 'se', 'aria-label': 'Kind of session' }, Object.entries(SESSION_KINDS).map(([k, l]) => h('option', { value: k, selected: F.session?.kind === k }, l)));
-    const level = h('select', { id: 'f-level', class: 'se' }, Object.entries(LEVELS).map(([k, l]) => h('option', { value: k, selected: F.level === k }, l)));
     const perApps = num('f-apps', F.apps, 0, 50), perEdit = num('f-edit', F.edit, 0, 120);
     const len = num('f-len', F.session?.minutes ?? 45, 10, 240);
     const week = num('f-week', F.weekGoal ?? 0, 0, MAX_GOAL.week), month = num('f-month', F.monthGoal ?? 0, 0, MAX_GOAL.month);
     const clamp = (el: HTMLInputElement, lo: number, hi: number, dflt: number) => { const n = Math.round(Number(el.value)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
     const apply = () => {
       F.quiet = quiet.checked; F.breaks = breaks.checked; F.goalOn = goalOn.checked; F.motivation = motiv.checked;
-      F.level = level.value as BreakLevel; F.apps = clamp(perApps, 0, 50, 5); F.edit = clamp(perEdit, 0, 120, 20); plain = false;
+      F.apps = clamp(perApps, 0, 50, 5); F.edit = clamp(perEdit, 0, 120, 20); plain = false;
       F.work = clamp(work, 5, 120, 25); F.rest = clamp(rest, 1, 60, 5); F.goal = clamp(goal, 1, 100, 5); F.weekGoal = clamp(week, 0, MAX_GOAL.week, 0); F.monthGoal = clamp(month, 0, MAX_GOAL.month, 0);
       if (F.doneDay === localDay() && appliedToday() < F.goal) F.doneDay = null;
       save(); note = 'Saved.'; render(); tick();
@@ -329,11 +308,10 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
       h('section', null,
         h('label', { class: 'chk', for: 'f-quiet' }, quiet, ' Quiet mode: no prompts, no suggestions and no encouraging lines. Your numbers stay here.'),
         h('fieldset', null, h('legend', null, 'Breaks'),
-          h('label', { class: 'chk', for: 'f-breaks' }, breaks, ' Remind me to take breaks'),
+          h('label', { class: 'chk', for: 'f-breaks' }, breaks, ' Start breaks by themselves'),
           h('div', { class: 'row' }, h('label', { for: 'f-work' }, 'Break after '), work, h('label', { for: 'f-rest' }, ' minutes of searching, for '), rest, h('span', null, ' minutes')),
           h('div', { class: 'row' }, h('label', { for: 'f-apps' }, 'Also after '), perApps, h('label', { for: 'f-edit' }, ' applications, and after '), perEdit, h('span', null, ' minutes at a résumé or letter.'), h('span', { class: 'mut' }, ' 0 for never.')),
-          h('div', { class: 'row' }, h('label', { for: 'f-level' }, 'Ask me with '), level),
-          h('p', { class: 'mut hint' }, 'A break never covers a dialog, the tour or what you are typing: it waits. Skip a few in a row and they come less often that day.')),
+          h('p', { class: 'mut hint' }, 'A break fills the screen and starts by itself: a minute of breathing, a stretch, then something else each minute. It cannot be skipped or closed before its time is up, and a reload does not end it. It waits while a dialog or the tour is open, or you are typing.')),
         h('fieldset', null, h('legend', null, 'Goals'),
           h('label', { class: 'chk', for: 'f-goalon' }, goalOn, ' Set a goal for applications a day'),
           h('div', { class: 'row' }, h('label', { for: 'f-goal' }, 'Apply to '), goal, h('span', null, ' jobs a day. With the goal off, nothing is celebrated or counted against you.')),
@@ -341,8 +319,7 @@ export function createFocus({ tracker, motive = null, play = null, busy = () => 
         h('fieldset', null, h('legend', null, 'Encouragement'),
           h('label', { class: 'chk', for: 'f-motive' }, motiv, ' Show a short encouraging line at the bottom of the page')),
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'button', onclick: apply }, 'Save'),
-          h('button', { class: 'sg', type: 'button', onclick: () => { dialog.close(); openBreak(true); } }, 'Take a break now'),
-          h('button', { class: 'sg', type: 'button', onclick: () => { endBreak(); render(); } }, 'Restart the timer')),
+          h('button', { class: 'sg', type: 'button', onclick: () => { dialog.close(); openBreak(true); } }, 'Take a break now')),
         note ? h('p', { class: 'mut' }, note) : null),
       h('section', null,
         h('h3', { class: 'h' }, 'Plan a session'),

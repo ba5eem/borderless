@@ -8,6 +8,11 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.20.2', date: '2027-01-02', title: 'Breaks that are breaks', items: [
+    ['better', 'A break now starts by itself and lasts its five minutes: a minute of breathing, a stretch, then something else to do each minute. It cannot be skipped, closed or put off, and a reload does not end it.'],
+    ['better', 'A break still waits while you are typing or have a window open. How often breaks come, how long they are, and whether you want them at all is under Focus.'],
+    ['fixed', 'Tips for applying, and the note on a hiring system you met before, no longer fold up again while a company’s page is loading.'],
+  ] },
   { version: '1.20.1', date: '2027-01-02', title: 'Sorting no longer freezes the page', items: [
     ['fixed', 'Sorting or filtering by easiest to apply, best opportunity, match and the other estimates froze the page, and a reload froze it again because the sort is remembered. It now takes about a second the first time.'],
   ] },
