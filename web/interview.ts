@@ -6,7 +6,7 @@
 //   kv 'interviewPrep' { <job key>: { at, resumeHash, resumeName, model, usd, prep } }   the newest 60
 
 import { h, usd, fmtDay } from './dom.ts';
-import { hold } from './build.ts';
+import { hold } from './modes.ts';
 import * as store from './store.ts';
 import { jobKey } from './tracker.ts';
 import { aiName, sentTo } from './llm/providers.ts';

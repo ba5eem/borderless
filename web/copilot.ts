@@ -4,7 +4,7 @@
 // The conversation is kept in memory only and is gone when you reload.
 
 import { h, usd, num } from './dom.ts';
-import { hold } from './build.ts';
+import { hold } from './modes.ts';
 import { createLookups, ask, readAnswer, CONTEXT, MAX_TURNS } from './copilot-tools.ts';
 import { redact } from './redact.ts';
 import type { AiTurn, PaidError } from './claude.ts';

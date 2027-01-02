@@ -25,3 +25,12 @@ export function createModes() {
 export const modes = createModes();
 /** The parts of these modes that stay usable while charts are explained: their bars and cards, and Baby mode's box. */
 export const MODE_UI = '.hf, .picker, .tour, .build-bar';
+
+const held = new Set<symbol>();
+/** A reload would cut this off: an AI at work, or a conversation kept nowhere else (#544). → call it when that is over. */
+export function hold(): () => void {
+  const x = Symbol();
+  held.add(x);
+  return () => { held.delete(x); };
+}
+export const underHold = () => held.size > 0;

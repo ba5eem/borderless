@@ -10,6 +10,7 @@
 
 import { h } from './dom.ts';
 import { activeEl } from './keepfocus.ts';
+import { underHold } from './modes.ts';
 
 const EVERY_MS = 10 * 60_000;
 
@@ -33,14 +34,6 @@ async function fetchBuild(): Promise<string | null> {
   } catch { return null; }
 }
 
-const held = new Set<symbol>();
-/** A reload would cut this off: an AI at work, or a conversation kept nowhere else. → call it when that is over. */
-export function hold(): () => void {
-  const x = Symbol();
-  held.add(x);
-  return () => { held.delete(x); };
-}
-
 /** What is open over the page: a dialog, the tour, the tool that picks parts for an issue, or Baby mode. */
 const OPEN = 'dialog[open], .tour:not([hidden]), .picker, .hf';
 /**
@@ -48,7 +41,7 @@ const OPEN = 'dialog[open], .tour:not([hidden]), .picker, .hf';
  * layout is in a shadow root, so its sheets and fields are looked for there (#544). `carried`: this field goes along.
  */
 export function safeToReload(doc: Document = document, carried: (field: HTMLElement) => boolean = () => false): boolean {
-  if (held.size || doc.querySelector(OPEN) || doc.querySelector('.mb-host')?.shadowRoot?.querySelector('.sheet.open')) return false;
+  if (underHold() || doc.querySelector(OPEN) || doc.querySelector('.mb-host')?.shadowRoot?.querySelector('.sheet.open')) return false;
   const a = activeEl(doc);
   return !(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !carried(a));
 }

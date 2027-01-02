@@ -12,7 +12,7 @@ import { NO_CONTACT, noContact } from './documents.ts';
 import { trackRecord, recordFor, verdictFor, kindOf, bulletsOf } from './bullets.ts';
 import { answerFor, confirmedText, keyOf, CONFIRMED } from './career.ts';
 import { h, usd, fmtDay } from './dom.ts';
-import { hold } from './build.ts';
+import { hold } from './modes.ts';
 import { capitalNouns, mentions, unnamed } from './mentions.ts';
 import { paperBox } from './paper.ts';
 import { discCard } from './disc-ui.ts';

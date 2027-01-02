@@ -319,6 +319,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     layer.showPopover();
     refocus();
   }
+  /** The room the box takes at the bottom, for the dialogs to stay above it (app.css). What you can say is a list you asked for, and lies over them. */
+  const room = new ResizeObserver(() => document.documentElement.style.setProperty('--hf-room', `${Math.ceil(bar.offsetHeight - list.offsetHeight + 20)}px`));
   const ours = (n: Node) => n === layer || n === marks;
   const watcher = new MutationObserver((all) => {
     // A dialog that draws itself again drops the box. It goes back at once, or what is said meanwhile is lost.
@@ -531,6 +533,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   }
   /** One thing that was said, from the box or the microphone. */
   function hearing(text: string) {
+    byHand = -Infinity; // what gets the focus now got it by what was said
     const c = parseCommand(text, { exact: !!field });
     heard.textContent = `“${text}”`;
     // While a field is chosen, words go into it; only the few that leave it are commands.
@@ -539,7 +542,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     if (!on) return;
     // A field you are typing in by hand keeps the keys, whatever the microphone hears meanwhile.
     const a = activeEl();
-    if (!(theirs && a && isText(a))) input.focus({ preventScroll: true });
+    if (!(theirs && a && isText(a))) { theirs = false; input.focus({ preventScroll: true }); }
     soon();
     setTimeout(soon, 500); // once more when what opened has slid into place
   }
@@ -606,18 +609,19 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     window[add]('scroll', soon, true); window[add]('resize', soon); window[add]('focus', refocus); window[add]('toggle', soon, true);
     document[add]('pointerdown', onHand, true); document[add]('keydown', onHand as EventListener, true); document[add]('focusin', onFocus as EventListener, true);
     if (on) {
-      theirs = false; byHand = -Infinity;
+      theirs = false; byHand = -Infinity; mic.hidden = !knows(speechApi());
+      document.documentElement.toggleAttribute('data-hf', true); room.observe(bar);
       attach();
       for (const r of [document.body, ...(ctx.roots?.() ?? [])]) watcher.observe(r, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden'] });
       draw();
       tell(jobs.length ? 'Say a job’s number, or for example “open job 2”. “Show actions” numbers everything else. “Help” lists the rest.' : companies.length ? 'Say a company’s number, or for example “open company 2”. “Show actions” numbers everything else. “Help” lists the rest.' : 'Say a number or a name. “Help” lists the rest.');
       input.focus({ preventScroll: true });
-      mic.hidden = !knows(speechApi());
     } else {
       watcher.disconnect(); deaf(); clearTimeout(timer); close();
       field = lastPressed = null; asking = picked = lit = null; all = false; showing = true; numbers = new Map(); companyNumbers = new Map(); heard.textContent = '';
       noRoom(); gutter(false); marks.replaceChildren(); input.value = ''; was = 0;
       layer.remove(); marks.remove(); over = null;
+      room.disconnect(); document.documentElement.removeAttribute('data-hf'); document.documentElement.style.removeProperty('--hf-room');
     }
     ctx.onToggle?.(on);
   }

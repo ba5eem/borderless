@@ -4098,6 +4098,23 @@ journey('baby mode: numbers on everything, by number and by name, in dialogs too
   clean(problems);
 });
 
+journey('a search typed just before the window gets narrow is still there in the phone layout, and back (#544)', async () => {
+  const { page, problems } = await app({ width: 1400, height: 900, kv: RETURNING });
+  const wide = page.locator('header .search'), typed = 'unsaved-query-123';
+  await wide.click();
+  await page.keyboard.type(typed);
+  await page.setViewportSize({ width: 825, height: 900 });
+  assert.equal(await wide.inputValue(), typed);
+  await Promise.all([page.waitForEvent('load'), page.setViewportSize({ width: 815, height: 900 })]);
+  const narrow = page.locator('.mb-host input[type=search]').first();
+  await narrow.waitFor();
+  assert.equal(await narrow.inputValue(), typed);
+  await Promise.all([page.waitForEvent('load'), page.setViewportSize({ width: 825, height: 900 })]);
+  await wide.waitFor();
+  assert.equal(await wide.inputValue(), typed);
+  clean(problems);
+});
+
 journey('crossing the width of the phone layout asks first while something is under way, and Baby mode comes along (#544)', async () => {
   const { page, problems } = await app({ width: 1300, height: 900, kv: RETURNING });
   const wide = { width: 1300, height: 900 }, narrow = { width: 700, height: 900 }, bar = page.getByRole('button', { name: 'Switch layout' });
@@ -4168,11 +4185,15 @@ journey('the tour walks through the real page: it leaves Chat, opens the folded 
 });
 
 journey('baby mode in a dialog: the box survives a redraw, the numbers stay outside, and a field you chose by hand keeps the keys (#542)', async () => {
-  const { page, problems } = await app({ height: 1000, kv: RETURNING });
-  await page.locator('button.rn').first().waitFor();
+  const { page, problems } = await app({ width: 1400, height: 900, kv: RETURNING });
+  await aside(page).locator('.job').first().waitFor();
+  await page.evaluate(() => { const w = window as any; w.moved = []; new PerformanceObserver((l) => { for (const e of l.getEntries() as any) for (const x of e.sources) if (x.node?.closest?.('.hf')) w.moved.push([x.previousRect.y, x.currentRect.y]); }).observe({ type: 'layout-shift' }); });
   await page.keyboard.press('Alt+Shift+V');
   const box = page.getByRole('textbox', { name: 'Say or type a command' }), speak = speaker(page);
   await box.waitFor();
+  await until(async () => (await page.locator('.hf-marks b').count()) > 3, 'numbers');
+  await page.waitForTimeout(400);
+  assert.deepEqual(await page.evaluate(() => (window as any).moved), [], 'the box does not jump once it is there');
   await more(page).click();
   await speak('preferences');
   await page.locator('.hf-say').getByText(/Pressed/).waitFor();
@@ -4182,7 +4203,10 @@ journey('baby mode in a dialog: the box survives a redraw, the numbers stay outs
   await until(boxed, 'a dialog that opened by voice leaves the keys with the box');
   await until(async () => (await page.locator('.hf-marks b').count()) > 5, 'its numbers');
   assert.deepEqual(await page.locator('.hf-marks').evaluate((m) => [m.parentElement === document.body, m.matches(':popover-open')]), [true, true], 'the numbers are not in the dialog');
-  assert.equal(await box.evaluate((el) => !!el.closest('dialog')), true, 'the box is where it can be used');
+  // Nothing outside an open dialog can be used, so the box is in it; but it covers nothing of it.
+  const over = () => page.evaluate(() => { const [a, b] = ['dialog[open]', '.hf-bar'].map((q) => document.querySelector(q)!.getBoundingClientRect()); return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)); });
+  await until(async () => (await over()) === 0, 'the dialog ends above the box');
+  assert.equal(await box.evaluate((el) => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el; }), true, 'the box can be pressed and written in');
   assert.deepEqual(await covered(page), []);
   // The dialog draws itself again in the middle of a phrase.
   await page.keyboard.type('scr');
@@ -4205,9 +4229,18 @@ journey('baby mode in a dialog: the box survives a redraw, the numbers stay outs
   // While charts are explained its own buttons still work, and are not explained (#545).
   await page.locator('.helpmode-btn').first().click();
   await page.getByText('Tap or click any chart to see how it is worked out.').waitFor();
-  await page.getByRole('button', { name: 'Turn off' }).click();
+  const ask = page.locator('.helpmode-btn').first();
+  assert.equal(await ask.getAttribute('aria-pressed'), 'true');
+  // The first one is Listen. Stands in for the browser's own, without which this Chromium ends the page.
+  await page.evaluate(() => { (window as any).SpeechRecognition = class { static available = async () => 'unavailable'; get processLocally() { return true; } }; });
+  await page.locator('.hf-bar button:visible').first().click();
+  await page.locator('.hf-say').getByText(/cannot turn speech into text on your computer/).waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0, 'no explanation in its place');
+  await page.locator('.hf-bar').getByRole('button', { name: 'Turn off' }).click();
   await until(async () => (await page.locator('.hf').count()) === 0, 'off');
-  assert.equal(await page.locator('dialog.helpmode-dlg').isVisible(), false);
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await ask.click();
+  assert.equal(await ask.getAttribute('aria-pressed'), 'false', 'nothing is in the way of turning it off');
   clean(problems);
 });
 

@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { webBuild } from '../src/server.ts';
-import { hold, repeat, safeToReload } from '../../web/build.ts';
+import { repeat, safeToReload } from '../../web/build.ts';
+import { hold } from '../../web/modes.ts';
 
 test('the build id changes with any script, stylesheet or page in web/, and only with those', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-build-'));

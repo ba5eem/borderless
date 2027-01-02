@@ -5,7 +5,7 @@
 import { confirmedText, CONFIRMED } from './career.ts';
 import { noDenials } from './customize.ts';
 import { h, usd, fmtDay } from './dom.ts';
-import { hold } from './build.ts';
+import { hold } from './modes.ts';
 import { jobKey, localDay } from './tracker.ts';
 import { letterDocx, letterText, DOCX } from './resume-file.ts';
 import { paperBox } from './paper.ts';

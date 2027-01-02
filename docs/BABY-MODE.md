@@ -79,7 +79,8 @@ The code finds jobs and companies by what the lists say about themselves, not by
 `data-job-title` with the title in it. A company in a list has `data-co`, what opens it `data-co-open`, and its name `data-co-name` with the name in it.
 The list and the panel that scroll have `data-pane`. A new list with these works by voice; one without them is only buttons with names.
 
-The box is put into the dialog in front, because a browser makes everything outside an open dialog dead, also what it paints above it. The numbers are
+The box is put into the dialog in front, because a browser makes everything outside an open dialog dead, also what it paints above it (measured in Chromium: it takes no focus and no click). Dialogs end above it, so that it covers
+nothing of them (`--hf-room` in `web/app.css`). The numbers are
 only looked at, so they stay on the page in a layer of their own.
 
 ## What it cannot do

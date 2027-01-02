@@ -20,7 +20,7 @@
 //      which provider found an employer are not sent.
 
 import { h, usd, fmtDay, num } from '../dom.ts';
-import { hold } from '../build.ts';
+import { hold } from '../modes.ts';
 import * as store from '../store.ts';
 import { keep } from '../keeper.ts';
 import * as vault from '../vault.ts';

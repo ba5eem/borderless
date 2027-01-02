@@ -8,7 +8,7 @@ import { CATEGORIES } from '../categories.ts';
 import { jobOfRole, optionsOf, rankOptions, reasonsFor, stageFor } from '../choose.ts';
 import { DETAIL_FIELDS, detailsMissing, suggestDetails } from '../apply/details.ts';
 import { h, fmtDay, host, safeUrl, usd } from '../dom.ts';
-import { hold } from '../build.ts';
+import { hold } from '../modes.ts';
 import { whereReason } from '../explain.ts';
 import { reachKind } from '../filters.ts';
 import { usualKinds } from '../insights.ts';

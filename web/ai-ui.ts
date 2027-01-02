@@ -2,7 +2,7 @@
 // and the worldwide/fit badges on roles. Everything personal stays in this browser.
 
 import { h, ext, usd, num } from './dom.ts';
-import { hold } from './build.ts';
+import { hold } from './modes.ts';
 import type { Kid } from './dom.ts';
 import * as store from './store.ts';
 import { createKeeper } from './keeper.ts';
