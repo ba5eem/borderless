@@ -38,7 +38,8 @@ No request waits for ever, and none is paid for twice without a word (`web/llm/l
 | No answer, or it stops half-way | It gives up after 90 seconds plus one for every 50 tokens the answer may have: 3.5 minutes for a question, 12 for a whole résumé. Ollama gets 5 minutes plus one second for every 5 tokens, at most an hour |
 | The connection is lost | It does not ask again by itself, because the service may have done the work. A run over many roles does, once for each batch |
 | What comes back cannot be read | It stops and says so. A hotel's sign-in page does this |
-| A limit, or an error of the service | It waits and asks again, up to three times (Claude: four). These cost nothing. A run stops after three requests in a row that failed |
+| A server on the way gives up (error 502, 504, 520 or 524) | As for a lost connection: the service may have done the work |
+| A limit, or another error of the service | It waits and asks again, up to three times (Claude: four), for a minute of waiting at most. A refusal is not work, so no charge is expected; what a service bills for its own errors was not checked. A run stops after three requests in a row that failed |
 | The answer leaves roles out, or is about others | They are not saved, counted as skipped and asked about in the next run |
 
 What a run finished is saved as it goes, so the next one asks only for the rest. Requests that ended without an answer are counted beside

@@ -13,6 +13,8 @@ export const FAULTS = {
   limited: 'refuses for a limit, and says when to come back',
   'limited-bare': 'refuses for a limit, without saying when',
   down: 'answers 503',
+  'limited-long': 'refuses for a limit, and asks for nearly a minute each time',
+  gateway: 'does the work, but a server on the way gives up with a 504',
   broken: 'answers something that is not its format',
   stranger: 'answers in the right form, about another posting',
 } as const;
@@ -57,9 +59,11 @@ export function faulty(service: Service, { fault = null, from = 1, times = Infin
     const why = { error: { type: 'error', message: `Cannot do this now: ${PRIVATE}` } };
     if (f === 'silent') { row.worked = true; return never; }
     if (f === 'limited') return Response.json(why, { status: 429, headers: { 'retry-after': '7' } });
+    if (f === 'limited-long') return Response.json(why, { status: 429, headers: { 'retry-after': '55' } });
     if (f === 'limited-bare') return Response.json(why, { status: 429 });
     if (f === 'down') return Response.json(why, { status: 503 });
     row.worked = true;
+    if (f === 'gateway') return new Response('<html>Gateway time-out</html>', { status: 504 });
     if (f === 'dropped') throw new TypeError('Failed to fetch');
     if (f === 'broken') return new Response('<html>Welcome to the hotel Wi-Fi</html>', { headers: { 'content-type': 'application/json' } });
     const text = answer(service, body, f === 'stranger' ? ids.map((id) => id + 100_000) : ids);

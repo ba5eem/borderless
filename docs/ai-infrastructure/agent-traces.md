@@ -49,3 +49,7 @@ either kept for later ($2.50 a million) or read from what was kept ($0.10 a mill
 
 Run `202701010508`, a day later, cost what the first one did ($0.027936 and $0.018966 for these two, worked out $0.027938 and $0.018968). **Worked out from the log, not observed.** The service keeps a prompt for five minutes, and the runs were under three apart.
 From now on each trace has the tokens by kind, so two runs in a row will show it. **Lesson:** a sum that adds up things with different prices cannot explain a cost. And comparing models by the cost of a run needs to know which of them ran on a warm cache.
+
+## 2027-01-02: a second reading, before the merge (#595)
+
+- **Problem:** a stranger's key at the start of a line stayed in the trace. The pattern asked for a word boundary before the key, but it runs over JSON, where a line break is written `\n`, and the letter n is part of a word. Found by a review agent that wrote a page with a key in a paragraph of its own. The test had only put spaces before the keys. **Fix:** the pattern knows the written line breaks and tabs, and the test has them. The process's own keys were never affected: they are found by their value.

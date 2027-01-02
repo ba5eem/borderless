@@ -10,7 +10,7 @@ import { FAULTS, KEY, PRIVATE, TOKENS, faulty, timed } from './faulty.ts';
 import { makeClient, customizeResume, scoreFit, describeError } from '../../web/claude.ts';
 import { ask } from '../../web/copilot-tools.ts';
 import { run } from '../../web/run.ts';
-import { limitMs, quotes } from '../../web/llm/limits.ts';
+import { LostAnswer, limitMs, notReached, quotes } from '../../web/llm/limits.ts';
 import { lost, lostText } from '../../web/llm/lost.ts';
 import { NO_KEY } from '../../web/llm/providers.ts';
 import { HAIKU, SONNET, cost } from '../../web/llm/price.ts';
@@ -65,7 +65,7 @@ const SERVICES: Service[] = ['claude', 'openai', 'ollama'], ALL = Object.keys(FA
 /** What a person is told, for each fault that leaves no answer. */
 const SAYS: Partial<Record<Fault, RegExp>> = {
   silent: /did not answer within .* Try again\./, half: /did not answer within|could not be read/, cut: /could not be read/, broken: /could not be read/, dropped: /[Cc]ould not reach/,
-  limited: /limit/i, 'limited-bare': /limit/i, down: /error 503/,
+  limited: /limit/i, 'limited-bare': /limit/i, down: /error 503/, 'limited-long': /limit/i, gateway: /gave up waiting/,
 };
 const LIMIT = { claude: { run: 250, ask: 210, write: 730 }, openai: { run: 250, ask: 210, write: 730 }, ollama: { run: 1900, ask: 1500, write: 3600 } };
 
@@ -79,7 +79,7 @@ for (const service of SERVICES) test(`${service}: every fault ends, in plain wor
     assert.ok(!r.says.includes(KEY) && !r.says.includes(PRIVATE.slice(0, 24)), at);
     if (feature === 'run') assert.equal(r.kept, 20, at);
     // Ten a request, three at a time: two were answered, and three more at most were on their way, one of them asked again.
-    else if (!['limited', 'limited-bare', 'down'].includes(fault)) assert.equal(r.requests, 1, at);
+    else if (!['limited', 'limited-bare', 'limited-long', 'down'].includes(fault)) assert.equal(r.requests, 1, at);
     if (feature === 'run' && service !== 'ollama') assert.ok(r.charged <= 6 && r.shown === 2, at);
     if (service !== 'ollama' && r.charged > (feature === 'run' ? 2 : 0)) assert.match(r.says, /may charge for it/, at);
     if (service === 'ollama') assert.doesNotMatch(r.says, /charge/, at);
@@ -176,4 +176,37 @@ test('the limits: the longest answer still fits, and a computer of your own gets
   const sent = JSON.stringify([{ role: 'user', content: `He said "yes" and then ${PRIVATE}` }]);
   assert.ok(quotes(`Bad input: said "yes" and then I once`, sent));
   assert.ok(!quotes('The model is overloaded, try again later', sent));
+});
+
+test('waiting after a refusal is not waiting for an answer: a minute at most, and never "it may charge"', async () => {
+  for (const service of ['claude', 'openai'] as const) for (const max of [2000, 4000, 32_000]) {
+    const f = begin(service, { fault: 'limited-long' }), c = await client(service), at = `${service}, ${max}`;
+    const e = await timed(() => c.messages.create({ model: SONNET, max_tokens: max, messages: [{ role: 'user', content: 'Hi' }] }));
+    assert.ok(e.after !== null && e.after <= 62, `${at}: ${e.after}`);
+    assert.match((await describeError(e.error)).text, /limit/i, at);
+    assert.ok(!(e.error as PaidError & { unsure?: boolean }).unsure && f.sent.every((x) => !x.worked), at);
+  }
+  // One refusal, then a service that says nothing: that request has its whole time, and may be charged.
+  const f = begin('claude', { fault: 'limited', times: 1 }), c = await client('claude');
+  const e = await timed(() => c.messages.create({ model: SONNET, max_tokens: 2000, messages: [{ role: 'user', content: 'Hi' }] }), { at: { 1: () => { f.state.fault = 'silent'; f.state.times = Infinity; } } });
+  assert.ok(e.error instanceof LostAnswer && e.error.why === 'late' && e.error.unsure && e.after! >= 130, `${e.after} ${e.error}`);
+});
+
+test('a server on the way that gave up: not sent again, and it may be charged; a research run knows who was never reached', async () => {
+  for (const service of ['claude', 'openai'] as const) for (const fault of ['gateway', 'dropped'] as const) {
+    const f = begin(service, { fault }), e = await timed(() => writing(service));
+    assert.equal(f.sent.length, 1, `${service}, ${fault}`);
+    assert.ok(e.error instanceof LostAnswer && e.error.unsure);
+    assert.equal(notReached(e.error), fault === 'dropped');
+  }
+  assert.equal(notReached(new Error('x')), false);
+});
+
+test('an error that quotes the instructions, where the profile is, is left out as well', async () => {
+  for (const service of ['claude', 'openai'] as const) {
+    begin(service, { fault: 'down' });
+    const c = await client(service), e = await timed(() => scoreFit(c, part({ about: PRIVATE, stack: [] }), [{ id: 7, title: 'T', company: 'C', location: '', worldwide: '', text: '' }]));
+    const { text } = await describeError(e.error);
+    assert.ok(/503/.test(text) && !text.includes('lighthouse'), text);
+  }
 });

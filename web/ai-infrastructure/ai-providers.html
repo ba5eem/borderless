@@ -23,7 +23,7 @@
           <tr><td>“Could not reach …, or the connection was lost”</td><td>No internet, a blocker, or a line that dropped</td><td>The same</td><td>Check the connection, then start again</td></tr>
           <tr><td>“Could not be read”</td><td>An answer cut short on the way, or the sign-in page of a hotel’s or train’s network</td><td>The same</td><td>Open any other website first</td></tr>
           <tr><td>“Limited”, “limiting requests”</td><td>Too many requests for your account</td><td>Refusals cost nothing</td><td>Wait some minutes, or raise the limit at the service</td></tr>
-          <tr><td>“Answered with error 503 … 3 times in a row”</td><td>The service has a problem</td><td>Refusals cost nothing</td><td>Try later</td></tr>
+          <tr><td>“Answered with error 503 … 3 times in a row”</td><td>The service has a problem</td><td>Probably nothing. Not checked</td><td>Try later</td></tr>
           <tr><td>“No such model”, “key rejected”</td><td>A setting</td><td>Nothing was sent after the first refusal</td><td>✦ AI settings</td></tr>
           <tr><td>Many roles “skipped”</td><td>The answers left roles out or missed the form. Small models do this often.</td><td>Paid for, not kept</td><td>Use a stronger model</td></tr>
           <tr><td>“+ 2 without an answer” beside the month’s cost</td><td>Two requests ended without one</td><td>Nobody here can know</td><td>The service’s own page shows what it charged</td></tr>
@@ -36,7 +36,7 @@ AI_FAULTS=drill node --test --test-reporter=spec test/ai-faults.test.ts</code></
         <p>It puts a made-up service through one fault and shows what came of it, without its name.</p>
         <h4>Attack vectors and limits</h4>
         <ul>
-          <li><strong>A stolen key.</strong> Keys are encrypted in the browser with a key the browser will not show to a script, never sent to Borderless, left out of backups and cut out of error messages. A harmful browser extension could still use one. Set a spending limit at the service, and if in doubt delete the key there.</li>
+          <li><strong>A stolen key.</strong> Keys are encrypted in the browser with a key the browser will not show to a script, never sent to Borderless and cut out of error messages. Where the browser cannot encrypt, a key is kept for the tab only. A backup has the Claude key only if you tick that, and then anyone with the file can read it. A harmful browser extension could still use one. Set a spending limit at the service, and if in doubt delete the key there.</li>
           <li><strong>A hostile local service.</strong> Any program on your computer can listen on Ollama’s port and read what is sent to it. Its answers go through the same checks as everybody’s, and an answer about a role nobody asked about is not kept.</li>
           <li><strong>The cost shown is worked out here</strong> from token counts and list prices (OpenRouter says its own). The service’s bill is what counts.</li>
           <li>The page may connect to five addresses and no others; the browser enforces it.</li>

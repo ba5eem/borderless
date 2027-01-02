@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { AiClient } from '../../web/claude.ts';
 import type { Suite } from '../evals/run.ts';
@@ -185,4 +187,16 @@ test('--repeat takes a whole number, and --report needs no key', () => {
   const go = (...a: string[]) => spawnSync(process.execPath, ['evals/run.ts', ...a], { cwd: path.join(import.meta.dirname, '..'), env: { ...process.env, ANTHROPIC_API_KEY: '' }, encoding: 'utf8' });
   assert.match(go('--repeat', '0').stderr, /--repeat is a whole number from 1 to 10/);
   assert.match(go('--report', '/dev/null').stdout, /Total: \$0\.0000/);
+});
+
+test('the file for the results is opened before anything is asked, in a folder of its own; one run stays one row', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'evals-')), out = path.join(dir, 'new', 'first.jsonl');
+  const r = spawnSync(process.execPath, ['evals/run.ts', '--provider', 'ollama', '--model', 'none', '--suite', 'worldwide', '--out', out], { cwd: path.join(import.meta.dirname, '..'), env: { ...process.env, HTTPS_PROXY: '' }, encoding: 'utf8' });
+  assert.doesNotMatch(r.stderr, /ENOENT/);
+  const kept = JSON.parse(fs.readFileSync(out, 'utf8').trim());
+  assert.ok(kept.stopped && kept.suite === 'worldwide');
+  const bad = spawnSync(process.execPath, ['evals/run.ts', '--provider', 'ollama', '--model', 'none', '--suite', 'worldwide', '--out', path.join(out, 'x')], { cwd: path.join(import.meta.dirname, '..'), encoding: 'utf8' });
+  assert.ok(bad.status === 1 && !/FAIL/.test(bad.stdout), 'nothing ran');
+  const line = { ...kept, stopped: null, pass: true, of: 2 };
+  assert.match(report([{ ...line, repeat: 1, models: ['a', 'b'] }, { ...line, repeat: 2, models: ['b', 'a'] }]).split('\n')[2]!, /\| a, b \| 0 of 40, 0 of 40 \|.*\| yes \|/);
 });

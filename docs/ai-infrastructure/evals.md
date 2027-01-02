@@ -20,3 +20,8 @@ those issues, their commits and the documents in `docs/`, and nothing else was a
 - **Problem found while writing that plan:** the issue asks for a cheaper and a stronger model for `worldwide` and `fit`. `worldwide` already uses the cheapest Claude model that has a price in `web/llm/price.ts`, so only a stronger one can be tried there.
 - **Tested** with stand-in answers: one case that fails in one of three runs, one that always fails, the cap reached in the second run.
 - **Not measured:** everything that needs a key: no suite has run, no model was compared, and `passed.json` does not exist.
+
+## 2027-01-02: a second reading, before the merge (#594)
+
+- **Problem:** the command written down for the first paid run would have failed after its first suite, because the folder for its results did not exist. The money would have been spent and the results only on the screen. Found by a review agent that ran the command against a local service that was not there. **Fix:** the folder is made and the file opened before the first request.
+- **Problem:** the report made two rows of one repeated run when the answers named their models in another order. **Fix:** it goes by the model that was asked for.

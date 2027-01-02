@@ -27,6 +27,7 @@ import { keep } from '../keeper.ts';
 import * as vault from '../vault.ts';
 import { canSeal, device, newId, tab } from '../browser-safe.ts';
 import { makeClient, describeError, jsonOut } from '../claude.ts';
+import { notReached } from '../llm/limits.ts';
 import { HAIKU, SONNET, OPUS, cost } from '../llm/price.ts';
 import { jobFacts } from '../facts.ts';
 import { located, reachKind } from '../filters.ts';
@@ -553,8 +554,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
           const d = (err as Error | undefined)?.name === 'AbortError' ? { stop: true, text: 'stopped' } : await describeError(err);
           if ((err as SpentError | undefined)?.usage) await spend(stat, err as Required<SpentError>);
           // No connection to Anthropic before any turn: the provider was never contacted (#164).
-          const A = (await import('../vendor/anthropic-sdk.js')).default;
-          if (err instanceof A.APIConnectionError && !(err instanceof A.APIConnectionTimeoutError) && !stat.usd) stat.notSent = true;
+          if (notReached(err) && !stat.usd) stat.notSent = true;
           // Keys and tokens never leave in an error message.
           stat.error = redact(d.text, [key, token]); totals.errors.push(`${t.name}: ${stat.error}`);
           step(t.id, { state: d.text === 'stopped' ? 'skipped' : 'failed', note: stat.error });

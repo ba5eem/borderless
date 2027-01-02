@@ -62,3 +62,15 @@ Everything here is **staged**. No real service was asked.
 
   In every case the 20 roles that had an answer were kept, and the next run asked about the other 40 only.
 - **Not measured:** any of this with a real service; whether a real service charges for a request whose connection was lost; how often any of it happens, because Borderless is never told.
+
+## 2027-01-02: a second reading, before the merge (#598)
+
+An AI review agent that had not written the code read it. It found five faults in this part. Each was shown with a small run or by reading, then fixed, and has a test unless noted:
+
+- **A limit was told as a lost answer.** Claude's library waits as long as the service asks, and that waiting counted towards the time for the answer. With `retry-after: 55` a cover letter ended after the time limit with "it may charge for it", though every reply had been a refusal. Now the time for an answer begins anew with each request, and all waiting together may take a minute.
+- **Errors 502, 504, 520 and 524 were asked again up to four times**, as if the service had refused. They come from a server on the way that stopped waiting, so the work may have been done. Now they count as a lost connection.
+- **"Refusals cost nothing" was said of every error.** Nobody has checked what services bill for errors of their own, so the page and the document no longer say it of those.
+- **An error that quoted the profile was shown.** Only the messages were compared, and fit scoring sends the profile with the instructions. Both are compared now.
+- **A research run that never reached Anthropic used up its turn again** (#164), because the lost connection had got another name. The check now asks for the new one. Tested for the error itself; the whole path in a browser was not.
+
+The page also said that keys are left out of backups. The Claude key is in one if the person ticks it. **Lesson:** a limit on time has to say what it measures. This one measured two things, waiting to be let in and waiting for an answer, and they mean the opposite for the cost.

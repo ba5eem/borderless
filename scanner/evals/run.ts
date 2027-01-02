@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkWorldwide, scoreFit, customizeResume, writeCoverLetter, makeClient, estimate, describeError, claudePrice } from '../../web/claude.ts';
 import { PROVIDERS, NO_KEY, priceOf, setActive } from '../../web/llm/providers.ts';
@@ -51,7 +52,7 @@ export interface SuiteResult {
 }
 export interface SuiteOptions { cap: number; model?: string | null }
 /** One line of an --out file: a suite run once, with what it ran on. */
-export interface Kept extends SuiteResult { at: string; fingerprint: string; repeat: number; of: number }
+export interface Kept extends SuiteResult { at: string; fingerprint: string; repeat: number; of: number; /** The model asked for instead of the site's own. */ asked?: string | null }
 /** How one case did over the repeats. A case is counted once, however often it ran. */
 export interface Steady { id: string; must: boolean; ok: number; of: number; problems: string[] }
 /** The part of a client the suites use. */
@@ -261,12 +262,12 @@ export function steadySummary(runs: SuiteResult[]): string {
 }
 /** The tables for docs/ai-infrastructure/evals.md, from the lines --out kept. Lines of another prompt, model or day are not added up. */
 export function report(lines: Kept[]): string {
-  const groups = Map.groupBy(lines, (l) => [l.suite, l.models.join('+') || 'no answer', l.fingerprint, l.at].join(' · '));
+  const groups = Map.groupBy(lines, (l) => [l.suite, l.asked ?? '', l.fingerprint, l.at].join(' · '));
   const rows = [...groups.values()].map((g) => {
-    const f = itemAt(g, 0), all = steadiness(g), must = all.filter((c) => c.must), sum = (k: 'usd' | 'calls' | 'seconds') => g.reduce((s, x) => s + x[k], 0), ran = g.reduce((s, x) => s + x.cases.length, 0);
-    return `| ${f.at.slice(0, 10)} | ${f.suite} | ${f.models.join(', ') || 'no answer'} | ${g.map((x) => `${x.passed} of ${x.total}${x.stopped ? ' (stopped)' : ''}`).join(', ')} | ${must.filter((c) => c.ok === c.of).length} of ${must.length} | ${g.length > 1 ? all.filter((c) => c.ok && c.ok < c.of).length : 'not measured'} | ${ran ? `$${(sum('usd') / ran).toFixed(5)}` : 'not measured'} | ${sum('calls') ? (sum('seconds') / sum('calls')).toFixed(1) : 'not measured'} | $${sum('usd').toFixed(4)} | ${g.length === f.of && g.every((x) => x.pass) ? 'yes' : 'no'} | ${f.fingerprint} |`;
+    const f = itemAt(g, 0), all = steadiness(g), who = [...new Set(g.flatMap((x) => x.models))].join(', ') || 'no answer', must = all.filter((c) => c.must), sum = (k: 'usd' | 'calls' | 'seconds') => g.reduce((s, x) => s + x[k], 0), ran = g.reduce((s, x) => s + x.cases.length, 0);
+    return `| ${f.at.slice(0, 10)} | ${f.suite} | ${who} | ${g.map((x) => `${x.passed} of ${x.total}${x.stopped ? ' (stopped)' : ''}`).join(', ')} | ${must.filter((c) => c.ok === c.of).length} of ${must.length} | ${g.length > 1 ? all.filter((c) => c.ok && c.ok < c.of).length : 'not measured'} | ${ran ? `$${(sum('usd') / ran).toFixed(5)}` : 'not measured'} | ${sum('calls') ? (sum('seconds') / sum('calls')).toFixed(1) : 'not measured'} | $${sum('usd').toFixed(4)} | ${g.length === f.of && g.every((x) => x.pass) ? 'yes' : 'no'} | ${f.fingerprint} |`;
   });
-  const bad = [...groups.values()].flatMap((g) => steadiness(g).filter((c) => c.ok < c.of).map((c) => `| ${itemAt(g, 0).suite} | ${itemAt(g, 0).models.join(', ')} | ${c.id}${c.must ? ' (must)' : ''} | ${c.ok} of ${c.of} | ${c.problems.join('; ').replaceAll('|', '/')} | |`));
+  const bad = [...groups.values()].flatMap((g) => steadiness(g).filter((c) => c.ok < c.of).map((c) => `| ${itemAt(g, 0).suite} | ${[...new Set(g.flatMap((x) => x.models))].join(', ')} | ${c.id}${c.must ? ' (must)' : ''} | ${c.ok} of ${c.of} | ${c.problems.join('; ').replaceAll('|', '/')} | |`));
   return ['| Day | Suite | Model | Passed, by run | `must` cases that always passed | Cases that changed between runs | Cost a case | Seconds a request | Cost | Passes | Version |', `|${'---|'.repeat(11)}`, ...rows,
     ...(bad.length ? ['', '| Suite | Model | Case | Passed | What was wrong | Cause: case, prompt, model or judge |', `|${'---|'.repeat(6)}`, ...bad] : []), '', `Total: $${lines.reduce((s, x) => s + x.usd, 0).toFixed(4)}`].join('\n');
 }
@@ -332,12 +333,14 @@ async function main(argv: string[]) {
   const client = await makeClient(key), swap = provider === 'anthropic' && typeof o.model === 'string' ? o.model : null;
   let spent = 0, failed = false;
   const at = new Date().toISOString();
+  // Opened before the first request: a file that cannot be written must not cost a paid run.
+  if (typeof o.out === 'string') { fs.mkdirSync(path.dirname(path.resolve(o.out)), { recursive: true }); fs.appendFileSync(o.out, ''); }
   const passed = readPassed();
   for (const s of suites) {
     const print = await fingerprint(s);
     const runs = await repeatSuite(s, client, { cap: cap - spent, model: swap, repeat, each: (r, i) => {
       console.log(summary(r));
-      if (typeof o.out === 'string') fs.appendFileSync(o.out, JSON.stringify({ at, fingerprint: print, repeat: i, of: repeat, ...r } satisfies Kept) + '\n');
+      if (typeof o.out === 'string') fs.appendFileSync(o.out, JSON.stringify({ at, fingerprint: print, repeat: i, of: repeat, asked: swap, ...r } satisfies Kept) + '\n');
     } });
     if (repeat > 1) console.log(steadySummary(runs));
     const usd = runs.reduce((n, r) => n + r.usd, 0), pass = allPass(runs, repeat), first = itemAt(runs, 0);

@@ -148,14 +148,16 @@ const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, no) =>
   signal?.addEventListener('abort', () => { clearTimeout(t); no(signal.reason ?? new DOMException('Aborted', 'AbortError')); }, { once: true });
 });
 
-export interface CompatOptions { gone?: () => void; fetchFn?: typeof fetch; pause?: (ms: number, signal?: AbortSignal) => Promise<unknown> }
+/** Errors of a server on the way, after which the service may have done the work: the list and what becomes of it are in limits.ts. */
+export interface CompatOptions { gone?: (status?: number) => void; gaveUp?: ReadonlySet<number>; asking?: () => void; refused?: (status: number) => void; fetchFn?: typeof fetch; pause?: (ms: number, signal?: AbortSignal) => Promise<unknown> }
 /** config: as setActive in providers.ts. gone: told when a connection is lost (limits.ts). fetchFn and pause are for tests. */
-export function compatClient(apiKey: string, config: ProviderConfig, { gone = () => {}, fetchFn = (...a) => fetch(...a), pause = wait }: CompatOptions = {}): AiClient {
+export function compatClient(apiKey: string, config: ProviderConfig, { gone = () => {}, gaveUp = new Set(), asking = () => {}, refused = () => {}, fetchFn = (...a) => fetch(...a), pause = wait }: CompatOptions = {}): AiClient {
   const pr = PROVIDERS[config.provider];
   const hide = (s: unknown) => redact(apiKey && !pr.noKey ? String(s).split(apiKey).join('[key]') : s);
   async function call(path: string, body?: object, signal?: AbortSignal): Promise<any> {
     for (let attempt = 0; ; attempt++) {
       let res: Response;
+      asking();
       try {
         res = await fetchFn(pr.base + path, {
           method: body ? 'POST' : 'GET', signal, credentials: 'omit', referrerPolicy: 'no-referrer',
@@ -169,6 +171,8 @@ export function compatClient(apiKey: string, config: ProviderConfig, { gone = ()
         throw new ProviderError(pr.local ? 'Could not reach Ollama at localhost:11434. Is it running, and does OLLAMA_ORIGINS include this site?' : `Could not reach ${pr.host}.`, { stop: true });
       }
       if (res.ok) return res.json();
+      if (body && gaveUp.has(res.status)) { gone(res.status); throw new ProviderError(`${pr.name} error ${res.status}`, { status: res.status }); }
+      refused(res.status);
       if ((res.status === 429 || res.status >= 500) && attempt < 3) {
         const after = Number(res.headers.get('retry-after'));
         await pause(Math.min(after > 0 ? after * 1000 : 1000 * 2 ** attempt, 20_000), signal);

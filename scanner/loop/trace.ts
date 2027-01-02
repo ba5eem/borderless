@@ -91,8 +91,8 @@ export function tracer<S extends object>(head: Head, source: S, client: Client |
   };
 }
 
-/** What looks like a key, whoever wrote it, and the keys this process was started with. */
-const KEYS = /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[a-z]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[a-z]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,})|(?<=\bBearer )[A-Za-z0-9._~+/-]{12,}/g;
+/** What looks like a key, whoever wrote it (in JSON a line break is the two characters \n, so a key may seem to follow a letter), and the keys this process was started with. */
+const KEYS = /(?:\b|(?<=\\[nrtbf]))(?:sk-[A-Za-z0-9_-]{16,}|gh[a-z]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[a-z]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,})|(?<=(?:\b|\\[nrtbf])Bearer )[A-Za-z0-9._~+/-]{12,}/g;
 export function withoutKeys(text: string, env: NodeJS.ProcessEnv = process.env): string {
   let out = text;
   for (const [name, v] of Object.entries(env)) if (v && v.length >= 8 && /KEY|TOKEN|SECRET|PASSWORD|DATABASE_URL/i.test(name)) out = out.replaceAll(JSON.stringify(v).slice(1, -1), '[key]');

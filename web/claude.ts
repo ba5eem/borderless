@@ -12,7 +12,7 @@
 import { activeConfig, isClaude, modelFor, PROVIDERS, ANTHROPIC, NO_KEY } from './llm/providers.ts';
 import { cost, estimate, HAIKU, SONNET, WW_VERSION } from './llm/price.ts';
 import { compatClient, ProviderError } from './llm/openai-compat.ts';
-import { limited } from './llm/limits.ts';
+import { GAVE_UP, limited } from './llm/limits.ts';
 import { redact } from './redact.ts';
 import { sure } from './sure.ts';
 import type { BulletRecord } from './bullets.ts';
@@ -113,16 +113,23 @@ export async function makeClient(apiKey: string, only = ''): Promise<AiClient> {
   if (apiKey && apiKey !== NO_KEY) used.add(apiKey);
   if (!isClaude() && only !== ANTHROPIC) {
     const config = activeConfig(), { name, local } = PROVIDERS[config.provider];
-    return limited(({ gone }) => compatClient(apiKey, config, { gone }), { name, local });
+    return limited(({ gone, asking, refused }) => compatClient(apiKey, config, { gone, gaveUp: GAVE_UP, asking, refused }), { name, local });
   }
   const A = await sdk();
   // dangerouslyAllowBrowser: this is the visitor's own key, typed into their own browser, sent
   // only to Anthropic. It is not a key shared with other people.
   // The library would send a lost request again by itself, up to four times, each of them paid: `gone` ends it instead (limits.ts).
   // Its own time limit does not cover an answer that stops half-way, so it is only there in case ours were to fail.
-  return limited(({ gone, ms }) => new A({
+  return limited(({ gone, asking, refused, ms }) => new A({
     apiKey, dangerouslyAllowBrowser: true, maxRetries: 4, timeout: ms + 60_000,
-    fetch: async (url, init) => { try { return await fetch(url, init); } catch (err) { if (!init?.signal?.aborted) gone(); throw err; } },
+    fetch: async (url, init) => {
+      asking();
+      try {
+        const res = await fetch(url, init);
+        if (GAVE_UP.has(res.status) && /^post$/i.test(init?.method ?? '')) gone(res.status); else if (!res.ok) refused(res.status);
+        return res;
+      } catch (err) { if (!init?.signal?.aborted) gone(); throw err; }
+    },
   }) as AiClient, { // its `stream` is generic, which the checker cannot match by itself
     name: 'Claude', unreadable: (err) => err instanceof A.APIConnectionError || (err instanceof A.AnthropicError && !(err instanceof A.APIError)),
   });

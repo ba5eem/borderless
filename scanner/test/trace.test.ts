@@ -99,10 +99,10 @@ test('a wrong verdict (staged) becomes an eval case from its trace alone: the wr
 test('no key gets into a trace: not one of this process, and nothing that looks like one', async () => {
   const mine = 'planted-"fake"-key-1234567890', theirs = ['sk-ant-api03-AAAABBBBCCCCDDDDEEEE', `ghp_${'a1'.repeat(18)}`, `github_pat_${'b2'.repeat(20)}`, 'AKIAABCDEFGHIJKLMNOP'];
   const env = { ANTHROPIC_API_KEY: mine, GITHUB_TOKEN: 'ordinary-looking-value', HOME: '/home/somebody' };
-  const source: Source = { ...web, page: async (u) => page({ url: u, finalUrl: u, text: `${theirs.join(' ')} ${mine} Authorization: Bearer abcdefghijklmnop123 and /home/somebody` }) };
+  const source: Source = { ...web, page: async (u) => page({ url: u, finalUrl: u, text: `${theirs.join(' ')} ${mine}\n${theirs.join('\n')}\t${theirs.join('\t')}\nBearer zyxwvutsrqponm987 Authorization: Bearer abcdefghijklmnop123 and /home/somebody` }) };
   const { t, text } = await run(claude(say('read_page', { url: 'https://acme.test/' }, `The key is ${mine}`), new Error(`401 for ordinary-looking-value and ${theirs[0]}`)), { source });
   const out = printTrace(t, MAX_TRACE, env);
-  for (const k of [...theirs, mine, JSON.stringify(mine).slice(1, -1), 'ordinary-looking-value', 'abcdefghijklmnop123']) assert.ok(!out.includes(k), k);
+  for (const k of [...theirs, mine, JSON.stringify(mine).slice(1, -1), 'ordinary-looking-value', 'abcdefghijklmnop123', 'zyxwvutsrqponm987']) assert.ok(!out.includes(k), k);
   for (const k of theirs) assert.ok(!text.includes(k), 'without knowing the key either');
   assert.ok(out.includes('/home/somebody'), 'the rest stays');
   assert.ok(JSON.parse(out).steps.length === 2 && !/x-api-key|authorization"/i.test(out), 'no header is kept');
