@@ -13,7 +13,7 @@ import { workspace } from '../app-lists.ts';
 import { limitOf, limitText } from '../avoid.ts';
 import { customizeResume, customizeTip } from '../jobui.ts';
 import { agoText, jobKey, localDay } from '../tracker.ts';
-import { DIMS, DIM_KEYS, analyze, inputOf, styleName } from '../disc.ts';
+import { DIMS, DIM_KEYS, analyze, besidePosting, besideWords, inputOf, styleName } from '../disc.ts';
 import { NOTE } from '../disc-ui.ts';
 import { textDocx } from '../resume-file.ts';
 import { DETAIL_FIELDS, LINK_NAME, detailsCount, detailsMissing, knownDetails, suggestDetails, wrongLinks } from './details.ts';
@@ -24,6 +24,7 @@ import { STATUS, alreadyApplied, nextStep, readiness, type Check, type NextStep,
 import { logged, type ApplyStore } from './store.ts';
 import { SYSTEMS } from './systems.ts';
 import { besidePaste } from '../posting-link.ts';
+import type { DiscResult } from '../disc.ts';
 import type { Documents } from '../documents.ts';
 import type { Kid } from '../dom.ts';
 import type { Tracker } from '../tracker.ts';
@@ -349,10 +350,14 @@ export function createQuickApply(ctx: QuickApplyContext) {
 
   // ---------- step 1: the résumé, how it scores and how it comes across ----------
   const scans = new Map<string, Scan>();
+  /** The words of each posting, by role; '' when they are not known. */
+  const words = new Map<string, string>();
+  const asking = new Map<string, Promise<string>>();
+  const posting = (p: Prepared) => { const going = asking.get(p.key) ?? prep.postingOf(p.job as Job).then((t) => { words.set(p.key, t); return t; }); asking.set(p.key, going); return going; };
   let scanner: Promise<ReturnType<typeof import('../customize.ts').scanner>> | null = null;
   /** The postings being pasted here, by role: what is in the box. */
   const pasting = new Map<string, string>();
-  ctx.onPasted(() => { scans.clear(); draw(); });
+  ctx.onPasted(() => { scans.clear(); words.clear(); asking.clear(); draw(); });
   /** Where the words of a posting are not known: its page, and a box for them. */
   function pasteBox(p: Prepared) {
     const job = p.job as Job, text = pasting.get(p.key);
@@ -369,11 +374,11 @@ export function createQuickApply(ctx: QuickApplyContext) {
     if (scans.has(k)) return;
     scans.set(k, 'busy');
     try {
-      const posting = await prep.postingOf(p.job as Job);
-      if (!posting) scans.set(k, 'no-posting');
+      const text = await posting(p);
+      if (!text) scans.set(k, 'no-posting');
       else {
         const ask = await (scanner ??= import('../customize.ts').then((m) => m.scanner()));
-        const out = await ask({ file: textDocx(d.text), jobText: `${p.job.title ?? ''}\n\n${posting}`, jobUrl: p.job.url ?? undefined, day: localDay() });
+        const out = await ask({ file: textDocx(d.text), jobText: `${p.job.title ?? ''}\n\n${text}`, jobUrl: p.job.url ?? undefined, day: localDay() });
         scans.set(k, { score: out.score, missing: out.missing });
       }
     } catch (err) { console.warn('Quick apply:', err); scanner = null; scans.set(k, 'failed'); }
@@ -385,11 +390,20 @@ export function createQuickApply(ctx: QuickApplyContext) {
     // One made for this role was scored when it was made.
     const own = d.forJob === p.key && typeof d.score === 'number' ? { score: d.score, missing: d.missing ?? [] } : null;
     if (!own) void scan(p, d);
+    else if (!asking.has(p.key)) posting(p).then(draw, () => {});
     const x = own ?? scans.get(scanKey(p, d)), disc = analyze(inputOf('resume', d.text)), shares = disc.shares;
     const said = typeof x === 'object' ? (x.score === null ? 'not enough to go by' : [h('strong', null, `${x.score} of 100`), ' for this posting']) : x === 'no-posting' ? 'the words of this posting are not known here' : x === 'failed' ? 'it could not be scored just now' : 'scoring it against the posting…';
     return h('ul', { class: 'qa-read' },
       h('li', null, h('span', { class: 'lbl' }, 'ATS score'), ' ', h('span', null, said), x === 'no-posting' ? [' ', pasteBox(p)] : null, typeof x === 'object' && x.missing.length ? h('span', { class: 'mut' }, ` · Asked for, and not found in it: ${x.missing.slice(0, 6).join(', ')}${x.missing.length > 6 ? ` and ${x.missing.length - 6} more` : ''}`) : null),
-      h('li', { title: NOTE }, h('span', { class: 'lbl' }, 'DISC'), ' ', h('span', null, disc.style === null ? 'not enough in it to say how it comes across' : ['it comes across as ', h('strong', null, styleName(disc.style))]), shares ? h('span', { class: 'mut' }, ` · ${DIM_KEYS.map((k) => `${DIMS[k]} ${shares[k]}%`).join(', ')}. An estimate from its words.`) : null));
+      h('li', { title: NOTE }, h('span', { class: 'lbl' }, 'DISC'), ' ', h('span', null, disc.style === null ? 'not enough in it to say how it comes across' : ['it comes across as ', h('strong', null, styleName(disc.style))]), shares ? h('span', { class: 'mut' }, ` · ${DIM_KEYS.map((k) => `${DIMS[k]} ${shares[k]}%`).join(', ')}. An estimate from its words.`) : null), besideLine(p, disc, !!own));
+  }
+  /** What the posting's words ask more of than this résumé shows (#568), in a line. */
+  function besideLine(p: Prepared, r: DiscResult, own: boolean) {
+    const text = words.get(p.key);
+    if (text === undefined || !r.shares || (!text && !own)) return null; // not looked up yet, or said in a line above
+    const x = text ? besidePosting(r, text) : null, say = x && besideWords(x), q = x?.more?.traits[0]?.quotes[0];
+    return h('li', { title: NOTE }, h('span', { class: 'lbl' }, 'Posting'), ' ', say ? h('span', null, say.asks) : ['its words are not known here ', pasteBox(p)],
+      say?.own ? h('span', { class: 'mut' }, `${q ? ` It says “${q.length > 160 ? `${q.slice(0, 157)}…` : q}”.` : ''} ${say.own}. Show more only where it is true.`) : null);
   }
   function resumeStep(p: Prepared, locked: boolean) {
     const job = p.job as Job, resumes = docs.list('resume').filter((d) => d.text || d.id === p.resume), cover = p.cover ? docs.get(p.cover) : null, on = p.resume ? docs.get(p.resume) : null;

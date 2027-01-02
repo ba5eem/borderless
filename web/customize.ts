@@ -282,6 +282,8 @@ interface Work {
   error?: string;
   ctl?: AbortController;
   useOpen?: boolean;
+  /** What you would like it to bring out (#568): goes with the posting, as you left it. */
+  wish?: string;
   /** The most pages it may take, as you chose (#505). */
   pages?: number;
   /** You confirmed something since it was made. */
@@ -381,7 +383,7 @@ export function createCustomize(ctx: CustomizeContext) {
         pages, count: fitPages,
         texts: resumes.map((x) => x.text), posting: S.posting,
         write: async (earlier) => {
-          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier, pages }, { signal: ctl.signal });
+          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier, pages, wish: S.wish?.trim() }, { signal: ctl.signal });
           // A year you added once is there again, also when the AI leaves it out (#331).
           r.resume.education = (r.resume.education ?? []).map((line) => ctx.career.data.facts[keyOf(line)]?.text ?? line);
           return r;
@@ -551,7 +553,7 @@ export function createCustomize(ctx: CustomizeContext) {
         S.R?.conflicts.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Your résumés disagree. '), 'This one follows your main résumé. ', h('ul', null, S.R.conflicts.map((x) => h('li', null, x)))) : null,
         S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show${d.pages ? ', or more pages' : ''}. If they leave something out, say so here.`) : null,
         questions(S), years(S),
-        d.text ? discCard(d.text, S.folds ??= new Set()) : null,
+        d.text ? discCard(d.text, S.folds ??= new Set(), { posting: S.posting, ...(S.posting.trim() && ctx.getKey() && hasSource() ? { onWish: (wish: string) => { S.wish = wish; ask(S); } } : {}) }) : null,
         d.resume ? h('section', { class: 'cz-page', 'aria-label': 'Read it before you send it' }, h('h3', { class: 'h' }, 'Read it before you send it'), pageOf(S, d))
           : h('details', { class: 'cz-text', open: S.state === 'ready' }, h('summary', null, 'Read it before you send it'), h('pre', { tabindex: '0' }, d.text ?? '')),
         fromLine(S), basePick(S), usePick(S),
@@ -563,6 +565,8 @@ export function createCustomize(ctx: CustomizeContext) {
     const paste = h('textarea', { class: 'inp', id: 'cz-post', rows: '8', placeholder: 'Paste the job description here', oninput: () => { S.posting = paste.value; go.disabled = !ready(); price(S); }, onchange: () => { if (!S.read) ctx.keepPosting?.(S.job, paste.value); } });
     paste.value = S.posting;
     const ready = () => !!(key && has && S.posting.trim());
+    const wish = h('textarea', { class: 'inp', id: 'cz-wish', rows: '2', maxlength: 400, placeholder: 'Optional. For example: more of my planning', oninput: () => { S.wish = wish.value; } });
+    wish.value = S.wish ?? '';
     const go = button('Customize my résumé', () => start(S), 'sg on');
     go.disabled = !ready();
     if (key && has) price(S);
@@ -573,6 +577,7 @@ export function createCustomize(ctx: CustomizeContext) {
       has ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), ctx.docs.sources().left.length ? 'The one you added has no text yet: open it and press “Add its text”.' : 'Add the ones you have, as PDF, Word or text. The more you add, the more there is to choose from.'), button('📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
       basePick(S), usePick(S), pagesPick(S), key ? sendsBox(S) : null,
       h('label', { class: 'fld', for: 'cz-post' }, h('span', { class: 'lbl' }, 'The job description'), paste), S.read ? null : besidePaste(S.job, ctx.careersOf?.(S.job)),
+      h('label', { class: 'fld', for: 'cz-wish' }, h('span', { class: 'lbl' }, 'Anything it should bring out?'), wish, h('span', { class: 'mut hint' }, 'Sent with the posting. It chooses among what your résumés say: nothing is added that they do not.')),
       h('div', { class: 'row' }, go, S.doc ? button('Back to the one you made', () => { S.state = S.R ? 'ready' : 'made'; S.error = ''; render(S); }) : null),
     ];
   }

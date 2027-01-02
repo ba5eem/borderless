@@ -172,7 +172,7 @@ export function createWorkspace(ctx: WorkspaceContext) {
         scan ? h('h3', { class: 'h' }, `Quick scan · ${scan.filter((x) => x.ok).length} of ${scan.length} fine`) : null,
         scan ? h('ul', { class: 'ws-scan' }, scan.map((x) => h('li', { class: x.ok ? 'ok' : 'no' }, h('span', null, x.ok ? '✓ ' : '! ', x.label), x.ok ? null : h('span', { class: 'mut' }, ` ${x.tip}`)))) : null,
         scan ? h('p', { class: 'mut hint' }, 'Rules of thumb read from the text. No employer’s system publishes a score, so none is made up here.') : null].filter(Boolean) as HTMLElement[]);
-      across.replaceChildren(...(isResume && cur.text.trim() ? [discCard(cur.text, folds)] : []));
+      across.replaceChildren(...(isResume && cur.text.trim() ? [discCard(cur.text, folds, { posting: w.posting })] : []));
     }
 
     const docs = ctx.docs.list(w.kind);

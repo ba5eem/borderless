@@ -1,7 +1,7 @@
 // The DISC reading (#398): what counts as evidence, how it is counted, and what is never said.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyze, checkQuotes, combine, compare, findEvidence, inputKey, inputOf, looksEnglish, numbersLine, readingOf, statementsOf, styleOf, tipsFor, toShares, DIM_KEYS, TRAIT_KEYS, TRAITS } from '../../web/disc.ts';
+import { analyze, asksOf, besidePosting, besideWords, checkQuotes, combine, compare, findEvidence, inputKey, inputOf, looksEnglish, numbersLine, readingOf, readPosting, statementsOf, styleOf, tipsFor, toShares, wishFor, DIM_KEYS, TRAIT_KEYS, TRAITS } from '../../web/disc.ts';
 import type { Trait } from '../../web/disc.ts';
 
 const RESUME = `Jordan Sample
@@ -145,4 +145,57 @@ test('a résumé and LinkedIn together are as long as both, and say which text t
   assert.match(numbersLine(both.observed), /in the text that says the most about it\.$/);
   assert.match(numbersLine(a.observed), /^\d+ of \d+ lines about your work have a number in them\.$/);
   assert.equal(both.source, 'both');
+});
+
+const POSTING = `About us
+Acme is an ambitious, results-driven company. We lead the market and sell to everyone.
+
+What you will do
+- Plan and organize the migration of our AWS accounts
+- Document our runbooks and improve deployment processes
+- Troubleshoot incidents and find their root causes
+- Collaborate with product teams
+- Automate the infrastructure with Terraform
+
+Requirements
+Strong attention to detail
+Excellent communication skills
+Ability to meet deadlines with several projects at the same time
+
+Benefits
+- Mentoring, and a team that supports you
+We are an equal opportunity employer.`;
+
+test('a posting is read for what it asks of the person, not for what it says about itself (#568)', () => {
+  const lines = asksOf(POSTING).map((s) => s.text);
+  assert.ok(lines.includes('Strong attention to detail'), 'a list without its dots is still a list');
+  assert.doesNotMatch(lines.join('\n'), /ambitious|sell to|Mentoring|equal opportunity|Requirements/);
+  const p = readPosting(POSTING);
+  for (const e of p.evidence) assert.ok(lines.includes(e.quote), e.quote);
+  assert.equal(p.traits.leadership.lines + p.traits.influence.lines, 0);
+  assert.equal(p.traits.support.lines, 0);
+});
+
+test('beside a posting: the one it asks more of, with its own words; else alike, or not known (#568)', () => {
+  const r = read(`${RESUME.slice(0, RESUME.indexOf('- Analyzed'))}- Worked closely with designers on the checkout.`), x = besidePosting(r, POSTING);
+  assert.equal(x.more?.d, 'C');
+  assert.ok(x.more!.asked > x.more!.shown);
+  for (const t of x.more!.traits) for (const q of t.quotes) assert.ok(POSTING.includes(q), q);
+  const say = besideWords(x);
+  assert.match(say.asks, /The posting’s words ask more of Conscientiousness \(planning and structure/);
+  assert.match(say.own, /Planning and structure: no line of this résumé/);
+  assert.match(wishFor(x.more!), /where my résumés say it/);
+  // A résumé that shows it as much is not told to show more.
+  const planner = `Jordan Sample\nExperience\nOperations Lead at Acme (2019 - Present)\n${['Planned and scheduled every release of the warehouse software', 'Documented the procedures for the night shift in full', 'Analyzed the delays and found their root causes', 'Tested and verified each delivery before it left the building', 'Worked closely with the drivers on their routes'].map((l) => `- ${l}.`).join('\n')}`;
+  assert.deepEqual(besidePosting(read(planner), POSTING), { why: '', more: null });
+  assert.match(besideWords({ why: '', more: null }).asks, /about alike/);
+});
+
+test('beside a posting: too little, another language, or a résumé that says too little is not known (#568)', () => {
+  assert.match(besidePosting(read(), 'You know React and plan your work.').why, /says too little/);
+  assert.match(besidePosting(read(), ' ').why, /are not here/);
+  const german = Array.from({ length: 6 }, (_, i) => `- Du planst die Arbeit von Team ${i} und dokumentierst die Ergebnisse für unsere Kunden und Partner in der ganzen Welt`).join('\n');
+  assert.match(besidePosting(read(), german).why, /another language/);
+  assert.match(besidePosting(read('Jordan Sample\nSkills\nReact'), POSTING).why, /résumé says too little/);
+  assert.match(besideWords({ why: 'Because.', more: null }).asks, /not known/);
 });

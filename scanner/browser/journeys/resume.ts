@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RETURNING } from '../harness.ts';
-import { app, clean, shots, journey, until, pick, aside, accessible, JORDAN, JORDAN_TEXT, trackerOf, kvOf, cors, claudeSays, claudeStreams } from '../journey.ts';
+import { app, clean, shots, journey, until, pick, aside, accessible, GENERAL, JORDAN, JORDAN_TEXT, trackerOf, kvOf, cors, claudeSays, claudeStreams } from '../journey.ts';
 import { wordFile } from '../../test/word-file.ts';
 import type { Page } from '../harness.ts';
 
@@ -490,5 +490,45 @@ journey('a Word résumé with the name and email in its page header: both are re
   await docs.locator('#doc-file').setInputFiles([{ name: 'new.docx', mimeType: type, buffer: Buffer.concat([file, Buffer.from(' ')]) }, { name: 'bare.docx', mimeType: type, buffer: bare }]);
   await row('bare.docx').getByText(/^No email address or phone number was found in its text\./).waitFor();
   for (const name of ['before.docx', 'new.docx']) assert.equal(await row(name).getByText(/No email address/).count(), 0, name);
+  clean(problems);
+});
+
+journey('beside the posting: what its own words ask more of than the résumé shows, in Quick apply and after one is made, and the wish you can send with the next (#568)', async () => {
+  const bullets = ['Led a team of 8 engineers and hired 3 of them.', 'Cut page load time by 45% and grew weekly signups by 20%.', 'Launched the billing product from scratch in five months.', 'Negotiated the hosting contract, saving $40,000 a year.', 'Worked closely with designers on the checkout.'];
+  const resume = { ...JORDAN, experience: [{ role: 'Engineering Manager', company: 'Umbrella Health', location: '', dates: 'Mar 2021 - Present', bullets }] };
+  const doc = { ...GENERAL, text: `Jordan Sample\njordan@samplemail.org\n\nExperience\nEngineering Manager, Umbrella Health, Mar 2021 - Present\n${bullets.map((b) => `- ${b}`).join('\n')}` };
+  const posting = 'Requirements\nPlan and organize the work of the support desk\nDocument the procedures and improve our processes\nAnalyze tickets to find root causes\nStrong attention to detail in everything you hand over to the next shift\nAbility to meet deadlines with several projects running at the same time';
+  const role = { key: 'x1', title: 'Support Lead', companyName: 'Elsewhere', url: 'https://elsewhere.example/apply/1', savedAt: '2026-12-15T09:00:00Z', prepMs: 0, events: [] };
+  const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc }, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' }, tracker: { jobs: { x1: role } },
+    workspace: { x1: { resume: { base: null, text: '' }, cover: { base: null, text: '' }, posting, at: '2026-12-15T09:00:00Z' } } } });
+  const asked: any[] = [];
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    asked.push(JSON.parse(route.request().postDataJSON().messages[0].content[0].text));
+    return route.fulfill(claudeStreams({ ...resume, missing: [], conflicts: [] }));
+  });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.locator('.arow-app', { hasText: 'Support Lead' }).getByRole('button', { name: /Quick apply/ }).click();
+  const steps = page.getByRole('dialog', { name: 'Quick apply' }), d = page.getByRole('dialog', { name: 'Customize résumé' });
+  await steps.getByText(/^The posting’s words ask more of Conscientiousness \(planning and structure/).waitFor();
+  if (shots) await steps.screenshot({ path: path.join(shots, 'beside-quick.png') });
+  await steps.getByRole('button', { name: '✦ Build a résumé for this role' }).click();
+  assert.equal(await d.getByRole('textbox', { name: 'The job description' }).inputValue(), posting, 'pasted before, so not asked for again');
+  await d.getByRole('button', { name: 'Customize my résumé' }).click();
+  const beside = d.getByRole('group', { name: 'Beside the posting' });
+  await beside.getByText(/ask more of Conscientiousness/).waitFor({ timeout: 30_000 });
+  await beside.getByText('“Plan and organize the work of the support desk”').waitFor();
+  await beside.getByText(/only where it is true of you/).waitFor();
+  await accessible(page, 'Customize résumé, beside the posting');
+  if (shots) { await beside.scrollIntoViewIfNeeded(); await d.screenshot({ path: path.join(shots, 'beside.png') }); }
+  const before = asked.length;
+  assert.equal(asked[0].wish, undefined);
+  await beside.getByRole('button', { name: 'Ask for a new one with this' }).click();
+  const wish = d.getByRole('textbox', { name: 'Anything it should bring out?' });
+  assert.match(await wish.inputValue(), /^Show more of my planning and structure.*, where my résumés say it\.$/);
+  assert.equal(asked.length, before, 'nothing is sent until you press the button');
+  await d.getByRole('button', { name: 'Customize my résumé' }).click();
+  await beside.waitFor({ timeout: 30_000 });
+  assert.match(asked[before].wish, /planning and structure/);
   clean(problems);
 });

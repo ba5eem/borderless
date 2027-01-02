@@ -546,6 +546,7 @@ What to change:
 - "track_record", if given, lists bullets of theirs that were sent before: "better" ones came before interviews more often than their others, "weaker" ones less often for this kind of job. Use it only to choose between bullets that fit this posting about equally well. Fit with the posting comes first, a weaker bullet stays if it is the best proof of something the posting asks for, and the record itself is never mentioned in the résumé.
 - Where the résumé shows something the posting asks for in other words, use the posting's words for it.
 - Show important skills in a bullet of the job where they were used, if the résumé says so, not only in the skills list.
+- "wish", if given, is what they would like the résumé to bring out. Meet it only by choosing, ordering and wording what the résumés already show. It is a preference, not a fact about them: never state it, and where the résumés show nothing of it, leave it.
 - Plain, specific bullets that start with a verb. No "I", no buzzwords, no praise.
 - Write in the language of the résumé. Dates look like "Mar 2022 - Present" where the résumé gives months.
 
@@ -572,17 +573,17 @@ const CUSTOM_SCHEMA = obj({
 export interface NamedText { name: string; text: string }
 /** An earlier draft, with what the scanner and the checks said about it. */
 export interface EarlierDraft { draft: ResumeParts; score: number | null; notes: string[]; not_in_resume: string[]; /** How many it takes, when that is more than wanted. */ pages?: number }
-export interface CustomizeAsk { title?: string | null; company?: string | null; posting: string; resumes: NamedText[]; track?: BulletRecord[]; earlier?: EarlierDraft | null; /** At most this many pages. */ pages?: number }
+export interface CustomizeAsk { title?: string | null; company?: string | null; posting: string; resumes: NamedText[]; track?: BulletRecord[]; earlier?: EarlierDraft | null; /** At most this many pages. */ pages?: number; /** What they would like it to bring out (#568). */ wish?: string }
 export interface CustomResume { resume: ResumeParts; missing: string[]; conflicts: string[]; usd: number }
 /** One draft. resumes: [{ name, text }], the main one first; track: what bullets.ts recordFor gives; earlier: { draft, score, notes, not_in_resume }? → { resume, missing, conflicts, usd } */
-export async function customizeResume(client: AiClient, { title, company, posting, resumes, track = [], earlier = null, pages }: CustomizeAsk, { signal }: AiOptions = {}): Promise<CustomResume> {
+export async function customizeResume(client: AiClient, { title, company, posting, resumes, track = [], earlier = null, pages, wish }: CustomizeAsk, { signal }: AiOptions = {}): Promise<CustomResume> {
   // Streamed only because a long answer can outlast a plain request; the whole of it is used at the end.
   const res = await client.messages.stream({
     model: SONNET, max_tokens: 32000,
     system: [{ type: 'text', text: CUSTOM_SYSTEM }, ...(pages ? [{ type: 'text', text: lengthRule(pages) }] : [])],
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: CUSTOM_SCHEMA } },
     // The résumés and the posting are the same in every round: cached, a later round pays a tenth for them.
-    messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ title, company, posting, resumes, ...(track.length ? { track_record: track } : {}) }), cache_control: { type: 'ephemeral' } },
+    messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ title, company, posting, resumes, ...(track.length ? { track_record: track } : {}), ...(wish ? { wish } : {}) }), cache_control: { type: 'ephemeral' } },
       ...(earlier ? [{ type: 'text', text: JSON.stringify({ earlier }) }] : [])] }],
   }, signal ? { signal } : undefined).finalMessage();
   const usd = cost(res.model, res.usage);

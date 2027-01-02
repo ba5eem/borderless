@@ -10,11 +10,12 @@ system takes one from outside without the employer's own key.
 ## What it does
 
 1. **Your résumé.** The one that fits is chosen: one made for the role, else the one of yours that names the most of the
-   skills asked for. Beside it are its ATS score for this posting (the scanner of Customize résumé, in the browser, free)
-   and its DISC reading. Where the words of the posting are not known (an employer with no job board), a link opens its
-   page and you paste them there, once for every window that needs them. *Build a résumé for this role* opens Customize résumé. The AI runs only when you press its button
-   there, because it costs money on your own key; what it makes is attached to the application by itself, unless you chose
-   another one since. A cover letter works the same way.
+   skills asked for. Beside it are its ATS score for this posting (the scanner of Customize résumé, in the browser, free),
+   its DISC reading, and which of the four the posting's own words ask more of than the résumé shows. Where the words of
+   the posting are not known (an employer with no job board), a link opens its page and you paste them there, once for
+   every window that needs them. *Build a résumé for this role* opens Customize résumé. The AI runs only when you press
+   its button there, because it costs money on your own key; what it makes is attached to the application by itself,
+   unless you chose another one since. A cover letter works the same way.
 2. **What the form asks.** The server reads the form, and each box that can be filled is. Your details (name, email,
    phone, links, where you live) come from what you typed once, else from your résumé and preferences, marked *Found*.
    A name or email typed into a form is kept in your details too. Work history, education and skills are not copied:
