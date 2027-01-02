@@ -11,7 +11,8 @@
 // A file is given to the page's own file input, and the page uploads it as if you had picked it.
 // Nothing here presses a button that sends, touches a CAPTCHA, or answers what the packet leaves out.
 
-import { sameValue, type FillReport, type Packet, type PacketField, type PacketFile } from '../../web/apply/packet.ts';
+import type { FillReport, Packet, PacketField, PacketFile } from '../../web/apply/packet.ts';
+import { DID_NOT_TAKE, NOT_THERE, NO_CHOICE, answers, choiceOf, fillOrder, reportOf, stillThere, tidy, type Took } from './match.ts';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 type Box = HTMLInputElement | HTMLTextAreaElement;
@@ -32,13 +33,8 @@ function attach(input: HTMLInputElement, f: PacketFile): boolean {
 }
 const key = (el: Element, k: string) => { for (const t of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(t, { key: k, code: k, bubbles: true, cancelable: true })); };
 const mouse = (el: Element, t: string) => el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window, button: 0 }));
-const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
-const list = (v: string | string[] | undefined) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
-const isPhone = (f: PacketField) => /(^|[^a-z])phone|telephone|mobile/i.test(`${f.name} ${f.label}`);
+const words = (el: Element | null | undefined) => tidy(el?.textContent);
 
-/** null: it took. Else why not, in words. */
-type Took = string | null;
-const NOT_THERE = 'This box is not on the page', NO_CHOICE = 'The page does not offer this choice', DID_NOT_TAKE = 'The page did not keep it';
 /** Both forms take where you live only as a place chosen from a list they look up as you type. Which place is yours to choose. */
 const PLACE = 'The form takes a place only from its own list: pick it on the page';
 
@@ -68,8 +64,8 @@ async function greenhouseField(f: PacketField): Promise<Took> {
   const el = document.getElementById(f.name) ?? document.getElementById(`${f.name}[]`);
   if (!el) return NOT_THERE;
   if (f.file) return el instanceof HTMLInputElement && el.type === 'file' ? (attach(el, f.file) ? null : DID_NOT_TAKE) : NOT_THERE;
-  if (el instanceof HTMLFieldSetElement) return ghBoxes(el, list(f.value));
-  if (el instanceof HTMLInputElement && el.getAttribute('role') === 'combobox') { for (const w of list(f.value)) { const r = await ghChoose(el, w); if (r) return r; } return null; }
+  if (el instanceof HTMLFieldSetElement) return ghBoxes(el, answers(f.value));
+  if (el instanceof HTMLInputElement && el.getAttribute('role') === 'combobox') { for (const w of answers(f.value)) { const r = await ghChoose(el, w); if (r) return r; } return null; }
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || Array.isArray(f.value)) return NOT_THERE;
   type(el, f.value ?? '');
   return null;
@@ -77,8 +73,8 @@ async function greenhouseField(f: PacketField): Promise<Took> {
 /** After the page has drawn again: is what was typed still there? */
 function greenhouseKept(f: PacketField): Took {
   const el = document.getElementById(f.name);
-  if (f.file || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.getAttribute('role') === 'combobox' || typeof f.value !== 'string') return null;
-  return sameValue(el.value, f.value, isPhone(f)) ? null : DID_NOT_TAKE;
+  if (f.file || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.getAttribute('role') === 'combobox') return null;
+  return stillThere(el.value, f);
 }
 
 // ---------- Lever ----------
@@ -95,13 +91,13 @@ async function leverField(f: PacketField): Promise<Took> {
   if (f.file) { if (!(el instanceof HTMLInputElement) || el.type !== 'file') return NOT_THERE; if (!attach(el, f.file)) return DID_NOT_TAKE; await leverRead(); return null; }
   if (f.name === 'location') return PLACE;
   if (el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox')) {
-    const boxes = els.filter((x): x is HTMLInputElement => x instanceof HTMLInputElement), of = (w: string) => boxes.find((b) => b.value === w || words(b.closest('label')) === w);
-    for (const w of list(f.value)) { const b = of(w); if (!b) return NO_CHOICE; if (!b.checked) b.click(); }
-    return list(f.value).every((w) => of(w)?.checked) ? null : DID_NOT_TAKE;
+    const boxes = els.filter((x): x is HTMLInputElement => x instanceof HTMLInputElement), of = (w: string) => choiceOf(boxes.map((box) => ({ box, text: words(box.closest('label')), value: box.value })), w)?.box;
+    for (const w of answers(f.value)) { const b = of(w); if (!b) return NO_CHOICE; if (!b.checked) b.click(); }
+    return answers(f.value).every((w) => of(w)?.checked) ? null : DID_NOT_TAKE;
   }
   if (Array.isArray(f.value)) return NOT_THERE;
   if (el instanceof HTMLSelectElement) {
-    const o = [...el.options].find((x) => words(x) === f.value || x.value === f.value);
+    const o = choiceOf([...el.options].map((x) => ({ text: words(x), value: x.value })), f.value);
     if (!o) return NO_CHOICE;
     el.value = o.value; el.dispatchEvent(new Event('change', { bubbles: true }));
     return null;
@@ -112,25 +108,22 @@ async function leverField(f: PacketField): Promise<Took> {
 }
 function leverKept(f: PacketField): Took {
   const el = named(f.name)[0];
-  if (f.file || f.name === 'location' || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || ['radio', 'checkbox', 'file'].includes(el.type) || typeof f.value !== 'string') return null;
-  return sameValue(el.value, f.value, isPhone(f)) ? null : DID_NOT_TAKE;
+  if (f.file || f.name === 'location' || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || ['radio', 'checkbox', 'file'].includes(el.type)) return null;
+  return stillThere(el.value, f);
 }
 
 /** Is the form of this hiring system on the page yet? */
 export const formIsThere = (system: Packet['system']) => (system === 'greenhouse' ? !!document.getElementById('first_name') : !!document.querySelector('form input[name="name"], form input[name="email"]'));
 
 /**
- * Fills what the packet holds and reads each box back. Files go first: a form may read a résumé and
- * write into the other boxes, and your own values must be the last word. A box that throws is said
- * to have failed, and the others go on.
+ * Fills what the packet holds, files first (fillOrder), and reads each box back. A box that throws is
+ * said to have failed, and the others go on.
  */
 export async function fillForm(p: Packet): Promise<FillReport> {
   const [one, kept] = p.system === 'greenhouse' ? [greenhouseField, greenhouseKept] : [leverField, leverKept];
-  const order = [...p.fields.filter((f) => f.file), ...p.fields.filter((f) => !f.file)], why = new Map<PacketField, Took>();
+  const order = fillOrder(p.fields), why = new Map<PacketField, Took>();
   for (const f of order) { try { why.set(f, await one(f)); } catch (err) { console.warn(err); why.set(f, DID_NOT_TAKE); } }
   await sleep(700);
   for (const f of order) if (why.get(f) === null) why.set(f, kept(f));
-  return { key: p.key, at: new Date().toISOString(), left: p.left,
-    filled: p.fields.filter((f) => why.get(f) === null).map((f) => f.label),
-    failed: p.fields.filter((f) => why.get(f)).map((f) => ({ label: f.label, why: why.get(f)! })) };
+  return reportOf(p, why, new Date().toISOString());
 }

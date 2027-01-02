@@ -15,6 +15,7 @@ declare const chrome: {
     /** Without a permission for it the tab's address is not there, and it is not asked for. */
     query(options: { active: boolean; currentWindow: boolean }): Promise<ChromeTab[]>;
     create(options: { url: string; openerTabId?: number; index?: number }): Promise<ChromeTab>;
+    remove(tabId: number): Promise<void>;
     sendMessage(tabId: number, message: unknown): Promise<unknown>;
     onRemoved: { addListener(fn: (tabId: number) => void): void };
   };
