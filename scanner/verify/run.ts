@@ -13,7 +13,6 @@ import { investigation, live, proof } from './evidence.ts';
 import { investigate, config, SYSTEM, TOOLS, MODEL } from './agent.ts';
 import type { AskOptions } from '../loop/agent.ts';
 import type { EvalRow, NewRow, RunRow } from '../loop/log.ts';
-import type { Mode } from '../loop/switch.ts';
 import type { Verdict } from './agent.ts';
 import type { Page, Postings, Source } from './evidence.ts';
 import type { Pulse } from '../../web/types.ts';

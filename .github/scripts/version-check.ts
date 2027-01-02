@@ -3,7 +3,8 @@
 // branch's: MAJOR when it breaks saved data or links, MINOR for something new that a
 // job seeker would use, PATCH for everything else
 // (docs/RELEASE.md). Run with the base commit: node .github/scripts/version-check.ts <base-sha>.
-// Changes to tests, docs, CI or the iOS app (which has its own version) need no bump.
+// Changes to tests, docs, CI or the iOS app (which has its own version) need no bump, nor does a tool that only
+// development uses (devDependencies): servers run without them.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,6 +12,14 @@ import { bump, readVersion } from '../../scripts/bump-version.ts';
 
 /** Paths that ship in the web app or the server: changing one is a release. */
 export const APP = /^(web\/|scanner\/src\/|scanner\/db\/|scanner\/package(-lock)?\.json$|data\/|companies\.json$)/;
+
+const PACKAGES = ['scanner/package.json', 'scanner/package-lock.json'];
+/** What a server gets from scanner/package.json or its lockfile: everything but the tools for development and the names of the scripts. Pure. */
+export function shipped(text: string): string {
+  const { devDependencies: _dev, scripts: _scripts, packages, ...rest } = JSON.parse(text) as Record<string, unknown> & { packages?: Record<string, Record<string, unknown>> };
+  const kept = Object.entries(packages ?? {}).filter(([, p]) => !p.dev).map(([name, { devDependencies: _, ...p }]) => [name, p]);
+  return JSON.stringify([rest, kept]);
+}
 
 /** What is wrong with the bump, or null. Pure: base and head are web/version.js's text. */
 export function problem(changed: string[], base: string, head: string) {
@@ -34,7 +43,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const baseSha = process.argv[2];
   if (!baseSha) { console.log('No base commit (not a pull request): nothing to check.'); process.exit(0); }
   const git = (...a: string[]) => execFileSync('git', a, { encoding: 'utf8' });
-  const changed = git('diff', '--name-only', `${baseSha}...HEAD`).split('\n').filter(Boolean);
+  const changed = git('diff', '--name-only', `${baseSha}...HEAD`).split('\n').filter(Boolean)
+    .filter((f) => { if (!PACKAGES.includes(f)) return true; try { return shipped(git('show', `${baseSha}:${f}`)) !== shipped(fs.readFileSync(f, 'utf8')); } catch { return true; } });
   let base: string;
   try { base = git('show', `${baseSha}:web/version.js`); } catch { console.log('The base has no web/version.js: nothing to check.'); process.exit(0); }
   const p = problem(changed, base, fs.readFileSync('web/version.js', 'utf8'));

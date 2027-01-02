@@ -6,5 +6,5 @@
     "types": ["node"],
     "paths": { "@anthropic-ai/sdk": ["./scanner/node_modules/@anthropic-ai/sdk"], "esbuild": ["./scanner/node_modules/esbuild"], "typescript": ["./scanner/node_modules/typescript"] }
   },
-  "include": ["scanner/test", "scanner/browser", "scanner/evals", "scanner/loop", "scanner/verify", "scanner/vendor-sdk.ts", "scripts", ".github/scripts", "ios/scripts"]
+  "include": ["scanner/test", "scanner/browser", "scanner/evals", "scanner/loop", "scanner/verify", "scanner/vendor-sdk.ts", "scanner/vendor-pdfjs.ts", "scripts", "mcp", "extension/src/chrome.d.ts", ".github/scripts", "ios/scripts"]
 }

@@ -22,7 +22,7 @@ import { packAsks } from '../../web/asks.ts';
 import { SKILLS } from '../../web/skillwords.ts';
 import type { FormRef } from './ats/forms.ts';
 import type {
-  Article, CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, JobFacts, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
+  Article, CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
   OpenList, OpenRow, PostedSource, PostingBrief, PostingDetail, PostingText, Pulse, PulseCompany, ReachCounts, Startup, UntrackedRoles, UsCitizen, Workplace, WorldwideLabel,
 } from '../../web/types.ts';
 import type { CompanyRow, PageRoleRow, Queryable, SeedCompany, SeedEvidence, StartupResearch, UsCitizenResearch, WorldwideHiring } from './types.ts';

@@ -1,8 +1,10 @@
 name: Tests
 # Every pull request and every push to main (#145; a push to a pull request runs once, not twice, #383): the scanner suite on PostgreSQL on each supported
 # Node, a clean install and an upgrade from the previous schema, and the browser journeys on a
-# synthetic fixture. No step reaches a job board, Claude, GitHub's API or any other third party:
-# the journeys refuse every request that is not to the local server. The iOS app's logic tests
+# synthetic fixture. No test reaches a job board, Claude, GitHub's API or any other third party:
+# the journeys refuse every request that is not to the local server. What the runs fetch is their
+# tools only: npm's packages by the lockfile, and Chromium with what it needs. Whether a package has
+# a known security problem is asked elsewhere (audit.yml), because a deploy waits for this run. The iOS app's logic tests
 # run with Swift on Linux here; its build and full tests in the Simulator are separate (ios.yml,
 # run by hand).
 on:
@@ -17,7 +19,6 @@ concurrency:
 env:
   # A superuser on a disposable server: the tests make and drop their own databases.
   DATABASE_URL: postgres://bl:bl@localhost:5432/borderless_test
-  PLAYWRIGHT_VERSION: 1.63.0
 
 jobs:
   version:
@@ -70,6 +71,12 @@ jobs:
       - name: Types
         working-directory: scanner
         run: npm run typecheck
+      - name: Lint (.oxlintrc.json)
+        working-directory: scanner
+        run: npm run lint
+      - name: The web app builds into dist/web, as on a server
+        working-directory: scanner
+        run: npm run build:web
       - name: Clean install migrates an empty database, and a second run changes nothing
         working-directory: scanner
         run: |
@@ -115,10 +122,9 @@ jobs:
       - name: Install from the lockfile
         working-directory: scanner
         run: npm ci --ignore-scripts
-      - name: Install Playwright ${{ env.PLAYWRIGHT_VERSION }} and Chromium
-        run: |
-          npm install -g --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
-          playwright install --with-deps chromium
+      - name: Install the Chromium of the lockfile's Playwright
+        working-directory: scanner
+        run: npx --no-install playwright install --with-deps chromium
       - name: Journeys at 390, 820, 1100 and 1400 px
         working-directory: scanner
         env:
