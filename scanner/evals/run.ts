@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Measures the prompts in web/claude.ts on cases with known answers (#300, docs/EVALS.md). It costs
 // money and never runs by itself:
-//   ANTHROPIC_API_KEY=… npm run eval -- --suite worldwide|fit|customize|cover|chat|all [--model id] [--cap 2] [--record]
+//   ANTHROPIC_API_KEY=… npm run eval -- --suite worldwide|fit|customize|cover|chat|all [--model id] [--cap 2] [--repeat 3] [--record]
 //   OPENAI_API_KEY=…    npm run eval -- --provider openai --suite fit
+//   npm run eval -- --report runs.jsonl      makes the tables of what --out kept; free
 //   npm run eval -- --check      says which suites have not passed since their prompt changed; free
 // It sends exactly what the site sends: the same functions, the same batches, the same checks after.
 
@@ -16,6 +17,7 @@ import { fit } from '../../web/customize.ts';
 import { askJob } from '../../web/chat/ai.ts';
 import { resumeText } from '../../web/resume-file.ts';
 import { digest } from '../../web/ats-worker.ts';
+import { itemAt } from '../src/sure.ts';
 import type { AiClient, AiMessage, AiOptions, AiParams, PaidError } from '../../web/claude.ts';
 import type { ModelSize, ProviderConfig, ProviderId } from '../../web/llm/providers.ts';
 import type { Tailored } from '../../web/customize.ts';
@@ -48,10 +50,14 @@ export interface SuiteResult {
   usd: number; calls: number; tokens: { in: number; out: number }; seconds: number; models: string[];
 }
 export interface SuiteOptions { cap: number; model?: string | null }
+/** One line of an --out file: a suite run once, with what it ran on. */
+export interface Kept extends SuiteResult { at: string; fingerprint: string; repeat: number; of: number }
+/** How one case did over the repeats. A case is counted once, however often it ran. */
+export interface Steady { id: string; must: boolean; ok: number; of: number; problems: string[] }
 /** The part of a client the suites use. */
 export type SuiteClient = Pick<AiClient, 'messages' | 'beta'>;
 /** passed.json: the last recorded pass of each suite. */
-export interface Pass { fingerprint: string; at: string; passed?: number; total?: number; usd?: number; models?: string[] }
+export interface Pass { fingerprint: string; at: string; passed?: number; total?: number; usd?: number; models?: string[]; repeat?: number }
 export type Passed = Partial<Record<Suite, Pass>>;
 
 const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -222,6 +228,49 @@ export async function runSuite(suite: Suite, client: SuiteClient, { cap, model =
     usd: Math.round(kit.m.usd * 1e6) / 1e6, calls: kit.m.calls, tokens: { in: kit.m.in, out: kit.m.out }, seconds: Math.round(kit.m.ms / 100) / 10, models: [...kit.m.models] };
 }
 
+// ---------- the same cases again ----------
+
+/** Runs a suite `repeat` times under one cap. What is done after each run is handed to `each`, so a stop later loses nothing. */
+export async function repeatSuite(suite: Suite, client: SuiteClient, { cap, model = null, repeat = 1, each = () => {} }: SuiteOptions & { repeat?: number; each?: (r: SuiteResult, i: number) => void }): Promise<SuiteResult[]> {
+  const runs: SuiteResult[] = [];
+  while (runs.length < repeat) {
+    const r = await runSuite(suite, client, { cap: cap - runs.reduce((s, x) => s + x.usd, 0), model });
+    runs.push(r); each(r, runs.length);
+    if (r.stopped) break; // the cap, the key or the service: the next run would end the same way
+  }
+  return runs;
+}
+/** How often each case passed. Only what really ran counts: a run that was stopped adds the cases it got to. */
+export function steadiness(runs: Pick<SuiteResult, 'cases'>[]): Steady[] {
+  const by = new Map<string, Steady>();
+  for (const c of runs.flatMap((r) => r.cases)) {
+    const s = by.get(c.id) ?? { id: c.id, must: c.must, ok: 0, of: 0, problems: [] };
+    s.of++; if (c.ok) s.ok++; s.problems.push(...c.problems.filter((p) => !s.problems.includes(p)));
+    by.set(c.id, s);
+  }
+  return [...by.values()];
+}
+/** Repeats pass when every single run does. */
+export const allPass = (runs: SuiteResult[], repeat: number) => runs.length === repeat && runs.every((r) => r.pass);
+export function steadySummary(runs: SuiteResult[]): string {
+  const all = steadiness(runs), some = all.filter((c) => c.ok && c.ok < c.of), never = all.filter((c) => !c.ok);
+  const line = (c: Steady) => `  ${c.ok} of ${c.of}  ${c.id}${c.must ? ' (must)' : ''}: ${c.problems.join('; ')}`;
+  return [`${itemAt(runs, 0).suite}, ${runs.length} runs of the same ${itemAt(runs, 0).total} cases: ${runs.map((r) => (r.stopped ? `${r.passed} then stopped` : r.passed)).join(', ')} passed`,
+    some.length ? `  Unstable, so one run says little about them:\n${some.map(line).join('\n')}` : '  No case changed between runs.',
+    ...(never.length ? [`  Failed every time:\n${never.map(line).join('\n')}`] : [])].join('\n');
+}
+/** The tables for docs/ai-infrastructure/evals.md, from the lines --out kept. Lines of another prompt, model or day are not added up. */
+export function report(lines: Kept[]): string {
+  const groups = Map.groupBy(lines, (l) => [l.suite, l.models.join('+') || 'no answer', l.fingerprint, l.at].join(' · '));
+  const rows = [...groups.values()].map((g) => {
+    const f = itemAt(g, 0), all = steadiness(g), must = all.filter((c) => c.must), sum = (k: 'usd' | 'calls' | 'seconds') => g.reduce((s, x) => s + x[k], 0), ran = g.reduce((s, x) => s + x.cases.length, 0);
+    return `| ${f.at.slice(0, 10)} | ${f.suite} | ${f.models.join(', ') || 'no answer'} | ${g.map((x) => `${x.passed} of ${x.total}${x.stopped ? ' (stopped)' : ''}`).join(', ')} | ${must.filter((c) => c.ok === c.of).length} of ${must.length} | ${g.length > 1 ? all.filter((c) => c.ok && c.ok < c.of).length : 'not measured'} | ${ran ? `$${(sum('usd') / ran).toFixed(5)}` : 'not measured'} | ${sum('calls') ? (sum('seconds') / sum('calls')).toFixed(1) : 'not measured'} | $${sum('usd').toFixed(4)} | ${g.length === f.of && g.every((x) => x.pass) ? 'yes' : 'no'} | ${f.fingerprint} |`;
+  });
+  const bad = [...groups.values()].flatMap((g) => steadiness(g).filter((c) => c.ok < c.of).map((c) => `| ${itemAt(g, 0).suite} | ${itemAt(g, 0).models.join(', ')} | ${c.id}${c.must ? ' (must)' : ''} | ${c.ok} of ${c.of} | ${c.problems.join('; ').replaceAll('|', '/')} | |`));
+  return ['| Day | Suite | Model | Passed, by run | `must` cases that always passed | Cases that changed between runs | Cost a case | Seconds a request | Cost | Passes | Version |', `|${'---|'.repeat(11)}`, ...rows,
+    ...(bad.length ? ['', '| Suite | Model | Case | Passed | What was wrong | Cause: case, prompt, model or judge |', `|${'---|'.repeat(6)}`, ...bad] : []), '', `Total: $${lines.reduce((s, x) => s + x.usd, 0).toFixed(4)}`].join('\n');
+}
+
 // ---------- which version of a prompt last passed ----------
 
 /** Changes with the prompt, the schema, the model, the settings or the cases: taken from the request itself. */
@@ -263,6 +312,9 @@ async function main(argv: string[]) {
     }
     return;
   }
+  if (o.report) { console.log(report(fs.readFileSync(String(o.report), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Kept))); return; }
+  const repeat = Number(o.repeat ?? 1);
+  if (!(Number.isInteger(repeat) && repeat > 0 && repeat <= 10)) throw new Error('--repeat is a whole number from 1 to 10');
   const suites = !o.suite || o.suite === 'all' ? SUITES : [o.suite as Suite];
   if (suites.some((s) => !SUITES.includes(s))) throw new Error(`--suite is one of ${SUITES.join(', ')}, all`);
   const provider = o.provider as ProviderId ?? 'anthropic', cap = Number(o.cap ?? 2);
@@ -279,16 +331,22 @@ async function main(argv: string[]) {
   if (provider !== 'anthropic') setActive(config);
   const client = await makeClient(key), swap = provider === 'anthropic' && typeof o.model === 'string' ? o.model : null;
   let spent = 0, failed = false;
+  const at = new Date().toISOString();
   const passed = readPassed();
   for (const s of suites) {
-    const r = await runSuite(s, client, { cap: cap - spent, model: swap });
-    spent += r.usd; failed ||= !r.pass;
-    console.log(summary(r));
-    if (typeof o.out === 'string') fs.appendFileSync(o.out, JSON.stringify(r) + '\n');
+    const print = await fingerprint(s);
+    const runs = await repeatSuite(s, client, { cap: cap - spent, model: swap, repeat, each: (r, i) => {
+      console.log(summary(r));
+      if (typeof o.out === 'string') fs.appendFileSync(o.out, JSON.stringify({ at, fingerprint: print, repeat: i, of: repeat, ...r } satisfies Kept) + '\n');
+    } });
+    if (repeat > 1) console.log(steadySummary(runs));
+    const usd = runs.reduce((n, r) => n + r.usd, 0), pass = allPass(runs, repeat), first = itemAt(runs, 0);
+    spent += usd; failed ||= !pass;
     // Only what the site itself sends can vouch for the site.
-    if (o.record && r.pass && provider === 'anthropic' && !swap) passed[s] = { fingerprint: await fingerprint(s), at: new Date().toISOString(), passed: r.passed, total: r.total, usd: r.usd, models: r.models };
+    if (o.record && pass && provider === 'anthropic' && !swap) passed[s] = { fingerprint: print, at, passed: Math.min(...runs.map((r) => r.passed)), total: first.total, usd, models: first.models, ...(repeat > 1 ? { repeat } : {}) };
   }
-  if (o.record) fs.writeFileSync(PASSED, JSON.stringify(passed, null, 1) + '\n');
+  // No pass, no file: an empty one would look like something had been recorded.
+  if (o.record && Object.keys(passed).length) fs.writeFileSync(PASSED, JSON.stringify(passed, null, 1) + '\n');
   console.log(`Total: $${spent.toFixed(4)} of $${cap.toFixed(2)}.`);
   if (failed) process.exitCode = 1;
 }

@@ -30,11 +30,13 @@ The runner calls the same functions as the site, with the same batch sizes, and 
 |---|---|
 | `--suite` | `worldwide`, `fit`, `customize`, `cover`, `chat` or `all` |
 | `--cap 2` | The most to spend, in dollars, over all suites. A request that could pass it is not sent |
+| `--repeat 3` | Run every suite that often, 1 to 10 times, under the same cap. Says for each case how often it passed. A case still counts once, and the suite passes only if every run does |
 | `--model <id>` | Try another model |
 | `--provider openai` | Another service: `openai`, `gemini`, `openrouter` or `ollama`, with its key in `OPENAI_API_KEY` and so on |
 | `--price 1,5` | Dollars per million tokens in and out, for a model Borderless has no price for. Without it such a model is refused, because the cap could not hold |
 | `--record` | Note a pass in `scanner/evals/passed.json`. Only for the models the site uses |
-| `--out runs.jsonl` | Add the full results to a file |
+| `--out runs.jsonl` | Add the full results of every run to a file, failures included, each as soon as it is done |
+| `--report runs.jsonl` | Make the tables of such a file: passed of total for each run, `must` cases, cases that changed, cost a case, seconds a request, and what was wrong. Free |
 | `--check` | Say which suites need a run. Free |
 
 It prints the pass rate, what was wrong with each failed case, cost, tokens and seconds a request. For `customize` it also prints how many points the ATS score rose and how many made-up things the code had to catch; for `cover`, how much the code flagged or took out.
@@ -45,4 +47,34 @@ It prints the pass rate, what was wrong with each failed case, cost, tokens and 
 
 ## Results so far
 
-None. The suites have been tested with stand-in answers, not yet with a real key, so `passed.json` does not exist and every suite is flagged. The first real run may show that a case is wrong and not the prompt: fix the case, and say why in the commit.
+None. The suites have been tested with stand-in answers, not yet with a real key, so `passed.json` does not exist and every suite is flagged.
+
+### The first real run
+
+Decided before it, so that the results cannot change the rules. All of it together may cost $10 at most.
+
+1. Everything, three times, as the site asks it. Commit the file as it is, before any fix.
+
+   ```bash
+   cd scanner && ANTHROPIC_API_KEY=your-key npm run eval -- --suite all --repeat 3 --cap 6 --record --out evals/results/first.jsonl
+   ```
+
+2. `npm run eval -- --report evals/results/first.jsonl` makes the tables. Note the cause of each failure in the last column: the case, the prompt, the model or the judge.
+3. A wrong case is fixed first, in a commit of its own that says why. Prompt fixes come after, each with a run before and after.
+4. The two that run in bulk, on other models. `worldwide` already uses the cheapest Claude model there is a price for, so it is compared with a stronger one only.
+
+   ```bash
+   cd scanner && ANTHROPIC_API_KEY=your-key npm run eval -- --suite fit --repeat 3 --cap 1 --model claude-haiku-5-5 --out evals/results/models.jsonl
+   ```
+
+   ```bash
+   cd scanner && ANTHROPIC_API_KEY=your-key npm run eval -- --suite fit --repeat 3 --cap 2 --model claude-opus-5-5 --out evals/results/models.jsonl
+   ```
+
+   ```bash
+   cd scanner && ANTHROPIC_API_KEY=your-key npm run eval -- --suite worldwide --repeat 3 --cap 1 --model claude-sonnet-5-5 --out evals/results/models.jsonl
+   ```
+
+5. A model is changed only if it passes in every run where the present one fails, or passes as well for less. Otherwise it stays.
+
+**What the numbers will not say.** The cases are few, made up, and written by one author. Passing means the known mistakes are not back. It says little about other wording.

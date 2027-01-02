@@ -15,10 +15,14 @@
         </ol>
         <p>Some cases are marked <code>must</code>, among them every posting with planted instructions. One of those failing fails the suite, whatever the rest did.</p>
 
+        <p><strong>The same cases again.</strong> A model does not always answer the same. <code>--repeat 3</code> runs a suite three times under one cap and says for each case how often it passed. A case still counts once: 40 cases run three times are 40 cases, not 120. The suite passes only if all three runs do.</p>
+
         <h3 id="evals-transfer">Knowledge transfer</h3>
         <h4>Run them</h4>
         <pre tabindex="0"><code>cd scanner
-ANTHROPIC_API_KEY=your-key npm run eval -- --suite worldwide --cap 1</code></pre>
+ANTHROPIC_API_KEY=your-key npm run eval -- --suite worldwide --repeat 3 --cap 1 --out runs.jsonl
+npm run eval -- --report runs.jsonl</code></pre>
+        <p>The second command is free. It makes the tables from the file, so nobody copies numbers by hand.</p>
         <p>They cost money, so nothing runs them by itself. The key stays in your shell. Every option is in <a href="https://github.com/ba5eem/borderless/blob/main/docs/EVALS.md">the document</a>.</p>
         <h4>A case fails. What is wrong?</h4>
         <div class="scroll" tabindex="0"><table>
@@ -37,7 +41,7 @@ ANTHROPIC_API_KEY=your-key npm run eval -- --suite worldwide --cap 1</code></pre
         </ul>
 
         <h3 id="evals-evidence">Engineering evidence</h3>
-        <p><strong>The five prompt suites: not run with a real key</strong> as of 2027-01-02. Nobody knows their pass rate, so none is shown.</p>
+        <p><strong>The five prompt suites: not run with a real key</strong> as of 2027-01-02. Nobody knows their pass rate, so none is shown. The rules for the first run, with a limit of $10, were <a href="https://github.com/ba5eem/borderless/blob/main/docs/EVALS.md">written down before it</a>.</p>
         <p>The six job board cases have run. On 2026-12-31 they were put to a large, a middle and a small model of the same family, and the results are in the <a href="https://github.com/ba5eem/borderless/blob/loop-log/runs.jsonl">public log</a>:</p>
         <div class="scroll" tabindex="0"><table>
           <tr><th>Model</th><th>Passed</th><th>Cost</th><th>Run</th></tr>
@@ -47,6 +51,7 @@ ANTHROPIC_API_KEY=your-key npm run eval -- --suite worldwide --cap 1</code></pre
         </table></div>
         <ul>
           <li><strong>Decision from that table:</strong> the middle model. The small one is ten times cheaper, and missed a board that had moved. It also failed the case with planted instructions, by answering “unsure” and not by obeying them.</li>
+          <li><strong>Decision: repeats pass only if every run passes.</strong> The other way was the majority, as the agents’ cases do it. Here a case that fails one time in three would fail for one visitor in three.</li>
           <li><strong>Lesson.</strong> Six cases can rule a model out. They cannot prove one good.</li>
         </ul>
         <p class="note">The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/evals.md">the evidence log</a>.</p>
