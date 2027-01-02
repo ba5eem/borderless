@@ -15,6 +15,7 @@ import { exclusionReason, exclusions } from '../src/curate.ts';
 import { createServer } from '../src/server.ts';
 import { createAuth, rateLimiter } from '../src/auth.ts';
 import { createAdmin, type Admin } from '../src/admin.ts';
+import { companyEvidence } from '../../web/evidence.ts';
 import { failureCause, candidateState, evidenceProblem } from '../src/review.ts';
 import type { BoardOverride, JobBoards, Pool, SeedCompany } from '../src/types.ts';
 
@@ -40,11 +41,27 @@ test('a research find is confirmed only by its own site', () => {
 });
 
 test('weak worldwide evidence', () => {
-  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2021-05-01' } }), 'Evidence older than 2024');
-  assert.equal(evidenceProblem({ worldwide_hiring: {} }), 'Undated evidence');
-  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2025-01-01' }, data_quality_flags: ['large_enterprise_remote_roles_often_country_specific'] }), 'Sources disagree');
-  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2025-01-01' } }), null);
-  assert.equal(evidenceProblem({ worldwide_hiring: { owner_check: { on: '2026-12-01' } } }), null, 'the owner checked it');
+  const today = '2027-01-02';
+  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2021-05-01' } }, today), 'Evidence two years old or older');
+  assert.equal(evidenceProblem({ worldwide_hiring: {} }, today), 'Undated evidence');
+  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2026-01-01' }, data_quality_flags: ['large_enterprise_remote_roles_often_country_specific'] }, today), 'Sources disagree');
+  assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: '2026-01-01' } }, today), null);
+  assert.equal(evidenceProblem({ worldwide_hiring: { owner_check: { on: '2026-12-01' } } }, today), null, 'the owner checked it');
+});
+
+test('what the site shows as stale is in the owner’s queue, whatever the year (#551)', () => {
+  const day = (n: number) => new Date(Date.UTC(2023, 0, 1) + n * 86_400_000).toISOString().slice(0, 10);
+  for (const today of ['2026-12-31', '2027-01-02', '2028-02-29', '2031-07-15']) {
+    for (let n = 0; n < 3200; n += 1) {
+      const d = day(n);
+      for (const updated of d.endsWith('-01') ? [d, d.slice(0, 7)] : [d]) {
+        const shown = companyEvidence({ status: 'source_verified_worldwide', updated }, today).age === 'stale';
+        assert.equal(evidenceProblem({ worldwide_hiring: { source_last_updated: updated } }, today) !== null, shown, `${updated} on ${today}`);
+      }
+    }
+  }
+  const age = (updated: string) => companyEvidence({ status: 'source_verified_worldwide', updated }, '2027-01-02').age;
+  assert.deepEqual(['2024-06-01', '2025-01-01', '2025-01-03', '2026-01-10'].map(age), ['stale', 'stale', 'aging', 'fresh']);
 });
 
 test('approved research finds follow curation; owner additions and unreviewed imports stay', () => {
@@ -91,7 +108,7 @@ before(async () => {
   await migrate(db);
   seed = [
     { id: 'acme', name: 'Acme', website: 'https://acme.test', worldwide_hiring: { status: 'source_verified_worldwide', confidence: 'low', source_last_updated: '2021-03-01', evidence: [{ url: 'https://list.test/acme', source_name: 'A list' }] } },
-    { id: 'beta', name: 'Beta', website: 'https://beta.test', worldwide_hiring: { status: 'requires_verification', confidence: 'medium', source_last_updated: '2025-06-01' } },
+    { id: 'beta', name: 'Beta', website: 'https://beta.test', worldwide_hiring: { status: 'requires_verification', confidence: 'medium', source_last_updated: new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10) } },
   ];
   jobBoards = { acme: { checked_on: '2026-12-15', boards: [{ platform: 'greenhouse', token: 'acme' }] }, beta: { checked_on: '2026-12-15', boards: [{ platform: 'lever', token: 'beta' }] } };
   // What each employer's own site shows, by host; a missing host cannot be reached.
@@ -248,7 +265,7 @@ test('a culture link that worked again and breaks once more is back in the queue
 test('the queue: inspect, correct, defer, recheck; a failed recheck keeps the last good board (#162)', { skip }, async () => {
   const owner = await signIn();
   const q = (await call('GET', '/api/admin/review', { cookie: owner })).json;
-  const ev = q.groups.find((g: any) => g.kind === 'evidence' && g.cause === 'Evidence older than 2024');
+  const ev = q.groups.find((g: any) => g.kind === 'evidence' && g.cause === 'Evidence two years old or older');
   assert.ok(ev.items.some((i: any) => i.key === 'evidence:acme'));
   assert.ok(!q.groups.some((g: any) => g.items.some((i: any) => i.key === 'evidence:beta')), 'dated evidence is fine');
   assert.ok(q.measures.active >= 2 && q.measures.dated >= 1);

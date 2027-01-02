@@ -1,6 +1,7 @@
 // How long ago a role was posted, for the filters that ask it (#512). The employer's own day first; one counted back
 // from "Posted 3 days ago" counts too; with neither, the day Borderless first saw the role, where that was after the
-// first read of its board. A role that was already there then has no known age, and no filter takes it for new.
+// first read of its board. A role that was already there then has no known age, and no filter takes it for new; nor one
+// of which that is not known.
 
 import type { Day } from './types.ts';
 
@@ -24,3 +25,8 @@ export function ageShows(r: Aged, age: string, today: Day = new Date().toISOStri
   const days = daysOld(r, today);
   return days !== null && days <= Number(age);
 }
+
+/** From this many years on, a source about where a company hires is stale: on the site (evidence.ts) and in the owner's review queue (scanner/src/review.ts, #551). */
+const STALE_YEARS = 2;
+/** The newest day that is stale on `asOf`. A source's own day, or its month, is compared with it as text. */
+export const staleUpTo = (asOf: Day): Day => new Date(Date.parse(asOf) - STALE_YEARS * 365.25 * DAY).toISOString().slice(0, 10);

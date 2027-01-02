@@ -20,6 +20,7 @@ import { safeJson } from './facts.ts';
 import { isHomepage } from './pageroles.ts';
 import { BLOCKED } from './curate.ts';
 import { scanDay } from './scan.ts';
+import { staleUpTo } from '../../web/age.ts';
 import { getHtml, pool } from './http.ts';
 import { REASONS as REPORT_REASONS } from './reports.ts';
 import type { NewCompanyInput, WorldwideInput } from './admin.ts';
@@ -147,7 +148,6 @@ const RETRY_DAYS = [1, 3, 7, 14];
 // after it was cut off by a restart, and is started again (#379).
 const CHECK_MINUTES = 30;
 const MAX_DEFER_DAYS = 180;
-const FRESH_FROM = '2024-01-01';
 // Flags that say the sources disagree about where the company hires.
 const CONFLICT_FLAGS = new Set([
   'worldwide_region_but_source_policy_is_hybrid_review_needed',
@@ -185,13 +185,13 @@ export function candidateState(entry: BoardEntry): 'confirmed' | 'guess' | 'unre
   return 'no_source';
 }
 
-/** Why a company's worldwide evidence is weak, or null when it is fine (#162). */
-export function evidenceProblem(seed: Pick<SeedCompany, 'worldwide_hiring' | 'data_quality_flags'> | null | undefined) {
+/** Why a company's worldwide evidence is weak, or null when it is fine (#162). Stale is what the site shows as stale (#551). */
+export function evidenceProblem(seed: Pick<SeedCompany, 'worldwide_hiring' | 'data_quality_flags'> | null | undefined, today: Day) {
   const wh = seed?.worldwide_hiring ?? {};
   if (wh.owner_check) return null;
   if ((seed?.data_quality_flags ?? []).some((f) => CONFLICT_FLAGS.has(f))) return 'Sources disagree';
   if (!wh.source_last_updated) return 'Undated evidence';
-  if (String(wh.source_last_updated) < FRESH_FROM) return 'Evidence older than 2024';
+  if (String(wh.source_last_updated) <= staleUpTo(today)) return 'Evidence two years old or older';
   return null;
 }
 
@@ -438,7 +438,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
     ]);
     const co = new Map(cos.rows.map((c) => [c.id, c]));
     const ref = (id: string): CompanyRef => { const c = co.get(id); return c ? { id, name: c.name, website: c.website } : { id, name: id }; };
-    const items: ReviewItem[] = [];
+    const items: ReviewItem[] = [], today = scanDay();
 
     for (const c of cands.rows) {
       const d = c.discovery ?? {};
@@ -465,7 +465,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
           title: c.name, detail: `Added ${s.added_by_owner}; ${c.open} open roles. Kept until you review it.`, sources: [{ label: 'Website', url: c.website }],
           since: s.added_by_owner, signature: 'import', weight: c.open });
       }
-      const why = evidenceProblem(s);
+      const why = evidenceProblem(s, today);
       if (why) {
         const wh = s.worldwide_hiring ?? {};
         items.push({ key: `evidence:${c.id}`, kind: 'evidence', companyId: c.id, company: ref(c.id), cause: why, title: c.name,
@@ -559,9 +559,9 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
     }
     const { rows: [m] } = await db.query<{ active: number; dated: number; undated: number }>(
       `SELECT count(*)::int AS active,
-              count(*) FILTER (WHERE seed#>>'{worldwide_hiring,owner_check}' IS NOT NULL OR seed#>>'{worldwide_hiring,source_last_updated}' >= $1)::int AS dated,
+              count(*) FILTER (WHERE seed#>>'{worldwide_hiring,owner_check}' IS NOT NULL OR seed#>>'{worldwide_hiring,source_last_updated}' > $1)::int AS dated,
               count(*) FILTER (WHERE seed#>>'{worldwide_hiring,source_last_updated}' IS NULL AND seed#>>'{worldwide_hiring,owner_check}' IS NULL)::int AS undated
-         FROM companies WHERE removed_at IS NULL`, [FRESH_FROM],
+         FROM companies WHERE removed_at IS NULL`, [staleUpTo(today)],
     );
     const { rows: [rec] } = await db.query<{ opened: number; resolved: number; recovered: number }>(
       `SELECT count(*)::int AS opened, count(*) FILTER (WHERE state = 'resolved')::int AS resolved,

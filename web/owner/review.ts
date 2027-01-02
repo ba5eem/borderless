@@ -170,7 +170,7 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
     h('h3', { class: 'h' }, `Review · ${num(m.open)}`),
     h('p', { class: 'mut hint' }, 'Research finds wait here, private, until you approve them: only one confirmed on its own site (a job board or careers page, even with no openings) can be approved. Below them: evidence to re-check, sources that keep failing, broken culture links and listing reports, most-read employers first. Nothing here is shown to visitors; reports are never closed on GitHub from here.'),
     h('p', { class: 'rv-meas' },
-      `Dated worldwide evidence (2024 or later, or checked by you): ${num(m.dated)} of ${num(m.active)} employers (${pct(m.dated, m.active)}%), ${num(m.undated)} undated · `,
+      `Dated worldwide evidence (less than two years old, or checked by you): ${num(m.dated)} of ${num(m.active)} employers (${pct(m.dated, m.active)}%), ${num(m.undated)} undated · `,
       `${num(m.open)} open, ${num(m.deferred)} deferred`,
       m.oldest ? ` · oldest open since ${day(m.oldest.openedAt)} (${m.oldest.title})` : '',
       ` · last 90 days: ${num(m.resolved90)} of ${num(m.opened90)} resolved (${pct(m.resolved90, m.opened90)}%), ${num(m.recovered90)} recovered by themselves`),

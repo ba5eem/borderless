@@ -50,6 +50,8 @@ export interface RoleAsks {
   reader: 'person' | 'ai' | 'email' | null;
   /** It was open when its board was first read, so how long it has been open is not known. */
   baseline: boolean;
+  /** There was no text to read, so nothing but the two beside this is known, and silence is no answer. The skills are the title's. */
+  unread?: boolean;
   /** Keys of skillwords.ts. */
   skills: string[];
 }
@@ -483,7 +485,7 @@ export interface OpenRole {
   limit: { where: string } | null;
   companies: string[];
   platform: string | null;
-  /** What it asks of you, or null when its text could not be read. */
+  /** What it asks of you (`unread`: it has no text); null when the server does not say. */
   asks?: RoleAsks | null;
 }
 export type OpenRoles = OpenRole[] & { pages: OpenList['pages'] };

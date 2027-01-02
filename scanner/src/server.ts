@@ -23,11 +23,12 @@ import { dataWatch, pulseCache, openCache, labelsCache, listPostings, newPosting
 import { formAnswers, type FormAnswers } from './ats/forms.ts';
 import { answerCache, companyAnswers } from './answers.ts';
 import { HISTORY_WINDOWS } from './intel.ts';
-import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter } from './auth.ts';
+import { createAuth, sessionCookie, cookieName, readCookie, rateLimiter, isToken, knownSessions } from './auth.ts';
 import { createAdmin, BadInput, NotFound, Conflict } from './admin.ts';
 import { ScanBusy } from './scan.ts';
 import { CONNECT } from '../../web/llm/providers.ts';
 import { isPrivateIp } from './http.ts';
+import { TooBusy } from './turns.ts';
 import { createMcp, MCP_BODY_LIMIT } from './mcp-server.ts';
 import { createReports, Unanswered, Unavailable } from './reports.ts';
 import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
@@ -256,6 +257,8 @@ export interface ServerOptions {
   /** Reading companies, roles and pictures, and the answers that cost the most, per visitor (#340). */
   readLimit?: ReturnType<typeof rateLimiter>;
   heavyLimit?: ReturnType<typeof rateLimiter>;
+  /** Cookies looked up in the database, per visitor (#532). A session that is known is not counted. */
+  sessionLimit?: ReturnType<typeof rateLimiter>;
   /** Reads an employer's application form (ats/forms.ts); a test gives its own. */
   forms?: FormAnswers;
   /** How long a change may go unseen (WATCH_MS in api.ts); 0 asks the database every time. */
@@ -270,7 +273,7 @@ interface SendOptions { type?: string; cache?: string; etag?: string; gz?: () =>
 interface ReviewAnswer { id?: string; key?: string; done?: unknown }
 type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown>;
 
-export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), forms = formAnswers(), watchMs, warm, draining = () => false }: ServerOptions = {}) {
+export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), sessionLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), forms = formAnswers(), watchMs, warm, draining = () => false }: ServerOptions = {}) {
   const watch = dataWatch(watchMs);
   const pulse = pulseCache(watch);
   const openList = openCache(watch);
@@ -291,6 +294,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     return hit.gz;
   };
   let signingIn = 0;
+  const sessions = knownSessions();
 
   // Once is enough: a database that is away for a moment later must not take every page down with it.
   let warmed = false, warming: Promise<unknown> | null = null;
@@ -341,10 +345,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       return page ? send(404, page.body, { type: page.type, gz: page.gz }) : send(404, 'Not found\n', { type: 'text/plain; charset=utf-8' });
     };
     const p = url.pathname;
+    const token = readCookie(req.headers.cookie, cookie);
     // Someone signed in may have just changed the data, through the other instance too: their answers are not kept ones.
-    const seen = { fresh: !!readCookie(req.headers.cookie, cookie) };
+    const seen = { fresh: false };
     // So the browser may not keep theirs either, or a correction would seem not to have worked (#485).
-    const kept = seen.fresh ? 'private, no-cache' : 'public, max-age=300';
+    const kept = token ? 'private, no-cache' : 'public, max-age=300';
     let m: RegExpExecArray | null;
     /**
      * Before an answer that is read from the database for this one request: not too many for one visitor (#340), and
@@ -354,11 +359,21 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     const mayRead = (limit: typeof readLimit) => {
       const ip = clientIp(req);
       if (!isPrivateIp(ip) && !limit(limitKey(ip))) throw new HttpError(429, 'Too many requests. Wait a minute.');
-      if (db.waitingCount >= MAX_WAITING) throw new HttpError(503, 'Too busy right now. Try again in a moment.');
+      notBusy();
     };
+    const notBusy = () => { if (db.waitingCount >= MAX_WAITING) throw new HttpError(503, 'Too busy right now. Try again in a moment.'); };
+    /** Who is signed in, always asked of the database, so a sign-out counts at once. Anyone can make up a cookie, so that is limited first (#532). */
+    const who = async (): Promise<Session | null> => {
+      if (isToken(token)) { if (sessions.has(token)) notBusy(); else mayRead(sessionLimit); }
+      const session = await auth.session(token);
+      if (isToken(token)) { if (session) sessions.keep(token); else sessions.drop(token); }
+      return session;
+    };
+    /** Whether to answer with the newest data: for a real session, not for any cookie of that name (#531). One that cannot be looked up now is answered as a visitor. */
+    const signedIn = async () => isToken(token) && (sessions.has(token) || !!(await who().catch(() => null)));
     const route = async () => {
       if (p.startsWith('/api/auth/') || p.startsWith('/api/admin/') || (p.startsWith('/api/research/') && p !== '/api/research/public') || p === '/api/reports' || p === '/api/issues') {
-        await ownerRoutes(req, p, send);
+        await ownerRoutes(req, p, send, token, who);
         if (req.method === 'POST' && p.startsWith('/api/admin/')) watch.stale(); // everyone here sees the owner's change at once
         return;
       }
@@ -384,8 +399,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         return send(h.status === 'failing' ? 503 : 200, { ...h, reports: { repo: reports.repo } });
       }
       if (p === '/api/build') return send(200, { build });
-      // Claiming to be signed in asks the database every time, so those are counted here too (#340).
-      if (seen.fresh && /^\/api\/(?:pulse|open|labels)$/.test(p)) mayRead(readLimit);
+      // For someone signed in the database is asked every time, so those are counted here too (#340).
+      if (/^\/api\/(?:pulse|open|labels)$/.test(p) && (seen.fresh = await signedIn())) mayRead(readLimit);
       if (p === '/api/pulse') {
         const { key, body } = await pulse(db, seen);
         // Browsers revalidate with the ETag: the data's key and the app's build, since a release
@@ -403,6 +418,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       if (/^\/api\/companies\/[^/]+\/history$/.test(p)) mayRead(heavyLimit);
       else if (/^\/api\/postings\/\d+\/form$/.test(p)) mayRead(heavyLimit);
       else if (/^\/api\/(?:companies|postings|careers-pages|news|issue-pictures|research)(?:\/|$)/.test(p)) mayRead(readLimit);
+      if (/^\/api\/(?:companies\/|postings\/untracked$)/.test(p)) seen.fresh = await signedIn();
       if (p === '/api/news') return send(200, await latestNews(db), { cache: 'public, max-age=300' });
       if (p === '/api/postings/untracked') { const d = (await lists(db, 'untracked', () => untrackedRoles(db), seen))!; return send(200, d.body, { gz: async () => d.gz, cache: 'public, max-age=300' }); }
       if (p === '/api/careers-pages') return send(200, await careersPages(db), { cache: 'public, max-age=300' });
@@ -466,7 +482,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       // web/owner/ and its built form hold owner-only tools (#94). Decided on the resolved file, so no spelling of
       // the URL gets around it. Without an owner session those files do not exist.
       if (f?.ownerOnly) {
-        const session = await auth.session(readCookie(req.headers.cookie, cookie));
+        // A cookie that may not be looked up now gets that answer too, unless it was a session a moment ago.
+        const session = await who().catch((err) => { if (err instanceof HttpError && !(isToken(token) && sessions.has(token))) return null; throw err; });
         if (session?.role !== 'owner') return notFound();
         return send(200, f.body, { type: f.type, gz: f.gz, cache: 'private, no-store' });
       }
@@ -481,11 +498,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
       // No free database connection in time, or a statement over its limit (#341): busy, not broken.
       const busy = (err as { code?: string }).code === '57014' || /^timeout exceeded when trying to connect|due to connection timeout$/.test((err as Error).message);
       const status = busy ? 503 : err instanceof HttpError ? err.status : err instanceof BadInput ? 400 : err instanceof NotFound ? 404
-        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unanswered ? 504 : err instanceof Unavailable ? 503 : 500;
+        : err instanceof Conflict || err instanceof ScanBusy ? 409 : err instanceof Unanswered ? 504 : err instanceof Unavailable || err instanceof TooBusy ? 503 : 500;
       if (status === 500 || busy) console.error(busy ? `Too busy for ${p}: ${(err as Error).message}` : err);
       if (res.headersSent) return res.destroy();
       if (status === 429) res.setHeader('retry-after', '60');
-      if (busy || (status === 503 && err instanceof HttpError)) res.setHeader('retry-after', '5');
+      if (busy || (status === 503 && (err instanceof HttpError || err instanceof TooBusy))) res.setHeader('retry-after', '5');
       try {
         await send(status, { error: busy ? 'Too busy right now. Try again in a moment.' : err instanceof ScanBusy ? 'A scan is already running' : status === 500 ? 'internal error' : (err as Error).message });
       } catch (again) {
@@ -540,12 +557,12 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
   }
 
   // ---------- owner sign-in and admin (milestone 6) ----------
-  async function ownerRoutes(req: IncomingMessage, p: string, send: Send) {
-    const token = readCookie(req.headers.cookie, cookie);
-    const session = await auth.session(token);
+  async function ownerRoutes(req: IncomingMessage, p: string, send: Send, token: string | null, who: () => Promise<Session | null>) {
     const write = req.method === 'POST';
     if (!write && req.method !== 'GET') throw new HttpError(405, 'method not allowed');
     if (write && !sameOrigin(req, secureCookie)) throw new HttpError(403, 'cross-site request refused');
+    // Signing in needs no session, and an old cookie must not stand in its way.
+    const session = p === '/api/auth/request' || p === '/api/auth/verify' ? null : await who();
     // Only someone signed in may send more than a form's worth, and only the owner may send labels.
     const body = write ? await readJson(req, p === '/api/admin/labels' && session?.role === 'owner' ? LABELS_BODY_LIMIT : p === '/api/issues' && session ? ISSUE_BODY_LIMIT : BODY_LIMIT) : null!; // read only when writing
     const clear = sessionCookie('', { secure: secureCookie, maxAge: 0 });
@@ -565,10 +582,11 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     if (p === '/api/auth/verify' && write) {
       const newToken = await signIn(req, () => auth.verifyCode(body.email, body.code, agentName(req.headers['user-agent'])));
       if (!newToken) throw new HttpError(400, 'That code is wrong or has expired.');
+      sessions.keep(newToken);
       return send(200, { signedIn: true }, { setCookie: sessionCookie(newToken, { secure: secureCookie }) });
     }
     if (p === '/api/auth/signout' && write) {
-      if (token) await auth.signOut(token);
+      if (session) { await auth.signOut(token); sessions.drop(token!); }
       return send(200, { signedIn: false }, { setCookie: clear });
     }
 
@@ -591,6 +609,7 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
     }
     if (p === '/api/auth/signout-everywhere' && write) {
       await auth.signOutEverywhere(session.userId);
+      sessions.clear();
       return send(200, { signedIn: false }, { setCookie: clear });
     }
     if (p === '/api/admin/overview' && !write) return send(200, await admin.overview());

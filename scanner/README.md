@@ -122,12 +122,12 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 |---|---|
 | `GET /api/pulse` | Every company with its facts from `companies.json`, how it is tracked (`board`, `page` or `none`), open roles, open roles by where they can be done from (`reach`), new and closed roles in 30 days, roles posted per month by department for 12 months, and new/closed per day for 14 days. One payload for the whole matrix; cached until the next scan finishes or the owner changes the list, with an ETag. |
 | `GET /api/companies/:id` | One company: its boards, careers page, open roles (with `new`/`reopened` state), roles closed in the last 30 days, and new/closed per day for 30 days. Kept in memory for a minute (`src/answers.ts`), as is its history. |
-| `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
+| `GET /api/postings?company=&since=YYYY-MM-DD&state=open\|closed\|all&limit=&before=` | Remote postings without descriptions, newest first, paged with `before=<id>` (the `next` field). `since` keeps postings opened, changed or reopened on or after that day. |
 | `GET /api/postings/:id` | One posting with its description and its event history. `tracked_until` is the day it was last seen when its board is not read any more (the employer moved): then it is neither open nor closed, but not known. |
-| `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory and cut-short reads are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
+| `GET /api/postings/new?since=<mark>&upto=<mark>&limit=` | Roles that opened or reopened after event mark `since` and are still open, oldest first, a batch at a time: keep `through` as the next mark, and pass `latest` as `upto` to page a stable snapshot. Initial inventory, cut-short reads and office or hybrid roles are left out. Without `since`, only `latest`; `after=<posting id>` converts the older mark. |
 | `GET /api/postings/untracked` | Every role whose board is not read any more, as `[id, day last seen]`. The same for everyone, so that the browser can look up saved roles itself: it never says which they are. Roles last seen more than 365 days ago are left out; a posting opened on its own still says it. Kept in memory for a minute. |
 | `GET /api/postings?ids=1,2,…` | Up to 100 postings by id with their descriptions, for the browser to send to Claude. |
-| `GET /api/open` | Every open posting as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
+| `GET /api/open` | Every open remote posting (none in an office, on-site or hybrid) as compact rows (`fields` + `rows`: id, board, title, location, workplace, first seen, content hash) and which companies share each board. Cached until the next scan, with an ETag. |
 | `GET /api/news` | The latest article titles and links from the employers' own feeds, newest first: at most two of each employer, 60 in all. |
 | `GET /api/careers-pages` | Careers pages of companies without a readable board, with the hash, size and change day of their current text. |
 | `GET /api/careers-pages/:id` | The current text of one company's careers page. |
@@ -138,6 +138,8 @@ your watchlist, applied marks, notes, profile, Claude key and Claude results in 
 
 One address may read 600 companies, roles, careers pages and pictures a minute, and ask 120 times for a company's history or
 `/health`; past that the answer is HTTP 429 (#340). `/api/pulse`, `/api/open` and `/api/labels` come from memory and are not counted.
+A cookie that is not a known session is looked up at most 60 times a minute for one address (#532): past that the owner's routes answer 429 without asking the database,
+and the public ones answer as to any visitor.
 When the database has no free connection within 5 seconds, a query takes over 20, or 100 requests are waiting already, the answer is HTTP
 503 (#341). Scans, migrations and the owner's own scans have connections of their own, without these limits.
 
@@ -145,7 +147,7 @@ When the database has no free connection within 5 seconds, a query takes over 20
 good. The single modules stay beside them for the plain pages and the workers. With `NODE_ENV=production` the server reads the build once, when it
 starts; without it, a changed file is served at once.
 
-Whether the kept answers are still good is asked of the database every 2 seconds at most, for everyone together (`WATCH_MS` in `src/api.ts`). Someone signed in always gets the newest, so the owner sees a change at once.
+Whether the kept answers are still good is asked of the database every 2 seconds at most, for everyone together (`WATCH_MS` in `src/api.ts`). Someone signed in always gets the newest, so the owner sees a change at once; the cookie is looked up first, and a made-up one gets the kept answers (#531).
 
 How the numbers are counted, so nothing is guessed:
 

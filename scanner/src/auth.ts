@@ -51,6 +51,26 @@ export function readCookie(header: string | null | undefined, name: string): str
   return null;
 }
 
+/** Whether a cookie can be a session at all. Anything else is never looked up. */
+export const isToken = (token: string | null | undefined): token is string => !!token && /^[A-Za-z0-9_-]{43}$/.test(token);
+
+/**
+ * Cookies that were a session a moment ago, by their hash (#531). Only for what may be a minute behind: who gets the
+ * newest data, and whose look-up is not counted. Never for what somebody may see or do: that asks the database.
+ */
+export function knownSessions(keepMs = 60_000) {
+  const seen = new Map<string, number>();
+  return {
+    has: (token: string, now = Date.now()) => now - (seen.get(sha256(token)) ?? -Infinity) < keepMs,
+    keep(token: string, now = Date.now()) {
+      for (const [k, at] of seen) if (now - at >= keepMs) seen.delete(k);
+      seen.set(sha256(token), now);
+    },
+    drop: (token: string) => { seen.delete(sha256(token)); },
+    clear: () => seen.clear(),
+  };
+}
+
 /** 123456789012 → 1234 5678 9012, which is easier to read and to type. */
 const grouped = (code: string) => code.replace(/\d{4}(?=\d)/g, '$& ');
 const lifeText = (minutes: number) => (minutes % 60 ? `${minutes} minutes` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`);
@@ -253,7 +273,7 @@ export function createAuth(db: Pool, { ownerEmail = process.env.ADMIN_EMAIL, mai
 
   /** The session for a cookie token, or null. */
   async function session(token: string | null | undefined): Promise<Session | null> {
-    if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+    if (!isToken(token)) return null;
     const { rows: [s] } = await db.query(
       `SELECT s.token_hash, s.created_at, s.expires_at, s.last_seen_at, u.id AS user_id, u.role, u.email
          FROM sessions s LEFT JOIN users u ON u.id = s.user_id
