@@ -427,7 +427,14 @@ const statusCls = (c: Company) => `k-${c.conf} s-${STATUS[c.status!]?.sk ?? 'req
  * From the counts in the list; from its own roles once they are here.
  */
 let checkedWorldwide = new Set<string>(); // employers with a role a check found open worldwide, read once per drawing
+let noneFor: Map<Company, string | null> | null = null; // while the page is drawn, which asks several times for each row (#537)
 function nothing(c: Company): string | null {
+  if (!noneFor) return worthNothing(c);
+  let none = noneFor.get(c);
+  if (none === undefined) noneFor.set(c, none = worthNothing(c));
+  return none;
+}
+function worthNothing(c: Company): string | null {
   const d = details.get(c.id);
   if (d?.open?.length && c.tracked === 'board') {
     const t = whereTally(ai?.profile);
@@ -1138,7 +1145,7 @@ function render() {
   showAsk();
   if (chat.isOpen) { chat.refresh(); return; }
   if (mobile) { mobile.update(); return; }
-  keepFocus([headerEl, noteEl, nav?.el, topEl, mainEl, asideEl], drawPage);
+  keepFocus([headerEl, noteEl, nav?.el, topEl, mainEl, asideEl], () => { noneFor = new Map(); try { drawPage(); } finally { noneFor = null; } });
 }
 /** Every part of the desktop page, for the state as it is. */
 function drawPage() {

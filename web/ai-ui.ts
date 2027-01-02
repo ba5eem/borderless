@@ -233,7 +233,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.candidates = A.open!.filter((p) => passesCodeFilter(p, A.profile));
     const order = await closeness?.rank(A.candidates) ?? null;
     if (n !== plans) return false;
-    const next = await makePlan({ open: A.open!, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order });
+    const next = await makePlan({ candidates: A.candidates, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order });
     if (n !== plans) return false;
     A.plan = next;
     return true;

@@ -54,7 +54,7 @@ test('a full run looks at the closest roles only, and costs less', async () => {
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ pages: [] }) }) as any;
   try {
     const open = Array.from({ length: 900 }, (_, i) => ({ id: i, title: 'Backend Engineer', hash: 'h', location: 'Remote', workplace: 'remote', companies: ['a'] }));
-    const a = { open, profile: { ...profile, titleInclude: [], titleExclude: [], remoteOnly: false }, profHash: 'x', labels: new Map(), fits: new Map(), pages: new Map() } as any;
+    const a = { candidates: open, profile: { ...profile, titleInclude: [], titleExclude: [], remoteOnly: false }, profHash: 'x', labels: new Map(), fits: new Map(), pages: new Map() } as any;
     const all = await plan(a), some = await plan({ ...a, order: new Map(open.map((p): [number, { place: number }] => [p.id, { place: 900 - p.id }])) });
     assert.deepEqual([all.needLabel.length, some.needLabel.length, some.left], [900, TOP, 900 - TOP]);
     assert.equal(some.needLabel[0].id, 899);
