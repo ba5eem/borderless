@@ -2592,6 +2592,29 @@ journey('searches saved in two open tabs are all kept, and shown in both (#461)'
   clean(problems);
 });
 
+journey('facts that come in after you left Matches do not draw the page again (#552)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  let asked = 0, told = 0, answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route('**/api/postings/brief**', async (route) => { asked++; const r = await route.fetch(); await held; await route.fulfill({ response: r }); told++; });
+  await page.locator('button.area', { hasText: 'Opportunities' }).click();
+  await page.locator('[data-view="matches"]').click();
+  await page.locator('section.main .match').first().waitFor();
+  await until(async () => asked > 0, 'the facts of the roles shown are asked for');
+  await page.locator('button.area', { hasText: 'Discover' }).click();
+  await page.locator('button.rn').first().click();
+  await page.evaluate(() => {
+    const w = window as unknown as { drawn: number };
+    w.drawn = 0;
+    new MutationObserver((x) => { w.drawn += x.length; }).observe(document.querySelector('section.main')!, { childList: true, subtree: true });
+  });
+  answer();
+  await until(async () => told === asked, 'the facts are here');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => (window as unknown as { drawn: number }).drawn), 0);
+  clean(problems);
+});
+
 journey('two open tabs: a company watched in each, the second not reloaded, and both stay watched (#535)', async () => {
   const { page: a, context, problems } = await app({ kv: RETURNING });
   const b = await context.newPage();
