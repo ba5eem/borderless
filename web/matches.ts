@@ -151,7 +151,7 @@ export function createMatches(ctx: MatchesContext) {
     return h('div', { class: `match ${fr.cls} m-${state}` + (ap ? ' ap' : '') + (hid ? ' hid' : ''), 'data-job': String(p.id) },
       stateChip(r),
       h('div', { class: 'mb' },
-        h('div', { class: 'mt', title: fr.tip }, h('a', { href: `/api/postings/${p.id}`, class: 'jl fresh-t', onclick: (ev: MouseEvent) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(p.id); } }, p.title),
+        h('div', { class: 'mt', 'data-job-title': p.title, title: fr.tip }, h('a', { href: `/api/postings/${p.id}`, class: 'jl fresh-t', onclick: (ev: MouseEvent) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(p.id); } }, p.title),
           ' ', h('button', { class: 'co', onclick: () => ctx.selectCompany(p.companies[0]) }, p.companies.map(ctx.companyName).join(' / ')),
           ' ', h('span', { class: `stk k-${state}`, title: STATES[state][1] }, STATES[state][0]),
           isNew ? h('span', { class: 'st new' }, 'new') : null),
@@ -219,9 +219,9 @@ export function createMatches(ctx: MatchesContext) {
         if (eligibility(r, A.profile) === 'no' || !where.keep({ label: r, location: r.location ?? '', workplace: null })) continue;
         // One you hid, or of an employer you hid, here too (#362).
         if (!M.showHidden && ctx.tracker.isHidden(jobFrom(r, { company, page: v.url }))) { seen.hidden++; continue; }
-        pageItems.push(h('div', { class: 'match page' },
+        pageItems.push(h('div', { class: 'match page', 'data-job': `${r.title} ${v.url ?? ''}` },
           h('span', { class: 'score big sna', title: 'Not scored: careers pages give no description' }, '–'),
-          h('div', { class: 'mb' }, h('div', { class: 'mt' }, ext(v.url, r.title) ?? r.title, ' ', h('button', { class: 'co', onclick: () => ctx.selectCompany(company) }, ctx.companyName(company))),
+          h('div', { class: 'mb' }, h('div', { class: 'mt', 'data-job-title': r.title }, ext(v.url, r.title) ?? r.title, ' ', h('button', { class: 'co', onclick: () => ctx.selectCompany(company) }, ctx.companyName(company))),
             h('div', { class: 'meta mut' }, ctx.whereBadge({ ...r, timezone: '', confidence: 'read from careers page', model: v.model }), ' ', r.location, r.team ? ` · ${r.team}` : ''))));
       }
     }

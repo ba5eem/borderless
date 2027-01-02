@@ -4050,6 +4050,19 @@ journey('baby mode: numbers on everything, by number and by name, in dialogs too
   await told.getByText(/^Writing in/).waitFor();
   await speak('Northwind');
   await page.getByText(/^Showing 1 of/).or(page.getByText(/^Showing 1 compan/)).first().waitFor();
+  // In one line too, a second phrase goes after the first; and what is there can be changed (#526).
+  const search = page.locator('header .search'), says = (text: string) => until(async () => (await search.inputValue()) === text, `“${text}” in the field`);
+  await speak('Remote');
+  await says('Northwind Remote');
+  await speak('replace it with Globex');
+  await says('Globex');
+  await speak('clear');
+  await says('');
+  await speak('undo');
+  await says('Globex');
+  await speak('clear');
+  await speak('Northwind');
+  await says('Northwind');
   await speak('done');
   // What takes something away waits for a yes.
   await speak('clear all');
@@ -4059,6 +4072,44 @@ journey('baby mode: numbers on everything, by number and by name, in dialogs too
   await accessible(page, 'Baby mode');
   await page.keyboard.insertText('stop'); // the box goes with it
   await until(async () => (await page.locator('.hf').count()) === 0, 'off');
+  clean(problems);
+});
+
+journey('baby mode in a dialog: the box survives a redraw, the numbers stay outside, and a field you chose by hand keeps the keys (#542)', async () => {
+  const { page, problems } = await app({ height: 1000, kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await page.keyboard.press('Alt+Shift+V');
+  const box = page.getByRole('textbox', { name: 'Say or type a command' }), speak = speaker(page);
+  await box.waitFor();
+  await more(page).click();
+  await speak('preferences');
+  await page.locator('.hf-say').getByText(/Pressed/).waitFor();
+  const d = page.getByRole('dialog', { name: 'Your preferences' }), lives = page.locator('#pr-lives');
+  await d.waitFor();
+  const boxed = () => box.evaluate((el) => el === document.activeElement);
+  await until(boxed, 'a dialog that opened by voice leaves the keys with the box');
+  await until(async () => (await page.locator('.hf-marks b').count()) > 5, 'its numbers');
+  assert.deepEqual(await page.locator('.hf-marks').evaluate((m) => [m.parentElement === document.body, m.matches(':popover-open')]), [true, true], 'the numbers are not in the dialog');
+  assert.equal(await box.evaluate((el) => !!el.closest('dialog')), true, 'the box is where it can be used');
+  assert.deepEqual(await covered(page), []);
+  // The dialog draws itself again in the middle of a phrase.
+  await page.keyboard.type('scr');
+  await d.evaluate((el) => el.replaceChildren(...[...el.childNodes].filter((n) => !(n as Element).classList?.contains('hf'))));
+  await until(boxed, 'the box is back, with the keys');
+  assert.equal(await box.inputValue(), 'scr');
+  await box.fill('');
+  // By hand in a field: neither coming back to the window nor a redraw takes the keys.
+  await lives.click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await d.evaluate((el) => el.append(...[...el.childNodes].filter((n) => (n as Element).classList?.contains('hf'))));
+  await page.waitForTimeout(400);
+  await page.keyboard.type('Spain');
+  assert.equal(await lives.inputValue(), 'Spain');
+  // And by voice again: nothing else to press first.
+  await speak('close');
+  await until(async () => !(await d.isVisible()), 'closed');
+  await until(boxed, 'the box on the page');
+  await until(async () => (await page.locator('.hf-marks b').count()) > 3, 'the numbers of the page');
   clean(problems);
 });
 

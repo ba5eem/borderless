@@ -14,6 +14,9 @@ export type Command =
   | { kind: 'actions'; show: boolean }
   | { kind: 'scroll'; to: 'down' | 'up' | 'top' | 'bottom'; where: 'list' | 'panel' | null }
   | { kind: 'type'; text: string }
+  /** Only in a field: what is in it is changed, and not written after. */
+  | { kind: 'replace'; text: string }
+  | { kind: 'clear' | 'undo' }
   | { kind: 'back' | 'close' | 'help' | 'stop' | 'yes' | 'no' | 'done' };
 
 const ONES: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
@@ -64,6 +67,13 @@ const WORDS: Record<string, Command> = {
   actions: { kind: 'actions', show: true }, 'show actions': { kind: 'actions', show: true }, 'show all actions': { kind: 'actions', show: true }, 'hide actions': { kind: 'actions', show: false },
 };
 
+/** Commands only while a field is chosen; elsewhere “clear” is the name of a button. Said alone, because “clear goals” is an answer. */
+const IN_FIELD: Record<string, Command> = {
+  ...Object.fromEntries(['clear', 'clear it', 'clear that', 'clear this', 'clear the field', 'clear field', 'replace', 'replace it', 'replace that', 'replace this'].map((t) => [t, { kind: 'clear' } as const])),
+  undo: { kind: 'undo' }, 'undo that': { kind: 'undo' }, 'undo it': { kind: 'undo' },
+};
+const REPLACE = /^\s*replace (?:it|that|this|everything)(?: all)? (?:with|by)[\s,:]+(.+)$/is;
+
 /** Words that only choose a job, and do nothing with it yet. */
 const CHOOSE = /^(?:select|choose|pick|focus|click|press|tap|go(?: to)?|show|(?:show )?actions|number)$/;
 const NUMBERED = { job: /^(.*?)\b(?:jobs?|roles?) (?:number )?(.+)$/, company: /^(.*?)\b(?:compan(?:y|ies)|employers?) (?:number )?(.+)$/ };
@@ -91,6 +101,11 @@ export function parseCommand(said: string, { exact = false } = {}): Command | nu
   if (typed) return { kind: 'type', text: typed[1].trim() };
   const t = exact ? plain(said) : short(plain(said));
   if (!t) return null;
+  if (exact) {
+    const other = REPLACE.exec(said);
+    if (other) return { kind: 'replace', text: other[1].trim() };
+    if (Object.hasOwn(IN_FIELD, t)) return IN_FIELD[t];
+  }
   if (Object.hasOwn(WORDS, t)) return WORDS[t];
   const roll = /^(?:scroll |page |go )?(?:the )?(?:(list|panel|side|jobs) )?(down|up|top|bottom|to the top|to the bottom)(?: (?:in |on )?(?:the )?(list|panel|side|jobs))?$/.exec(t);
   if (roll) { const w = roll[1] ?? roll[3]; return { kind: 'scroll', to: roll[2].replace('to the ', '') as 'down', where: !w ? null : w === 'list' ? 'list' : 'panel' }; }
@@ -164,9 +179,9 @@ export interface Hint { phrase: string; boost: number }
 /** How much likelier a phrase is made, from 0 to 10: what does something more than a name that is only on the page. */
 const SURE = 4, MAYBE = 2, MOST_HINTS = 200;
 const ALWAYS = ['open job', 'open company', 'save job', 'read job', 'quick apply to job', 'mark job as applied', 'open employer page', 'go back', 'close', 'scroll down', 'scroll up', 'show actions', 'hide actions', 'show numbers', 'hide numbers', 'help', 'stop', 'baby mode off'];
-/** What can be said now, for a listener that takes hints. In a field anything can be said, so only the way out is one. Pure. */
+/** What can be said now, for a listener that takes hints. In a field anything can be said, so only what is done with the field is one. Pure. */
 export function hintsFor({ jobs, companies, names, writing = false, asking = false }: { jobs: number[]; companies: number[]; names: string[]; writing?: boolean; asking?: boolean }): Hint[] {
-  if (writing) return [{ phrase: 'done', boost: SURE }];
+  if (writing) return ['done', 'clear', 'undo'].map((phrase) => ({ phrase, boost: SURE }));
   const out = new Map<string, number>(), add = (phrase: string, boost: number) => { if (phrase && !out.has(phrase) && out.size < MOST_HINTS) out.set(phrase, boost); };
   if (asking) for (const p of ['yes', 'no']) add(p, SURE);
   for (const p of ALWAYS) add(p, SURE);

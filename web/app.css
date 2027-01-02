@@ -736,8 +736,8 @@ html.helpmode, html.helpmode * { cursor: help !important; }
 .hf { position: fixed; inset: 0; width: auto; height: auto; margin: 0 !important; padding: 0; /* some dialogs give their children a margin, which would move the numbers */ border: 0; background: none; color: var(--fg); overflow: visible; pointer-events: none; }
 .hf-marks b { position: absolute; height: 16px; background: var(--gold); color: var(--bg); font: 700 11px/16px 'Red Hat Mono', monospace; text-align: center; }
 .hf-pick { position: absolute; border: 1px solid var(--gold); }
-/* The numbers never lie on the page (#500): each job and company keeps a gutter for its own (JOB and COMPANY in handsfree.ts; the phone's is in mobile.css), and a button without a free place beside it moves over. */
-html[data-hands] :is([data-job], .job, .match, .arow-app, .rn, .rk, .card, .weh, li[data-co]) { padding-left: 36px; }
+/* The numbers never lie on the page (#500): each job and company keeps a gutter for its own (data-job and data-co, as handsfree.ts finds them; the phone's is in mobile.css), and a button without a free place beside it moves over. */
+html[data-hands] :is([data-job], [data-co]:not(tr), tr [data-co-open]) { padding-left: 36px; }
 .hf-marks .hf-far, .hf-marks .hf-co { background: var(--panel); color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
 [data-hf-room] { margin-left: 32px !important; } :is(input, textarea, select)[data-hf-room] { max-width: calc(100% - 32px) !important; }
 .hf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); flex: none; } .hf-bar[data-ears] .hf-dot { background: var(--green); }

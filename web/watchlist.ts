@@ -197,8 +197,8 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
     const checked = c.coverage?.checkedAt ? new Date(c.coverage.checkedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
     const shown = V.kind === 'all' ? row.list : row.list.filter((x) => x.kind === V.kind);
     return h('section', { class: 'we' + (quiet ? ' quiet' : '') },
-      h('div', { class: 'weh' },
-        h('button', { class: 'lk wn', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, startupEl(c), flagEl(c.hq)),
+      h('div', { class: 'weh', 'data-co': c.id },
+        h('button', { class: 'lk wn', 'data-co-open': '', 'data-co-name': c.name, type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, startupEl(c), flagEl(c.hq)),
         h('span', { class: 'm mut' }, openLine(c)),
         row.total ? h('span', { class: 'm wu' }, `${row.total} unread`) : h('span', { class: 'mut' }, `no changes since ${fmtDay(row.mark?.at)}`),
         h('span', { class: 'r' },

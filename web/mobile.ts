@@ -429,9 +429,9 @@ export async function startMobile(ctx: MobileContext) {
     const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
       p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op', title: scored ? METRICS[ctx.effort.shown(S.sort)].name : undefined }, scored ? { difficulty: 'DIFF', competition: 'COMP', review: 'HUMAN', match: 'MATCH', time: 'MIN', worth: 'SCORE' }[ctx.effort.shown(S.sort)] : 'OPEN'));
     const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
-    const row = (c: Company) => { const none = ctx.nothing(c), x = scored ? ctx.effort.cell(c, S.sort) : null; return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
+    const row = (c: Company) => { const none = ctx.nothing(c), x = scored ? ctx.effort.cell(c, S.sort) : null; return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, 'data-co-open': '', onclick: () => openCompany(c.id),
       'aria-label': `${c.name}, ${STATUS[c.status!]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${x ? `. ${x.tip}` : ''}${none ? `. ${none}` : ''}` },
-      h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
+      h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
       p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals![i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
       x ? h('span', { class: 'open' + (x.value === null ? ' q' : ''), title: x.tip }, x.value === null ? null : h('i', { class: `ef-dot g${x.good}` }), x.text) : h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?')); };
     let shown = 0;
@@ -549,7 +549,7 @@ export async function startMobile(ctx: MobileContext) {
       h('button', { class: 'co', type: 'button', onclick: () => openCompany(p.companies[0]) }, c ? glyph(c) : null, h('span', { class: 't' }, coName(p))),
       fit ? h('div', { class: `score s${fit.score >= 80 ? 'hi' : fit.score >= 60 ? 'mid' : 'lo'}`, title: `${fit.verdict ?? ''} · scored by ${fit.model ?? 'Claude'}` }, fit.score, h('small', null, 'FIT'))
         : h('div', { class: 'score sna', title: 'Not scored yet: Claude scores roles against your profile when you add your key' }, '—'),
-      h('button', { class: 'jt', type: 'button', onclick: () => ai.openPosting(p.id) }, p.title),
+      h('button', { class: 'jt', 'data-job-title': p.title, type: 'button', onclick: () => ai.openPosting(p.id) }, p.title),
       h('div', { class: 'meta' }, isNew ? h('span', { class: 'new' }, 'new') : null, cats.map((t) => h('span', { class: 'pill' }, t)), h('span', { class: 'pill', title: type ? 'From the job title' : 'Employment type not stated on the board' }, type ?? 'Type n/s'),
         h('span', null, p.location || 'Location not given'), h('span', { class: 'dot m' }, fmtDay(p.firstSeen))),
       eligBadges(e),
@@ -604,10 +604,10 @@ export async function startMobile(ctx: MobileContext) {
       h('p', { class: 'hint' }, `${n7} new in the last 7 days across your watchlist.` + (p.trackingSince! >= p.days.at(-2)! ? ` Tracking began ${fmtDay(p.trackingSince)}: changes show from the next scan.` : '')));
     const rows = h('section', { class: 'sec', style: { padding: '0' } },
       h('div', { class: 'sh', style: { padding: '16px var(--pad) 0' } }, h('h2', { class: 'lbl' }, 'Tracked companies'), h('span', { class: 'lbl sm' }, 'open · 7d · 30d closed')),
-      W.length ? W.map((c) => h('div', { class: 'wrow' },
+      W.length ? W.map((c) => h('div', { class: 'wrow', 'data-co': c.id },
         h('button', { class: 'star', type: 'button', 'aria-pressed': 'true', 'aria-label': `Stop watching ${c.name}`, onclick: () => { toggleWatch(c.id); update(); } }, icon('star', true)),
-        h('button', { class: 'body', type: 'button', onclick: () => openCompany(c.id) },
-          h('span', { class: 'top' }, glyph(c), h('span', { class: 't' }, c.name), startupEl(c), c.atsWarning ? h('span', { class: 'warnmk' }, '▲') : null, h('span', { class: 'chev' }, icon('chev'))),
+        h('button', { class: 'body', 'data-co-open': '', type: 'button', onclick: () => openCompany(c.id) },
+          h('span', { class: 'top' }, glyph(c), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), c.atsWarning ? h('span', { class: 'warnmk' }, '▲') : null, h('span', { class: 'chev' }, icon('chev'))),
           h('span', { class: 'bars' }, track(c.open ? Math.max(2, c.open / max * 100) : 0, c.tracked === 'page' ? 'pg' : ''),
             h('span', { class: 'nums' }, h('span', { class: 'o' }, c.open ?? '?'), h('span', { class: c.new7 ? 'u' : 'mut' }, c.new7 === null ? '–' : '+' + c.new7), h('span', { class: c.closed30 ? 'x' : 'mut' }, c.closed30 === null ? '–' : '−' + c.closed30))),
           c.tracked !== 'board' ? h('span', { class: 'mut', style: { fontSize: '12px' } }, c.tracked === 'page' ? 'Careers page only: no history' : 'No job board or careers page reached') : null))) :
@@ -852,7 +852,7 @@ export async function startMobile(ctx: MobileContext) {
     const hid = isHidden({ id: j.id ?? null, url: j.url });
     const e = eligOf(j);
     return h('div', { class: 'role', 'data-job': String(j.id) },
-      safeUrl(j.url) ? h('a', { class: 'rt', href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title, icon('ext')) : h('span', { class: 'rt' }, j.title),
+      safeUrl(j.url) ? h('a', { class: 'rt', 'data-job-title': j.title, href: j.url, target: '_blank', rel: 'noopener noreferrer' }, j.title, icon('ext')) : h('span', { class: 'rt', 'data-job-title': j.title }, j.title),
       h('div', { class: 'rm' }, h('span', null, j.location || 'Location not given'), ctx.intel?.reach(j, c),
         j.posted || j.url ? (() => { const pl = postedLabel(j); return h('span', { class: 'm', title: pl.tip }, '· ' + pl.text); })() : null,
         j.state && j.state !== 'open' ? h('span', { class: 'st ' + j.state }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state) : null),
@@ -1009,7 +1009,7 @@ export async function startMobile(ctx: MobileContext) {
     profEl.classList.remove('open'); document.documentElement.style.overflow = ''; profId = null;
     cover();
     // Back from a profile: the row you opened it from has the focus again, where you left it.
-    const row = closed ? shell.querySelector<HTMLElement>(`[data-co="${CSS.escape(closed)}"]`) : null;
+    const row = closed ? shell.querySelector<HTMLElement>(`[data-co="${CSS.escape(closed)}"]:is(button), [data-co="${CSS.escape(closed)}"] [data-co-open]`) : null;
     if (row) row.focus({ preventScroll: true }); else if (closed) profBack?.();
     profBack = null;
     const tab = TABS.some(([k]) => k === hash) ? hash as Area : U.tab;

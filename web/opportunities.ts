@@ -227,7 +227,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
       return h('div', { class: 'match opp page' + (ap ? ' ap' : ''), 'data-job': `${r.title} ${r.url ?? ''}` },
         h('span', { class: 'elig-k e-na txt', title: 'Listed on the careers page: titles only, so where it can be done from is not known' }, '?'),
         h('div', { class: 'mb' },
-          h('div', { class: 'mt' }, ext(job.url, r.title) ?? r.title, ' ', h('span', { class: 'src-k page', title: 'Read every hour from the company’s careers page, no AI. Titles only: open the page for the details.' }, 'Careers page · titles only')),
+          h('div', { class: 'mt', 'data-job-title': r.title }, ext(job.url, r.title) ?? r.title, ' ', h('span', { class: 'src-k page', title: 'Read every hour from the company’s careers page, no AI. Titles only: open the page for the details.' }, 'Careers page · titles only')),
           h('div', { class: 'meta mut' }, 'Where it can be done from is not stated here: open the posting to check.', c?.coverage && c.coverage.state !== 'ok' ? h('span', { class: 'warnt' }, ' ', coverageText(c.coverage)) : null)),
         h('div', { class: 'ma' }, jobActions(job, { tracker: ctx.tracker, onChange: ctx.onTracked })));
     }
@@ -239,7 +239,7 @@ export function createOpportunities<P extends OutsideRole = OutsideRole>(ctx: Op
     return h('div', { class: `match opp ${fr.cls}` + (ap ? ' ap' : '') + (hid ? ' hid' : ''), 'data-job': String(r.id) },
       h('span', { class: `elig-k e-${why.e ?? 'na'}` + (why.src === 'text' ? ' txt' : ''), title: `${why.text}\n${why.evidence}\n${why.srcText}` }, why.e === 'yes' ? '✓' : why.e === 'no' ? '✕' : '?'),
       h('div', { class: 'mb' },
-        h('div', { class: 'mt', title: fr.tip },
+        h('div', { class: 'mt', 'data-job-title': r.title, title: fr.tip },
           h('a', { href: `/api/postings/${r.id}`, class: 'jl fresh-t', title: 'Read the whole posting here', onclick: (ev: MouseEvent) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(r.id!); } }, r.title),
           ' ', h('span', { class: 'src-k', title: `Read every hour from the employer’s job board${r.platform ? ` (${PLATFORM[r.platform] ?? r.platform})` : ''}` }, `Job board${r.platform ? ' · ' + (PLATFORM[r.platform] ?? r.platform) : ''}`)),
         h('div', { class: 'meta mut' }, r.location || 'Location not given', h('span', { class: 'm', title: fr.tip }, ` · ${posted.source ? `posted ${posted.text}` : `seen ${fmtDay(r.firstSeen)}`} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, r.companies[0], { exceptKey: String(r.id) })),

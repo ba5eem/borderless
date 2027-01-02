@@ -438,7 +438,7 @@ function matrix(list: Company[]) {
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
     const none = nothing(c), glow = none ? null : postedGlow(c);
     return h('tr', { 'data-co': c.id, class: (none ? 'none ' : '') + (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + (glow ? glow.cls + ' ' : '') + statusCls(c), title: none ?? glow?.tip, onclick: (e: MouseEvent & { target: Element }) => { if (!e.target.closest('button, a')) select(c.id); } },
-      h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status!]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. ${none ? `${none} ` : ''}Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), flagEl(c.hq))),
+      h('th', { scope: 'row' }, h('button', { class: 'rn', 'data-co-open': '', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status!]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. ${none ? `${none} ` : ''}Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), flagEl(c.hq))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
       h('td', { class: 'c', title: !mine.stack.length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
@@ -506,7 +506,7 @@ function jobRow(j: DetailPosting, c: Company) {
   const where = [j.location, j.workplace && j.workplace !== 'remote' && !(j.location || '').toLowerCase().includes(j.workplace) ? j.workplace : j.workplace === 'remote' && !/remote/i.test(j.location || '') ? 'remote' : null].filter(Boolean).join(' · ');
   return h('div', { class: `job ${fr.cls}` + (ap ? ' ap' : ''), 'data-job': String(j.id) },
     h('div', null,
-      h('div', { class: 'jt', title: fr.tip }, ext(j.url, j.title) ?? j.title, ai ? ai.jobBadges(j.id) : null),
+      h('div', { class: 'jt', 'data-job-title': j.title, title: fr.tip }, ext(j.url, j.title) ?? j.title, ai ? ai.jobBadges(j.id) : null),
       h('div', { class: 'meta mut' },
         where || 'Location not given',
         (() => { const pl = postedLabel(j); return pl.source ? [' · ', h('span', { class: 'm age', title: `${pl.tip} ${fr.tip}` }, pl.text, ' · ', ageText(fr.age))] : [' · ', h('span', { class: 'm', title: pl.tip }, pl.text)]; })(),
@@ -533,7 +533,7 @@ function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
     const jobs = free.map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page!.finalUrl || page!.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
     const hidden = jobs.filter((x) => tracker.isHidden(x.job)).length;
     out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every hour, no AI. Titles only: open the page for details.' }, `${free.length} role${free.length === 1 ? '' : 's'} listed on the careers page`),
-      jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job', 'data-job': `${r.title} ${r.url ?? ''}` }, h('div', null, h('div', { class: 'jt' }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, r.posted ? `posted ${fmtDay(r.posted)} ` : null, catChips(r.cats))),
+      jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job', 'data-job': `${r.title} ${r.url ?? ''}` }, h('div', null, h('div', { class: 'jt', 'data-job-title': r.title }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, r.posted ? `posted ${fmtDay(r.posted)} ` : null, catChips(r.cats))),
         h('div', { class: 'jbs' }, jobActions(job, { tracker, onChange: onTracked })))),
       reportedNote(hidden));
   } else if (free) {
@@ -543,7 +543,7 @@ function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
   }
   if (pr) {
     out.push(h('div', { class: 'lbl', style: { marginTop: '6px' } }, `Roles Claude read from the page on ${fmtDay(pr.at)}`),
-      pr.roles.length ? pr.roles.map((r) => h('div', { class: 'job' }, h('div', null, h('div', { class: 'jt' }, ext(pr.url, r.title) ?? r.title, ' ', ai!.whereBadge({ ...r, timezone: '', confidence: 'page', model: pr.model })),
+      pr.roles.length ? pr.roles.map((r) => h('div', { class: 'job', 'data-job': `${r.title} ${pr.url ?? ''}` }, h('div', null, h('div', { class: 'jt', 'data-job-title': r.title }, ext(pr.url, r.title) ?? r.title, ' ', ai!.whereBadge({ ...r, timezone: '', confidence: 'page', model: pr.model })),
         h('div', { class: 'meta mut' }, r.location || 'Location not given', r.team ? ` · ${r.team}` : '')))) : h('p', { class: 'mut' }, pr.note || 'No open roles on the page.'));
   } else if (!free?.length && !page?.none && ai?.hasKey?.()) {
     out.push(h('p', { class: 'mut note' }, 'Claude has not read this page yet. It reads changed careers pages when you run it (Opportunities → ✦ Matches).'));
@@ -1250,8 +1250,8 @@ async function start() {
   await inTime(startIntel(() => render()));
   topEl = h('div', { class: 'top' });
   noteEl = h('div', { class: 'fnote', role: 'status' });
-  mainEl = h('section', { class: 'main', 'aria-label': 'Company hiring matrix' });
-  asideEl = h('aside', { 'aria-label': 'Company detail' });
+  mainEl = h('section', { class: 'main', 'data-pane': 'list', 'aria-label': 'Company hiring matrix' });
+  asideEl = h('aside', { 'data-pane': 'panel', 'aria-label': 'Company detail' });
   tour = lazyTour(() => ({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] }));
   setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set, select, startTour: () => tour!.start(), openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
   newJobs = createNewJobs({
@@ -1344,7 +1344,7 @@ function restoreView() {
     mainEl.querySelector(`[data-co="${CSS.escape(s.anchor)}"]`)?.scrollIntoView({ block: 'start' });
   }
   const f = s.focus ?? '';
-  const el: HTMLElement | null = f === 'search' ? document.querySelector<HTMLElement>('header .search') : f.startsWith('co:') ? mainEl.querySelector(`[data-co="${CSS.escape(f.slice(3))}"] .rn`)
+  const el: HTMLElement | null = f === 'search' ? document.querySelector<HTMLElement>('header .search') : f.startsWith('co:') ? mainEl.querySelector(`[data-co="${CSS.escape(f.slice(3))}"]:is(button), [data-co="${CSS.escape(f.slice(3))}"] [data-co-open]`)
     : f.startsWith('area:') ? nav!.el.querySelector(`[data-area="${CSS.escape(f.slice(5))}"]`) : null;
   el?.focus({ preventScroll: true });
 }

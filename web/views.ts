@@ -60,9 +60,9 @@ export function createViews({ select, isWatched, selected, more, monthLabel, not
         unknown ? h('span', { class: 'mut' }, ` · ${unknown} without a readable board left out`) : null),
       h('div', { class: 'rank', role: 'group', 'aria-label': 'Companies by open roles' }, rows.slice(0, lim.rank).map((c) => {
         const nw = Math.min(c.open!, c.new30 ?? 0), none = nothing(c);
-        return h('button', { class: 'rk' + (none ? ' none' : '') + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), type: 'button', onclick: () => select(c.id),
+        return h('button', { class: 'rk' + (none ? ' none' : '') + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), 'data-co': c.id, 'data-co-open': '', type: 'button', onclick: () => select(c.id),
           title: `${c.name}: ${c.open} open now${c.new30 !== null && c.new30 !== undefined ? `, ${c.new30} new in 30 days` : ''}${c.tracked === 'page' ? ' (read off the careers page)' : ''}${none ? `. ${none}` : ''}` },
-        h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)),
+        h('span', { class: 'nm', 'data-co-name': c.name }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)),
         h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: ((c.open! - nw) / max * 100) + '%' } }), h('span', { class: 'nw', style: { width: (nw / max * 100) + '%' } })),
         h('span', { class: 'm n' }, c.open), h('span', { class: 'm n nwn' }, nw ? `+${nw}` : ''));
       })),
@@ -96,8 +96,8 @@ export function createViews({ select, isWatched, selected, more, monthLabel, not
   function cards(list: Company[]) {
     return [
       h('div', { class: 'vhead' }, h('strong', null, `${list.length} companies`), h('span', { class: 'mut' }, ' · same order as the matrix')),
-      h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => { const none = nothing(c), glow = none ? null : postedGlow(c); return h('button', { class: 'card' + (none ? ' none' : '') + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : '') + (glow ? ' ' + glow.cls : ''), title: none ?? glow?.tip, type: 'button', onclick: () => select(c.id) },
-        h('div', { class: 'ct' }, h('span', { class: 'nm' }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)), h('span', { class: 'm big' }, c.open ?? '?')),
+      h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => { const none = nothing(c), glow = none ? null : postedGlow(c); return h('button', { class: 'card' + (none ? ' none' : '') + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : '') + (glow ? ' ' + glow.cls : ''), 'data-co': c.id, 'data-co-open': '', title: none ?? glow?.tip, type: 'button', onclick: () => select(c.id) },
+        h('div', { class: 'ct' }, h('span', { class: 'nm', 'data-co-name': c.name }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)), h('span', { class: 'm big' }, c.open ?? '?')),
         h('div', { class: 'mut cm' }, c.new30 ? h('span', { class: 'nwn' }, `+${c.new30} new · `) : null, c.ats.length ? c.ats.map((k) => PLATFORM[k] ?? k).join(', ') : 'careers page', c.size !== 'unknown' ? ` · ${c.size}` : ''),
         evidence ? h('div', { class: 'mut cm', title: 'Where the company says it hires, the source date and its confidence (#143)' }, evidence(c)) : null,
         spark(c)); })),

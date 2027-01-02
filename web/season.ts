@@ -130,7 +130,7 @@ export function createAhead(ctx: AheadContext) {
       h('ul', { class: 'alist-ahead' }, rows.slice(0, A.lim).map((x) => {
         const c = x.c, cats = Object.entries(c.cats ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
         return h('li', { class: 'ac' + (x.busy ? ' busy' : ''), 'data-co': c.id },
-          h('div', { class: 'ach' }, h('button', { class: 'lk nm', type: 'button', title: 'Open the company, with ideas for what to prepare', onclick: () => ctx.select(c.id) }, c.name), startupEl(c),
+          h('div', { class: 'ach' }, h('button', { class: 'lk nm', 'data-co-open': '', 'data-co-name': c.name, type: 'button', title: 'Open the company, with ideas for what to prepare', onclick: () => ctx.select(c.id) }, c.name), startupEl(c),
             x.busy ? h('span', { class: 'tag real' }, 'Busy month') : null,
             h('span', { class: 'm mut' }, c.open === null || c.open === undefined ? 'open now: unknown' : `${num(c.open)} open now`),
             h('button', { class: 'jb', type: 'button', 'aria-pressed': String(ctx.watched(c.id)), onclick: () => { ctx.toggleWatch(c.id); ctx.rerender(); } }, ctx.watched(c.id) ? '★ Watched' : '★ Watch')),
