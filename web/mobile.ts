@@ -6,7 +6,7 @@
 // The shell lives in a shadow root so mobile.css and app.css never touch each other; the colours of the
 // theme are variables on <html>, which do reach into it (#528).
 
-import { companyChoices } from './avoid.ts';
+import { companyChoices, hiddenList } from './avoid.ts';
 import { h, safeUrl, host, fmtDay, num } from './dom.ts';
 import { VERSION, RELEASED } from './version.js';
 import { usLine, ABROAD_LABEL } from './uscitizen.ts';
@@ -195,7 +195,7 @@ export async function startMobile(ctx: MobileContext) {
   const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
   let memo: { key: string; C: Company[] | null; list: Company[] } = { key: '', C: null, list: [] };
   function list() {
-    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fHiring, S.fListed, S.fAbroad, S.fStartup, S.fDirect, EFFORT_FILTERS.map(([k]) => S[k]), filtersOn(S).length || EFFORT_SORTS[S.sort] ? ctx.effort.version() : 0, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fHiring, S.fListed, S.fAbroad, S.fStartup, S.fDirect, EFFORT_FILTERS.map(([k]) => S[k]), filtersOn(S).length || EFFORT_SORTS[S.sort] ? ctx.effort.version() : 0, S.sort, S.fWatch ? Object.keys(mine.watch) : 0, Object.keys(ctx.tracker.data.away ?? {})]);
     // Which are grey follows your Where choice and the roles loaded since, so that list is made anew; the same companies stay the same list (#421).
     if (S.fListed) {
       const now = ctx.filtered();
@@ -285,7 +285,7 @@ export async function startMobile(ctx: MobileContext) {
           h('div', { class: 'fgrid' }, EFFORT_FILTERS.filter(([key]) => key !== 'fAge').map(([key, name, opts]) => sel(name, key, opts)))),
         h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fListed', FOR_ME_LABEL), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fDirect', 'Applies direct'), tog('fWatch', '★ Watchlist'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
-      const pool = C.filter((c) => hiringShows(c, S) && listedShows(ctx.nothing(c), S));
+      const pool = C.filter((c) => hiringShows(c, S) && listedShows(ctx.nothing(c), S) && !ctx.tracker.data.away?.[c.id]);
       const n = (k: string) => pool.filter((c) => c.status === k).length;
       chipRow.replaceChildren(...([['all', 'All', pool.length], ...Object.entries(STATUS).map(([k, v]) => [k, v.tiny, n(k)])] as [string, string, number][]).map(([k, t, cnt]) =>
         h('button', { class: 'chip', type: 'button', 'aria-pressed': String(S.fStatus === k), title: STATUS[k]?.label ?? 'All companies', onclick: () => { S.fStatus = k; U.lim = 80; update(); } },
@@ -302,9 +302,10 @@ export async function startMobile(ctx: MobileContext) {
     const act = activeFilters();
     const grey = S.fListed ? 0 : list().filter(ctx.nothing).length;
     const hide = grey ? h('button', { type: 'button', onclick: () => { S.fListed = true; U.lim = 80; update(); } }, `Hide ${grey} with no role for you`) : null;
+    const none = companies().filter((c) => !ctx.tracker.data.away?.[c.id]).length - list().length;
     // Always one line, so a filter never pushes the list down (#194).
     if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${list().length} companies with open roles`),
-      list().length < companies().length ? h('button', { type: 'button', onclick: () => { S.fHiring = false; U.lim = 80; update(); } }, `+ ${companies().length - list().length} with none`) : null, hide);
+      none > 0 ? h('button', { type: 'button', onclick: () => { S.fHiring = false; U.lim = 80; update(); } }, `+ ${none} with none`) : null, hide);
     const name: Partial<Record<keyof Filters, string>> = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
       fAts: S.fAts === 'none' ? 'Careers page only' : (JOB_SYSTEMS as Record<string, string>)[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fHiring: 'also with nothing open', fListed: FOR_ME_LABEL, fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL, fDirect: 'Applies direct',
       ...Object.fromEntries(EFFORT_FILTERS.map(([k, n, opts]) => [k, `${n}: ${opts.find(([v]) => v === S[k])?.[1] ?? S[k]}`])) };
@@ -448,6 +449,7 @@ export async function startMobile(ctx: MobileContext) {
     io.observe(moreBtn);
     const v: View = h('div', { class: 'view' }, bar, filterNote(), U.charts ? overview(L) : null, head, body,
       L.length ? null : h('p', { class: 'empty' }, 'No companies match these filters. ', activeFilters().length ? h('button', { class: 'lk', type: 'button', onclick: clearFilters }, 'Clear filters') : null),
+      hiddenList(ctx.tracker, (id) => byId().get(id)?.name ?? id, () => update()), // the way back (#522)
       h('div', { class: 'mxfoot' }, moreBtn,
         h('div', { class: 'ramp' }, 'Roles posted per month ', [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => h('i', { class: 'r' + i })), ' 0 → 65+'),
         h('div', { class: 'ramp' }, h('i', { class: 'hc unk' }), ' unknown: no readable job board'),
@@ -694,7 +696,7 @@ export async function startMobile(ctx: MobileContext) {
       h('button', { class: 'back', type: 'button', onclick: closeCompany }, icon('back'), tabName()),
       h('span', { class: 'nm' }, c.name),
       h('button', { class: 'watch', 'data-act': 'watch', type: 'button', 'aria-pressed': String(watched), onclick: () => { toggleWatch(c.id); update(); } }, icon('star', watched), watched ? 'Watching' : 'Watch'));
-    const choices = companyChoices(c, ctx.tracker, { redraw: () => { renderProfile(); }, cls: 'more' });
+    const choices = companyChoices(c, ctx.tracker, { redraw: () => update(), cls: 'more' });
     const link = (href: string | null, text: string) => (safeUrl(href) ? h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text, icon('ext')) : null);
     const head = h('div', { class: 'phead' },
       h('h1', null, c.name, startupEl(c)),

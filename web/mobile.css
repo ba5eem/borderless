@@ -414,3 +414,7 @@ h1 .startup-mk svg { width: 19px; height: 19px; }
 /* Baby mode (#500): a gutter for each job's and company's number, and room beside a button for its own; as in app.css. */
 :host([data-hands]) :is([data-job], .job, .match, .arow-app, .mxh, .mxr, .wrow) { padding-left: 36px; }
 [data-hf-room] { margin-left: 32px !important; } :is(input, textarea, select)[data-hf-room] { max-width: calc(100% - 32px) !important; }
+/* The employers you hid, under the list (avoid.ts, #522) */
+.away-list { padding: 4px 14px; font-size: 13px; border-bottom: 1px solid var(--line); } .away-list summary { min-height: 44px; display: flex; align-items: center; gap: 6px; color: var(--fg2); cursor: pointer; }
+.away-list > summary::before { content: '▸'; color: var(--mut); } .away-list[open] > summary::before { content: '▾'; }
+.away-list ul { list-style: none; margin: 0; padding: 0 0 6px; } .away-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .away-list .lk { min-height: 44px; flex: none; }

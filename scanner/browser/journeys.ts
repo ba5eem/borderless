@@ -1166,6 +1166,28 @@ journey('notices: two at once are both in sight with their Undo, and those at th
   }
 });
 
+journey('phone: a company you hide is gone from the list when you go back, and comes back from there (#522)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: RETURNING });
+  const row = page.locator('button.mxr', { hasText: 'Northwind Remote' }), prof = page.locator('.prof.open');
+  await row.click();
+  await prof.getByRole('button', { name: 'Hide', exact: true }).click();
+  await prof.getByText(/^You hid Northwind Remote/).waitFor();
+  await page.goBack();
+  await prof.waitFor({ state: 'detached' });
+  assert.equal(await row.count(), 0, 'out of the list');
+  await page.locator('.chip', { hasText: /^All ?8$/ }).waitFor(); // and out of the counts
+  const away = page.locator('.away-list');
+  await away.locator('summary', { hasText: '1 employer' }).click();
+  const back = away.getByRole('button', { name: 'Show Northwind Remote again' });
+  assert.ok((await back.boundingBox())!.height >= 40, 'big enough for a thumb');
+  await usable(page, problems, 'the employers you hid, on a phone');
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-hidden.png'), fullPage: true });
+  await back.click();
+  await row.waitFor();
+  assert.equal(await away.count(), 0);
+  clean(problems);
+});
+
 journey('accessibility: AI settings and the Paper theme (#495)', async () => {
   const { page } = await app({ kv: RETURNING });
   await page.locator('button.rn').first().waitFor();
