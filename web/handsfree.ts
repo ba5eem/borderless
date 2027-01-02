@@ -1,22 +1,25 @@
-// Hands-free (#447): say a number or a name instead of pressing.
+// Baby mode (#447), called Hands-free until 1.21: say a number or a name instead of pressing, with a baby on your arm.
 //
 // Numbers come in steps (#500), so that a page of jobs stays readable: each job has one, in a gutter of its own, and its
-// buttons are numbered once you choose it. “Show actions” numbers everything else, and so does a page without jobs.
+// buttons are numbered once you choose it. Companies count on their own, as C1, C2. “Show actions” numbers everything else,
+// and so does a page with neither. What has a number keeps it until you hide the numbers: choosing a job only writes
+// the others as J1, J2, because a number alone is then one of its buttons.
 //
 // Words come in two ways, and neither sends anything anywhere from here:
 //   - any dictation app (Handy, the one in macOS or Windows) writes into the box at the bottom;
 //   - the browser listens itself, only if it can turn speech into text on this computer. Most
 //     browsers send speech to their maker; that is never used, and the page says so instead.
-// docs/HANDS-FREE.md has the plan, what was weighed, and what it cannot do.
+// docs/BABY-MODE.md has the plan, what was weighed, and what it cannot do.
 
 import { h } from './dom.ts';
-import { jobAction, keepNumbers, matchNames, needsYes, parseCommand } from './voice.ts';
+import { AT_EMPLOYER, EMPLOYER_PAGE, jobAction, keepNumbers, matchNames, needsYes, parseCommand } from './voice.ts';
 import type { Command } from './voice.ts';
 
-/** A job listing on the screen. `key` finds it again after it was drawn anew. */
+/** A job listing, or a company in a list, on the screen. `key` finds it again after it was drawn anew. */
 interface JobRow { el: HTMLElement; name: string; key: string }
 /** Something that can be pressed, and the job it belongs to. */
-interface Target { el: HTMLElement; name: string; job: JobRow | null; n?: number }
+interface Target { el: HTMLElement; name: string; job: JobRow | null; /** It opens this company. */ co: CompanyRow | null; n?: number }
+interface CompanyRow extends JobRow { opens: HTMLElement }
 interface Spot { x: number; y: number; w: number }
 export interface HandsFreeContext {
   /** Shadow roots that hold the page on a phone. */
@@ -59,34 +62,38 @@ const isText = (el: Element): el is HTMLInputElement | HTMLTextAreaElement => el
 /** A job listing, in every list that has them. app.css and mobile.css give the same ones a gutter for their number. */
 const JOB = '[data-job], .job, .match, .arow-app';
 const JOB_TITLE = '.jt, .mt, .ntitle, .rt, .at';
+/** A company in a list, and what opens it: the row itself, or the name in it. They have a gutter too. */
+const COMPANY = '[data-co], .rk, .card, .weh, .wrow', COMPANY_OPENS = '.rn, .wn, .nm, .body', COMPANY_TITLE = '.t, .nm, .wn';
 const PARTS = 'aside, dialog, [role=dialog]';
-const BADGE_H = 16, badgeW = (n: number) => (n > 99 ? 30 : 23);
+const BADGE_H = 16, badgeW = (text: string) => (text.length > 2 ? 30 : 23);
 const usable = (el: HTMLElement) => !(el as HTMLButtonElement).disabled && el.getAttribute('aria-disabled') !== 'true';
 
 const HELP: [say: string, does: string][] = [
+  ['“open job two”, “open the second job”', 'opens the posting here; “open employer page” goes to the employer’s site'],
+  ['“open company two”', 'opens the company with C2 beside it'],
   ['“job two”, “two”', 'chooses that job and numbers its buttons; “go back” returns to the jobs'],
-  ['“save job three”, “quick apply to job two”, “read job one”', 'does it at once; also open, customize, hide, report, mark applied'],
+  ['“save job three”, “quick apply to job two”, “read job one”', 'does it at once; also customize, hide, report, mark applied'],
   ['“check requirements for job three”', 'opens the posting here, to read what it asks'],
-  ['“show actions”, “hide actions”', 'numbers everything else you can press, or only the jobs again'],
+  ['“show actions”, “hide actions”', 'numbers everything else you can press, or only the jobs and companies again'],
   ['“twelve”, “open twelve”', 'presses what has that number'],
   ['“applications”, “watch”', 'presses it by its name; “watch two” is the second one'],
   ['“down”, “up”, “top”, “panel down”', 'scrolls'],
   ['“type remote support”', 'writes into the field you chose; “done” leaves it'],
   ['“back”, “close”', 'goes back, closes what is open'],
   ['“hide numbers”, “show numbers”', 'takes the numbers away, or brings them back; names still work'],
-  ['“stop”', 'turns hands-free off'],
+  ['“baby mode off”, “stop”', 'turns Baby mode off'],
 ];
 /** Dictation arrives in one piece and is carried out after this pause; what you type by hand waits for Enter. */
 const PIECE_MS = 350, LETTERS_MS = 1500;
 
 export function createHandsFree(ctx: HandsFreeContext = {}) {
-  let on = false, showing = true, targets: Target[] = [], jobs: JobRow[] = [], field: HTMLElement | null = null, fieldName = '', lastPressed: HTMLElement | null = null;
+  let on = false, showing = true, targets: Target[] = [], jobs: JobRow[] = [], companies: CompanyRow[] = [], field: HTMLElement | null = null, fieldName = '', lastPressed: HTMLElement | null = null;
   let asking: { el: HTMLElement; of: string } | null = null, options: { text: string; run: () => void }[] | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined, drawn = 0, ears: Recognizer | null = null, listening = false, quickEnds = 0;
 
   // Which numbers are out: the jobs', those of the chosen job's buttons, or (`all`, or no job in sight) those of everything.
   let all = false, picked: { key: string; front: HTMLDialogElement | null; seen: number } | null = null, lit: { key: string; until: number } | null = null, view = '';
-  let numbers = new Map<string, number>(), actionNumbers = new Map<string, number>(), byNumber = new Map<number, Target | JobRow>();
+  let numbers = new Map<string, number>(), companyNumbers = new Map<string, number>(), actionNumbers = new Map<string, number>(), byNumber = new Map<number, Target | JobRow | CompanyRow>();
   const keys = new WeakMap<Element, string>(), roomy = new Set<HTMLElement>();
 
   const say = h('span', { class: 'hf-say', role: 'status' }), heard = h('span', { class: 'hf-heard', 'aria-hidden': 'true' });
@@ -100,7 +107,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   let was = 0;
   const mic = h('button', { class: 'sg sm hf-mic', type: 'button', hidden: true, onclick: () => hear() }, 'Listen');
   const list = h('div', { class: 'hf-list', hidden: true });
-  const bar = h('div', { class: 'hf-bar', role: 'region', 'aria-label': 'Hands-free' }, list,
+  const bar = h('div', { class: 'hf-bar', role: 'region', 'aria-label': 'Baby mode' }, list,
     h('div', { class: 'hf-row' }, h('span', { class: 'hf-dot', 'aria-hidden': 'true' }), input, mic, h('button', { class: 'sg sm', type: 'button', onclick: () => run({ kind: 'help' }) }, 'What can I say?'), h('button', { class: 'sg sm', type: 'button', onclick: () => toggle(false) }, 'Turn off')), heard, say);
   const marks = h('div', { class: 'hf-marks', 'aria-hidden': 'true' });
   const layer = h('div', { class: 'hf', popover: 'manual' }, marks, bar);
@@ -129,10 +136,10 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     return key;
   }
   const partOf = (el: Element) => { const p = el.closest(PARTS); return p ? `${p.localName}.${p.getAttribute('aria-label') ?? ''}` : ''; };
-  const titleOf = (row: HTMLElement) => { const t = row.querySelector<HTMLElement>(JOB_TITLE); return ((t?.querySelector('a, .fresh-t') ?? t ?? row).textContent ?? '').replace(/\s+/g, ' ').trim(); };
+  const titleOf = (row: HTMLElement, title = JOB_TITLE) => { const t = row.querySelector<HTMLElement>(title); return ((t?.querySelector('a, .fresh-t') ?? t ?? row).textContent ?? '').replace(/\s+/g, ' ').trim(); };
   function find(): Target[] {
     const d = front(), scopes: (HTMLElement | ShadowRoot | Document)[] = d ? [d] : [document, ...(ctx.roots?.() ?? [])], out: Target[] = [], seen = new Set<Element>();
-    const rows = new Map<HTMLElement, JobRow>(), used = new Set<string>();
+    const rows = new Map<HTMLElement, JobRow>(), cos = new Map<HTMLElement, CompanyRow>(), used = new Set<string>();
     for (const scope of scopes) for (const el of scope.querySelectorAll<HTMLElement>(PRESS)) {
       if (mine(el) || seen.has(el) || !usable(el)) continue;
       const r = el.getClientRects()[0];
@@ -147,9 +154,12 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       const row = el.closest<HTMLElement>(JOB);
       let job = row ? rows.get(row) ?? null : null;
       if (row && !job) { const title = titleOf(row); rows.set(row, job = { el: row, name: title, key: keyOf(row, `job|${partOf(row)}|${row.dataset.job ?? ''}|${title}`, used) }); }
-      out.push({ el, name, job });
+      const at2 = row ? null : el.closest<HTMLElement>(COMPANY), opens = at2 && (at2.matches('button') ? at2 : at2.querySelector<HTMLElement>(COMPANY_OPENS));
+      let co: CompanyRow | null = null;
+      if (at2 && opens === el) { const title = titleOf(at2, COMPANY_TITLE); cos.set(at2, co = { el: at2, name: title, key: keyOf(at2, `co|${partOf(at2)}|${title}`, used), opens }); }
+      out.push({ el, name, job, co });
     }
-    jobs = [...rows.values()];
+    jobs = [...rows.values()]; companies = [...cos.values()];
     return out;
   }
 
@@ -178,10 +188,10 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     }
     return true;
   }
-  /** In the job's own gutter, beside its title, or further down where the top is covered. */
-  function besideJob(row: HTMLElement, w: number): Spot | null {
-    const r = row.getBoundingClientRect(), x = Math.max(0, r.left) + 6;
-    for (let y = Math.max(2, r.top, row.querySelector(JOB_TITLE)?.getBoundingClientRect().top ?? r.top + 6); y + BADGE_H <= Math.min(r.bottom, innerHeight); y += 8) {
+  /** In the gutter of a job or a company, beside its title, or further down where the top is covered. */
+  function besideRow(row: HTMLElement, w: number, title = JOB_TITLE): Spot | null {
+    const r = row.getBoundingClientRect(), x = Math.max(0, r.left) + (w > 23 ? 3 : 6);
+    for (let y = Math.max(2, r.top, Math.min(r.bottom - BADGE_H, row.querySelector(title)?.getBoundingClientRect().top ?? r.top + 6)); y + BADGE_H <= Math.min(r.bottom, innerHeight); y += 8) {
       if ([y, y + BADGE_H - 1].every((at) => { const e = topAt(x + w / 2, at); return !!e && row.contains(e); })) return { x, y, w };
     }
     return null;
@@ -192,7 +202,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     for (let pass = 0; ; pass++) {
       const out = new Map<number, Spot>(), full = [...taken], tight: HTMLElement[] = [];
       for (const { el, n } of list) {
-        const r = el.getClientRects()[0], w = badgeW(n);
+        const r = el.getClientRects()[0], w = badgeW(String(n));
         const spot = r && [{ x: r.left - w - 2, y: r.top + Math.min(r.height, 34) / 2 - BADGE_H / 2, w }, { x: r.left, y: r.top - BADGE_H - 1, w }].find((s) => free(s, full, within));
         if (spot) { out.set(n, spot); full.push(spot); } else if (!roomy.has(el)) tight.push(el);
       }
@@ -201,7 +211,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     }
   }
   const noRoom = () => { for (const el of roomy) el.removeAttribute('data-hf-room'); roomy.clear(); };
-  /** The gutter of the job lists, only while there are numbers to put into it. */
+  /** The gutter of the job and company lists, only while there are numbers to put into it. */
   const gutter = (yes: boolean) => { for (const el of [document.documentElement, ...(ctx.roots?.() ?? []).map((r) => r.host)]) el.toggleAttribute('data-hands', yes); };
 
   const current = () => (picked && picked.front === front() ? jobs.find((j) => j.key === picked!.key) ?? null : null);
@@ -218,16 +228,19 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       // Gone for a moment is the list being drawn again; gone for longer, and you are somewhere else.
       else if (now - picked.seen > 1000) picked = null;
     }
-    const everything = !jobs.length || all, others = everything ? targets.filter((t) => !t.job) : [], used = new Set<string>();
+    const everything = !jobs.length && !companies.length || all, others = everything ? targets.filter((t) => !t.job && !t.co) : [], used = new Set<string>();
     const otherKeys = others.map((t) => keyOf(t.el, `${partOf(t.el)}|${t.name}`, used));
     numbers = keepNumbers(numbers, [...jobs.map((j) => j.key), ...otherKeys], Math.max(99, 2 * (jobs.length + others.length)));
+    companyNumbers = keepNumbers(companyNumbers, companies.map((c) => c.key), Math.max(99, 2 * companies.length));
     byNumber = new Map();
     let list: { el: HTMLElement; n: number }[] = [];
     if (row) {
-      const own = targets.filter((t) => t.job === row), names = new Set<string>(), ks = own.map((t) => keyOf(t.el, t.el.dataset.act ?? t.name, names));
+      const own = buttonsOf(row), names = new Set<string>(), ks = own.map((t) => keyOf(t.el, t.el.dataset.act ?? t.name, names));
       actionNumbers = keepNumbers(actionNumbers, ks);
       list = own.map((t, i) => { const n = t.n = actionNumbers.get(ks[i])!; byNumber.set(n, t); return { el: t.el, n }; });
     } else {
+      // Alone on the screen, a company needs no more than its number either.
+      if (!jobs.length && !others.length) for (const c of companies) byNumber.set(companyNumbers.get(c.key)!, c);
       for (const j of jobs) byNumber.set(numbers.get(j.key)!, j);
       list = others.map((t, i) => { const n = t.n = numbers.get(otherKeys[i])!; byNumber.set(n, t); return { el: t.el, n }; });
     }
@@ -235,16 +248,19 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     const next = `${showing && !options}|${row ? row.key : everything}|${f ? partOf(f) : ''}`;
     if (next !== view) { view = next; noRoom(); }
     if (!showing || options) { marks.replaceChildren(); return; }
-    const badge = (n: number, s: Spot, name: string, cls = '') => h('b', { class: cls, 'data-name': name, style: { left: `${Math.round(s.x)}px`, top: `${Math.round(s.y)}px`, width: `${s.w}px` } }, String(n));
+    const badge = (n: number | string, s: Spot, name: string, cls = '') => h('b', { class: cls, 'data-name': name, style: { left: `${Math.round(s.x)}px`, top: `${Math.round(s.y)}px`, width: `${s.w}px` } }, String(n));
     // First what moves the page, then what is measured on it.
     let spots = placeAll(list, []);
-    const beside = row ? [] : jobs.flatMap((j) => { const n = numbers.get(j.key)!, s = besideJob(j.el, badgeW(n)); return s ? [{ j, n, s }] : []; });
+    const beside = [
+      ...jobs.map((j) => ({ of: j, text: `${row ? 'J' : ''}${numbers.get(j.key)}`, title: JOB_TITLE, cls: row ? 'hf-job hf-far' : 'hf-job' })),
+      ...companies.map((c) => ({ of: c, text: `C${companyNumbers.get(c.key)}`, title: COMPANY_TITLE, cls: 'hf-co' })),
+    ].flatMap((b) => { const s = besideRow(b.of.el, badgeW(b.text), b.title); return s ? [{ ...b, s }] : []; });
     if (beside.length && list.length) spots = placeAll(list, beside.map((b) => b.s));
     if (lit && lit.until < now) lit = null;
     const glow = row ?? (lit ? jobs.find((j) => j.key === lit!.key) : null), box = glow?.el.getBoundingClientRect();
     marks.replaceChildren(
       ...(box ? [h('i', { class: 'hf-pick', style: { left: `${Math.round(box.left)}px`, top: `${Math.round(box.top)}px`, width: `${Math.round(box.width)}px`, height: `${Math.round(box.height)}px` } })] : []),
-      ...beside.map(({ j, n, s }) => badge(n, s, j.name, 'hf-job')),
+      ...beside.map(({ of, text, s, cls }) => badge(text, s, of.name, cls)),
       ...targets.flatMap((t) => { const s = t.n === undefined ? undefined : spots.get(t.n); return s ? [badge(t.n!, s, t.name)] : []; }));
   }
   let due = 0;
@@ -275,6 +291,10 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   const close = () => { options = null; list.hidden = true; list.replaceChildren(); };
   /** Shows for a moment which job something was done to. */
   function light(j: JobRow) { lit = { key: j.key, until: performance.now() + 1500 }; setTimeout(soon, 1600); }
+  /** What gets a number in the job you chose. Its title only repeats a button beside it. */
+  const buttonsOf = (j: JobRow) => { const own = targets.filter((t) => t.job?.key === j.key), rest = own.filter((t) => !t.el.closest(JOB_TITLE)); return rest.length ? rest : own; };
+  const companyNumber = (n: number) => companies.find((c) => companyNumbers.get(c.key) === n);
+  const openCompany = (c: CompanyRow) => press(c.opens, false, `Company ${companyNumbers.get(c.key)}: `);
   const jobNumber = (n: number) => jobs.find((j) => numbers.get(j.key) === n);
   /** Chooses a job: only its buttons have numbers then. */
   function pick(j: JobRow) {
@@ -282,7 +302,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     if (r.top < 70 || r.bottom > bar.getBoundingClientRect().top - 8) j.el.scrollIntoView({ block: 'center' });
     picked = { key: j.key, front: front(), seen: performance.now() }; actionNumbers = new Map(); lastPressed = j.el;
     draw();
-    const own = targets.filter((t) => t.job?.key === j.key);
+    const own = buttonsOf(j);
     tell(`Job ${n}, ${j.name}: ${own.map((t) => `${t.n} ${t.name}`).join(', ')}. Say one, or “go back”.`);
   }
   const unpick = () => { picked = null; tell('Back to the jobs.'); };
@@ -345,11 +365,22 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     if (options && (c.kind === 'close' || c.kind === 'no' || c.kind === 'back')) { close(); return tell('Closed.'); }
     if (options) close();
     switch (c.kind) {
-      case 'number': { const t = byNumber.get(c.n); return !t ? tell(`There is no ${c.n} on the screen.`) : 'job' in t ? press(t.el) : pick(t); }
+      case 'number': {
+        const t = byNumber.get(c.n);
+        if (!t) return tell(current() && jobNumber(c.n) ? `The job you chose has no ${c.n}. For the other one, say “job ${c.n}”.` : `There is no ${c.n} on the screen.`);
+        return 'job' in t ? press(t.el) : 'opens' in t ? openCompany(t) : c.open ? act(t, 'open') : pick(t);
+      }
       case 'job': {
         const j = jobNumber(c.n);
         if (!j) return tell(jobs.length ? `There is no job ${c.n} on the screen.` : 'There are no jobs on the screen.');
         return c.words ? act(j, c.words) : pick(j);
+      }
+      case 'company': {
+        const co = companyNumber(c.n);
+        if (!co) return tell(companies.length ? `There is no company ${c.n} on the screen.` : 'There is no list of companies on the screen.');
+        if (!c.words || /^(?:open|view|read)$/.test(c.words)) return openCompany(co);
+        const own = controlsOf(co), hit = jobAction(own.map(nameOf), c.words);
+        return hit.length === 1 ? press(own[hit[0]], false, `Company ${c.n}: `) : tell(`Company ${c.n} has no “${c.words}” here. Say “open company ${c.n}” first.`);
       }
       case 'name': {
         const chosen = current(), own = chosen ? controlsOf(chosen) : [];
@@ -357,6 +388,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
         // A list shows its choice and not its name, so it can be called by either.
         const shown = targets.map(({ el, name }) => (el instanceof HTMLSelectElement ? el.selectedOptions[0]?.label ?? name : name));
         const names = matchNames(targets.map((t) => t.name), c.words).length ? targets.map((t) => t.name) : shown;
+        if (c.n === null && EMPLOYER_PAGE.test(c.words) && !matchNames(names, c.words).length) c = { ...c, words: AT_EMPLOYER.find((w) => matchNames(names, w).length) ?? c.words };
         // A name that ends in a number ("Level 2") comes before "the second Level".
         const whole = c.n === null ? [] : matchNames(names, `${c.words} ${c.n}`), hit = whole.length ? whole : matchNames(names, c.words);
         // “Read two” is Read of job 2, wherever in the list that is.
@@ -383,7 +415,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       case 'done': field = null; return tell('Done. Say a number or a name.');
       case 'back': {
         if (current()) return unpick();
-        if (all && jobs.length) { onlyJobs(); return tell('Only the jobs have numbers again.'); }
+        if (all && (jobs.length || companies.length)) { onlyJobs(); return tell('Only the jobs and companies have numbers again.'); }
         const d = front(); if (d) { d.close(); return tell('Closed.'); } history.back(); return tell('Went back.'); }
       case 'close': {
         const d = front();
@@ -397,12 +429,12 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
         if (c.show) { picked = null; if (all) onlyJobs(); }
         return tell(showing ? 'Numbers shown.' : 'Numbers hidden. Names still work.');
       case 'actions': {
-        if (!c.show) { picked = null; onlyJobs(); return tell(jobs.length ? 'Only the jobs have numbers again.' : 'There are no jobs on the screen, so everything keeps its number.'); }
+        if (!c.show) { picked = null; onlyJobs(); return tell(jobs.length || companies.length ? 'Only the jobs and companies have numbers again.' : 'There are no jobs or companies on the screen, so everything keeps its number.'); }
         showing = true;
         const j = current();
         if (j) return pick(j);
         all = true;
-        return tell(`Everything you can press has a number${jobs.length ? ', and a job’s own buttons get theirs when you say its number. “Hide actions” leaves only the jobs' : ''}.`);
+        return tell(`Everything you can press has a number${jobs.length ? ', and a job’s own buttons get theirs when you say its number. “Hide actions” leaves only the jobs and companies' : ''}.`);
       }
       case 'help': return choose('What you can say', HELP.map(([a, b]) => ({ text: `${a}: ${b}`, run: () => {} })));
       case 'stop': return toggle(false);
@@ -413,7 +445,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   const onlyJobs = () => { all = false; numbers = new Map(); };
   /** One thing that was said, from the box or the microphone. */
   function hearing(text: string) {
-    const c = parseCommand(text);
+    const c = parseCommand(text, { exact: !!field });
     heard.textContent = `“${text}”`;
     // While a field is chosen, words go into it; only the few that leave it are commands.
     if (field && c && !['done', 'stop', 'close', 'type'].includes(c.kind)) write(text);
@@ -461,12 +493,12 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       attach();
       for (const r of [document.body, ...(ctx.roots?.() ?? [])]) watcher.observe(r, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden', 'class', 'disabled', 'aria-expanded'] });
       draw();
-      tell(jobs.length ? 'Say a job’s number, or for example “save job 2”. “Show actions” numbers everything else. “Help” lists the rest.' : 'Say a number or a name. “Help” lists the rest.');
+      tell(jobs.length ? 'Say a job’s number, or for example “open job 2”. “Show actions” numbers everything else. “Help” lists the rest.' : companies.length ? 'Say a company’s number, or for example “open company 2”. “Show actions” numbers everything else. “Help” lists the rest.' : 'Say a number or a name. “Help” lists the rest.');
       input.focus({ preventScroll: true });
       mic.hidden = !knows(speechApi());
     } else {
       watcher.disconnect(); deaf(); clearTimeout(timer); close();
-      field = lastPressed = null; asking = picked = lit = null; all = false; showing = true; numbers = new Map(); heard.textContent = '';
+      field = lastPressed = null; asking = picked = lit = null; all = false; showing = true; numbers = new Map(); companyNumbers = new Map(); heard.textContent = '';
       noRoom(); gutter(false); marks.replaceChildren(); input.value = ''; was = 0;
       layer.remove();
     }

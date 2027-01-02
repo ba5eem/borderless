@@ -1,21 +1,29 @@
-# Hands-free
+# Baby mode
 
-Use the page without a mouse or keyboard (issue #447). Turn it on with **☰ More → 🎙 Hands-free**, or in **Settings** on a phone.
+Use the page by voice when your hands are full, for example with a baby on your arm (issue #447). It was called Hands-free until 1.21.
 
-Say a number, or the name on the button. Numbers come in steps, so that the page stays readable (issue #500):
+Turn it on with **☰ More → 🍼 Baby mode**, with **Alt+Shift+V** (**⌥⇧V** on a Mac), or in **Settings** on a phone. **Preferences → Display** can
+start it each time Borderless opens, in that browser.
 
-1. **Each job has one number**, in a gutter of its own to its left. “Save job 3” does it at once.
-2. **Say a job's number** and it gets a border, and its own buttons are numbered from one. “Go back” returns to the jobs.
-3. **“Show actions”** numbers everything else you can press. “Hide actions” leaves only the jobs again.
+Say a number, or the name on the button. Numbers come in steps, so that the page stays readable (issue #500), and one that is there stays until you hide it:
 
-Where there are no jobs, as in a form or the company table alone, everything has a number from the start.
+1. **Each job has one number**, in a gutter of its own to its left. “Save job 3” does it at once. **Each company in a list** has one too, counted
+   apart and written C1, C2: “open company two”. The two are on the screen together.
+2. **Say a job's number** and it gets a border, and its own buttons are numbered from one. The other jobs keep their numbers, written J1, J3: a number alone is now a
+   button, and “job three” is still job 3. “Go back” returns to the jobs.
+3. **“Show actions”** numbers everything else you can press. “Hide actions” leaves only the jobs and companies again.
+
+Where there are neither jobs nor companies, as in a form, everything has a number from the start. With companies and no jobs, “two” alone is company 2.
 
 | Say | What happens |
 |---|---|
+| “open job two”, “open two”, “open up the second job” | opens the posting here, inside Borderless |
+| “open employer page”, “open employer page for job two” | opens it on the employer's site, in a new tab |
+| “open company two” | opens that company |
 | “job two”, “two” | chooses that job and numbers its buttons |
-| “open job two”, “read job one”, “save job three”, “quick apply to job two”, “customize job one”, “mark job three as applied” | does it at once, also when a narrow screen keeps the button behind ⋯. “Open” is Open posting, on the employer's page; “read two” is the same as “read job two” |
+| “read job one”, “save job three”, “quick apply to job two”, “customize job one”, “mark job three as applied” | does it at once, also when a narrow screen keeps the button behind ⋯. “Read two” is the same as “read job two” |
 | “check requirements for job three” | opens the posting here, to read what it asks |
-| “show actions”, “hide actions” | numbers everything, or only the jobs again |
+| “show actions”, “hide actions” | numbers everything, or only the jobs and companies again |
 | “show numbers”, “hide numbers” | brings the jobs' numbers back, or takes all numbers away; names still work |
 | “show available commands”, “help” | lists what you can say |
 | “twelve”, “open twelve” | presses what has that number |
@@ -24,7 +32,10 @@ Where there are no jobs, as in a form or the company table alone, everything has
 | “type remote support” | writes into the field you chose; “done” leaves it |
 | “back”, “close” | leaves the job you chose; else goes back, or closes what is open |
 | “yes”, “no” | answers when it asks first |
-| “stop” | turns it off |
+| “baby mode off”, “stop” | turns it off |
+
+What people say around a command is left out: “okay, can you open up job two for me” is “open job two”. Not while you dictate into a field: there,
+everything but “done”, “close”, “stop” and “baby mode off” is written as you said it.
 
 ## Where the words come from
 

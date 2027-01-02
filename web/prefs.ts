@@ -8,6 +8,7 @@ import { h } from './dom.ts';
 import { CATEGORIES } from './categories.ts';
 import { placesOf } from './filters.ts';
 import { tipsOn, setTips } from './tips.ts';
+import { BABY_SHORTCUT, setStartsInBabyMode, startsInBabyMode } from './babymode.ts';
 import { whereControl } from './where.ts';
 import { LEVELS, URGENCY, LANGUAGES } from './seeker.ts';
 import type { Kid } from './dom.ts';
@@ -83,6 +84,8 @@ export function createPrefs(ctx: PrefsContext) {
       h('section', null, h('h3', { class: 'h' }, 'Display'),
           h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'pr-tips', checked: tipsOn(), onchange: (e: Event & { target: HTMLInputElement }) => setTips(e.target.checked) }),
             ' Show explanations when hovering over things (turn off once you know the app)'),
+          h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'pr-baby', checked: startsInBabyMode(), onchange: (e: Event & { target: HTMLInputElement }) => setStartsInBabyMode(e.target.checked) }),
+            ` Start in 🍼 Baby mode, to use it by voice (${BABY_SHORTCUT} turns it on and off)`),
           ctx.startField ? ctx.startField() : null),
       h('section', null,
         h('h3', { class: 'h' }, 'Where you can be hired'),

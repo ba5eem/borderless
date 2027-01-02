@@ -70,6 +70,7 @@ import type { createResearch } from './research/research.ts';
 import type { createTour } from './tour.ts';
 import type { Handoff } from './nav.ts';
 import type { HandsFree } from './handsfree.ts';
+import { BABY_SHORTCUT, isBabyShortcut, startsInBabyMode } from './babymode.ts';
 import type { LookupSource } from './copilot-tools.ts';
 import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, JobRecord, Mine, PostingText, Pulse, PulseCompany } from './types.ts';
 
@@ -831,9 +832,11 @@ const START_PAGES = Object.values(AREA_VIEWS).flat().map((v): [view: string, nam
 const landing = createLanding({ kind: 'desktop', label: viewName, valid: (v) => START_PAGES.some(([k]) => k === v) });
 // "How is this worked out?" (#175): ? then click any chart.
 const helpMode = createHelpMode({ view: () => (mobile ? mobile.view() : S.view), roots: () => (mobile ? [mobile.root] : []), guide: () => setup?.openHelp() });
-// Hands-free (#447): say a number or a name instead of pressing. Loaded when it is first turned on.
+// Baby mode (#447): say a number or a name instead of pressing. Loaded when it is first turned on.
 let hands: Promise<HandsFree> | null = null;
-const handsFree = () => { (hands ??= import('./handsfree.ts').then((m) => m.createHandsFree({ roots: () => (mobile ? [mobile.root] : []) }))).then((x) => x.toggle()).catch((err) => { hands = null; console.warn('Hands-free:', err); toast('Hands-free could not be loaded. Check your connection and try again.', { ms: 6000 }); }); };
+const babyMode = (on?: boolean) => { (hands ??= import('./handsfree.ts').then((m) => m.createHandsFree({ roots: () => (mobile ? [mobile.root] : []) }))).then((x) => x.toggle(on)).catch((err) => { hands = null; console.warn('Baby mode:', err); toast('Baby mode could not be loaded. Check your connection and try again.', { ms: 6000 }); }); };
+// Before the box for what you say, which keeps its keys to itself.
+document.addEventListener('keydown', (e) => { if (!isBabyShortcut(e) || e.repeat) return; e.preventDefault(); e.stopPropagation(); babyMode(); }, true);
 const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai!.updateProfile(p), startField: () => landing.field(START_PAGES) });
 let setup: ReturnType<typeof createSetup> | null = null;
 // New issue (#176): only while signed in; filed by the server.
@@ -1267,6 +1270,7 @@ async function start() {
   app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   drawn = true;
   markDrawn();
+  if (startsInBabyMode()) babyMode(true);
   if (beginsInChat) chat.enter({ push: false });
   render();
   restoreView();
@@ -1318,7 +1322,7 @@ function createDesktopNav() {
       item('⚙ Preferences', 'Your skills and stack, your level, the roles you want and where you can be hired. No key needed.', () => prefs.open()),
       item('✦ AI (optional)', 'Optional: add your own Claude, OpenAI, Gemini, OpenRouter or Ollama key so it reads postings for where they can be done from and scores them against you. Also what it cost.', () => ai!.openSettings()),
       item('⇅ Your data', 'Export everything to one file, import it again, or erase everything. All of it is kept in this browser only.', () => ai!.openData()),
-      item('🎙 Hands-free', 'Use Borderless with your voice: each job gets a number, and you say “save job 3”, a number or the name on a button. Works with any dictation app.', handsFree),
+      item('🍼 Baby mode', `Control Borderless by voice when your hands are full: say “open job 3”, “open company 2” or the name on a button. Works with any dictation app. ${BABY_SHORTCUT} turns it on and off.`, () => babyMode()),
       item('☕ Take a break', 'Articles by the employers here, and seven small games. Best scores stay in this browser.', () => arcade.open()),
       item('▤ Analytics', 'How you use Borderless, what you look at, your applications and prep time. Kept in this browser only.', () => stats!.open()),
       themes!.button, layout!.button,
@@ -1424,7 +1428,7 @@ async function startPhone(app: HTMLElement) {
   mobile = await (await phoneCode)!.startMobile({
     intel, sharedHiring, app, pulse: () => P, nothing, companies: () => C, S, FILTERS, filtered: () => { searches.track(); return filtered(); }, searches, prefs, mine, save, details, detailFailed: (id) => detailFailed.has(id), loadDetail, ai, owner, tracker,
     setApplied: (job, on) => tracker.setApplied(job, on), isHidden: (job) => tracker.isHidden(job), unhide: (job) => tracker.setHidden(job, false),
-    opps, apps, stats, focus, newJobs, help: () => setup!.openHelp(), openChat: () => chat.enter(), explain: () => helpMode.toggle(), handsFree, newIssue: () => issueForm.open(), handoff,
+    opps, apps, stats, focus, newJobs, help: () => setup!.openHelp(), openChat: () => chat.enter(), explain: () => helpMode.toggle(), babyMode: () => babyMode(), newIssue: () => issueForm.open(), handoff,
     openResearch: () => openResearch(), ahead: () => ahead.view(), docs, effort, effortWait,
   });
   handoff = null;
@@ -1437,6 +1441,7 @@ async function startPhone(app: HTMLElement) {
   app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, askBtn, ...personalDialogs());
   drawn = true;
   markDrawn();
+  if (startsInBabyMode()) babyMode(true);
   if (beginsInChat) chat.enter({ push: false });
   apps.init().catch(() => {});
   focus.init().then(startNudge).catch((err) => { if (!store.isReset(err)) console.warn('Suggestions:', err); });

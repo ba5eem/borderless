@@ -76,7 +76,7 @@ export interface MobileContext {
   /** The simple way to use the page (#418). */
   openChat?: () => void;
   explain?: () => void;
-  handsFree?: () => void;
+  babyMode?: () => void;
   newIssue?: () => void;
   openResearch?: () => void;
   ahead?: () => Kid;
@@ -943,7 +943,7 @@ export async function startMobile(ctx: MobileContext) {
         h('p', { class: 'src mut', style: { margin: 0 } }, 'Claude searches other job boards, like Himalayas and Jobicy, with your own Claude key. What it finds is listed in Opportunities.'),
         h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.openResearch!(); } }, '🔎 More job boards')) : null,
       ctx.help ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.help!(); } }, 'How to use Borderless') : null,
-      ctx.handsFree ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.handsFree!(); } }, 'Hands-free: use it with your voice') : null,
+      ctx.babyMode ? h('button', { class: 'more', type: 'button', onclick: () => { closeSheet(); ctx.babyMode!(); } }, '🍼 Baby mode: use it with your voice') : null,
       h('p', { class: 'hint' }, 'Everything here is saved in this browser only and shared with the desktop layout.'),
       h('div', { class: 'setlinks' }, h('a', { href: '/features' }, 'Features'), h('a', { href: '/about' }, 'About'), h('a', { href: '/privacy' }, 'Privacy'), h('a', { href: 'https://github.com/ba5eem/borderless', target: '_blank', rel: 'noopener noreferrer' }, 'Source')));
     sheet.scrollTop = keepY;
