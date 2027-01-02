@@ -18,6 +18,7 @@ import { discCard } from './disc-ui.ts';
 import { jobKey, localDay } from './tracker.ts';
 import { matchSkills } from './workspace.ts';
 import { resumeDocx, resumeText, textDocx, DOCX } from './resume-file.ts';
+import type { Tight } from './resume-file.ts';
 import { SKILL_BY_KEY, skillsIn } from './skillwords.ts';
 import { toast } from './issue.ts';
 import { redact } from './redact.ts';
@@ -159,6 +160,8 @@ export interface TailoredDraft {
   missing: string[];
   conflicts: string[];
   extra: string[];
+  /** How many pages it takes, and how close together it is set for that; null when no length was asked for, or it could not be counted (#505). */
+  size: { tight: Tight; took: number } | null;
 }
 /** before: what the words of your main résumé score, as the same kind of file. */
 export interface Tailored extends TailoredDraft { before: number | null; rounds: number; usd: number }
@@ -170,32 +173,37 @@ export interface FitOptions {
   posting: string;
   target?: number;
   rounds?: number;
+  /** The most pages it may take, and what counts them (resume-pdf.ts). */
+  pages?: number;
+  count?(r: ResumeParts, max: number): Promise<{ tight: Tight; took: number }>;
   onStep?: (step: Step) => void;
 }
 /**
  * The rounds. write(earlier) → { resume, missing, usd }; score({ file }) → { score, missing, notes }.
  * texts: your résumés, the main one first. → { resume, file, score, before, missing, conflicts, extra, dropped, rounds, usd }. The best draft wins: nothing
- * made up counts before the score. A later round that fails leaves the earlier draft standing.
+ * made up counts before the score, then that it fits the pages you chose. A later round that fails leaves the earlier draft standing.
  */
-export async function fit({ write, score, texts, posting, target = TARGET, rounds = ROUNDS, onStep = () => {} }: FitOptions): Promise<Tailored> {
+export async function fit({ write, score, texts, posting, target = TARGET, rounds = ROUNDS, pages, count, onStep = () => {} }: FitOptions): Promise<Tailored> {
   const scan = async (x: Pick<AtsAsk, 'file'>): Promise<AtsDigest> => { try { return await score(x); } catch (err) { console.warn('ATS scan:', err); return { score: null, missing: [], notes: [] }; } };
   const original = texts.join('\n\n'), before = (await scan({ file: textDocx(texts[0]) })).score; // as a Word file too: the same scan on both sides (#366)
   let best: TailoredDraft | null = null, last: TailoredDraft | null = null, spent = 0, n = 0;
-  const better = (a: TailoredDraft, b: TailoredDraft | null) => !b || a.extra.length < b.extra.length || (a.extra.length === b.extra.length && (a.score ?? -1) > (b.score ?? -1));
+  const over = (d: TailoredDraft) => (pages && d.size ? Math.max(0, d.size.took - pages) : 0);
+  const better = (a: TailoredDraft, b: TailoredDraft | null) => !b || (a.extra.length - b.extra.length || over(a) - over(b) || (b.score ?? -1) - (a.score ?? -1)) < 0;
   while (n < rounds) {
     n++;
     onStep({ step: 'write', round: n, score: last?.score ?? null });
     let out: CustomResume;
-    try { out = await write(last && { draft: last.resume, score: last.score, notes: last.notes, not_in_resume: [...last.extra, ...last.dropped.map((s) => `the skill ${s}`)] }); }
+    try { out = await write(last && { draft: last.resume, score: last.score, notes: last.notes, not_in_resume: [...last.extra, ...last.dropped.map((s) => `the skill ${s}`)], ...(over(last) ? { pages: last.size!.took } : {}) }); }
     catch (err) { spent += (err as PaidError | undefined)?.usd ?? 0; if (!best || (err as Error | undefined)?.name === 'AbortError') throw Object.assign(err as Error, { usd: spent }); break; }
     spent += out.usd;
-    const { resume, dropped } = onlyYours(out.resume, original), file = resumeDocx(resume);
+    const { resume, dropped } = onlyYours(out.resume, original);
+    const size = pages && count ? await count(resume, pages).catch((err) => { console.warn('Counting pages:', err); return null; }) : null, file = resumeDocx(resume, size?.tight);
     onStep({ step: 'score', round: n, score: last?.score ?? null });
     const s = await scan({ file });
-    last = { resume, file, dropped, score: s.score, notes: s.notes, missing: [...new Set([...out.missing, ...s.missing])], conflicts: out.conflicts ?? [], extra: notInResume(resume, original, posting, texts) };
+    last = { resume, file, dropped, size, score: s.score, notes: s.notes, missing: [...new Set([...out.missing, ...s.missing])], conflicts: out.conflicts ?? [], extra: notInResume(resume, original, posting, texts) };
     if (better(last, best)) best = last;
     // Without a score there is nothing to improve towards.
-    if (!last.extra.length && (last.score === null || last.score >= target)) break;
+    if (!last.extra.length && !over(last) && (last.score === null || last.score >= target)) break;
   }
   return { ...best!, before, rounds: n, usd: spent };
 }
@@ -253,6 +261,8 @@ interface Work {
   error?: string;
   ctl?: AbortController;
   useOpen?: boolean;
+  /** The most pages it may take, as you chose (#505). */
+  pages?: number;
   /** You confirmed something since it was made. */
   told?: boolean;
   /** The page of the document, kept so that drawing the box again does not lose what you are typing. */
@@ -342,10 +352,12 @@ export function createCustomize(ctx: CustomizeContext) {
       const told = confirmedText(ctx.career.data);
       if (told) resumes.push({ name: CONFIRMED, text: told });
       const rec = trackRecord(ctx.tracker.data.jobs, ctx.docs.get), track = recordFor(rec, resumes.map((x) => x.text), title);
+      const pages = pagesOf(S), { fitPages } = await import('./resume-pdf.ts');
       const R: NonNullable<Work['R']> = await fit({
+        pages, count: fitPages,
         texts: resumes.map((x) => x.text), posting: S.posting,
         write: async (earlier) => {
-          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier }, { signal: S.ctl!.signal });
+          const r = await claude.customizeResume(client, { title, company: companyName, posting: S.posting.slice(0, 60_000), resumes, track, earlier, pages }, { signal: S.ctl!.signal });
           // A year you added once is there again, also when the AI leaves it out (#331).
           r.resume.education = (r.resume.education ?? []).map((line) => ctx.career.data.facts[keyOf(line)]?.text ?? line);
           return r;
@@ -354,7 +366,7 @@ export function createCustomize(ctx: CustomizeContext) {
         onStep: (step) => { S.step = step; render(S); },
       });
       ctx.addSpend(R.usd);
-      const doc = await ctx.docs.addFile(new File([R.file], fileName(R.resume, S.job), { type: DOCX }), 'resume', { forJob: S.key, score: R.score, resume: R.resume, missing: R.missing.slice(0, 20) });
+      const doc = await ctx.docs.addFile(new File([R.file], fileName(R.resume, S.job), { type: DOCX }), 'resume', { forJob: S.key, score: R.score, resume: R.resume, missing: R.missing.slice(0, 20), pages, ...R.size });
       R.usd += read.usd;
       const said = bulletsOf({ resume: R.resume });
       R.proven = track.length ? { n: said.filter((b) => { const g = rec.find(b); return g && verdictFor(rec, g, kindOf(title)) === 'better'; }).length, of: said.length } : null;
@@ -373,6 +385,23 @@ export function createCustomize(ctx: CustomizeContext) {
       }
     }
     render(S);
+  }
+
+  /** The pages to ask for: what you picked here, else what this résumé or your last one was made for, else two. */
+  const pagesOf = (S: Work) => S.pages ?? S.doc?.pages ?? ctx.docs.list('resume').find((d) => d.forJob && d.pages)?.pages ?? 2;
+  function pagesPick(S: Work) {
+    const now = pagesOf(S);
+    return h('div', { class: 'fld' }, h('span', { class: 'lbl', id: 'cz-pages' }, 'Length'),
+      h('span', { class: 'segs', role: 'group', 'aria-labelledby': 'cz-pages' }, [1, 2, 3].map((n) => h('button', { class: `sg sm${n === now ? ' on' : ''}`, type: 'button', 'aria-pressed': String(n === now), 'data-pages': n,
+        onclick: () => { S.pages = n; render(S); dialog.querySelector<HTMLElement>(`[data-pages="${n}"]`)?.focus(); } }, n === 1 ? '1 page' : `${n} pages`))),
+      h('span', { class: 'mut hint' }, 'At most this long. The AI keeps what fits the posting best, every job stays, and the text is set closer together if that is enough.'));
+  }
+  /** How long it came out, and what to do when that is more than you chose. */
+  function lengthLine(d: Doc): Kid {
+    if (!d.pages || !d.took) return null;
+    const n = (x: number) => `${x} page${x === 1 ? '' : 's'}`;
+    return d.took <= d.pages ? h('p', { class: 'mut' }, `${n(d.took)}, within the ${n(d.pages)} you chose.`)
+      : h('p', { class: 'cz-warn', role: 'note' }, h('strong', null, `It takes ${n(d.took)}, not the ${d.pages} you chose. `), 'The AI did not get it shorter. Take out lines yourself with “Edit by hand” below, or make a new one.');
   }
 
   // ---------- view ----------
@@ -435,7 +464,7 @@ export function createCustomize(ctx: CustomizeContext) {
     if (S.R) { const texts = [...ctx.docs.sources().use.map((d) => d.text), confirmedText(ctx.career.data)]; S.R.extra = notInResume(doc.resume!, texts.join('\n\n'), S.posting, texts); }
     render(S);
     if (S.posting.trim()) {
-      const file = resumeDocx(doc.resume!), { title, url } = S.job;
+      const file = resumeDocx(doc.resume!, doc.tight), { title, url } = S.job;
       const r = await scan({ file, jobText: `${title ?? ''}\n\n${S.posting}`, jobUrl: url ?? undefined, day: localDay() }).catch((err) => { console.warn('ATS scan:', err); return null; });
       // Not if it was changed again meanwhile.
       if (n !== S.changes) return;
@@ -491,10 +520,11 @@ export function createCustomize(ctx: CustomizeContext) {
         h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.state === 'ready' ? 'Your résumé is ready.' : `You made one for this role on ${fmtDay(S.doc!.addedAt)}.`)), h('div', { class: 'row' }, ctx.docs.saveButtons(S.doc!, 'sg on')),
           S.doc!.resume ? h('p', { class: 'mut hint' }, 'Same words in both. Send the one the employer asks for; if they don’t say, Word is the one that was scored.') : null),
         S.rescoring ? h('p', { class: 'mut', role: 'status' }, 'Scoring your changes…') : R ? scoreLine(R) : null,
+        lengthLine(S.doc!),
         S.R?.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Your résumés do not say: ', S.R.extra.join('; '), '.') : null,
         S.R?.proven?.n ? h('p', null, h('strong', null, `${S.R.proven.n} of its ${S.R.proven.of} bullets`), ` ${S.R.proven.n === 1 ? 'has' : 'have'} come before interviews more often than your others. See Applications → What works.`) : null,
         S.R?.conflicts.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Your résumés disagree. '), 'This one follows your main résumé. ', h('ul', null, S.R.conflicts.map((x) => h('li', null, x)))) : null,
-        S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show. If they leave something out, say so here.`) : null,
+        S.R && S.R.score !== null && S.R.score < TARGET ? h('p', null, `It stopped at ${S.R.score} after ${S.R.rounds} round${S.R.rounds === 1 ? '' : 's'}: going higher would mean claiming things your résumés do not show${S.doc!.pages ? ', or more pages' : ''}. If they leave something out, say so here.`) : null,
         questions(S), years(S),
         S.doc!.text ? discCard(S.doc!.text, S.folds ??= new Set()) : null,
         S.doc!.resume ? h('section', { class: 'cz-page', 'aria-label': 'Read it before you send it' }, h('h3', { class: 'h' }, 'Read it before you send it'), pageOf(S))
@@ -516,7 +546,7 @@ export function createCustomize(ctx: CustomizeContext) {
       h('p', null, aiName() + ' reads the résumés you choose and writes one for this posting from what fits best, using only what they already say. An ATS scanner scores the file, and the AI improves it, up to three rounds, aiming for 90. You get it as Word or PDF, to check and send.'),
       key ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs your own AI key. '), 'The key stays in this browser. Your résumés and the posting go to the AI service you choose (Anthropic for Claude), not to Borderless.'), button('Add your AI key', () => { close(); ctx.openKey(); })),
       has ? null : h('div', { class: 'cz-need' }, h('p', null, h('strong', null, 'It needs a résumé of yours. '), ctx.docs.sources().left.length ? 'The one you added has no text yet: open it and press “Add its text”.' : 'Add the ones you have, as PDF, Word or text. The more you add, the more there is to choose from.'), button('📄 Résumés & letters', () => { close(); ctx.docs.open(); })),
-      basePick(S), usePick(S), key ? sendsBox(S) : null,
+      basePick(S), usePick(S), pagesPick(S), key ? sendsBox(S) : null,
       h('label', { class: 'fld', for: 'cz-post' }, h('span', { class: 'lbl' }, 'The job description'), paste),
       h('div', { class: 'row' }, go, S.doc ? button('Back to the one you made', () => { S.state = S.R ? 'ready' : 'made'; S.error = ''; render(S); }) : null),
     ];

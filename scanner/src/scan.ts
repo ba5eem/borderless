@@ -5,13 +5,14 @@ import crypto from 'node:crypto';
 import { fetchJobs, type ReadJobs } from './ats/index.ts';
 import { getHtml, pool as runPool } from './http.ts';
 import { htmlToText } from './text.ts';
-import { extractPageRoles, landedOn, redirectedHome } from './pageroles.ts';
+import { datedByItsPage, extractPageRoles, landedOn, redirectedHome, zohoDate, type ReadRole } from './pageroles.ts';
+import { readOfficePolicies, type OfficePolicy } from './catalog.ts';
 import { parseFeed } from './enrich.ts';
 import { tx } from './db.ts';
 import { safeJson, storedFacts } from './facts.ts';
 import { RETENTION, prune, type Pruned } from './retention.ts';
 import type { Day, Workplace } from '../../web/types.ts';
-import type { BoardPosting, Pool, Queryable } from './types.ts';
+import type { BoardPosting, PageRoleRow, Pool, Queryable } from './types.ts';
 
 /** What applyBoardScan did with a board's list. */
 export interface BoardScan {
@@ -53,7 +54,7 @@ export interface ScanOptions {
   read?: (platform: string, token: string) => Promise<ReadJobs>;
 }
 /** A careers page to read, as careers_pages holds it. */
-export interface PageToScan { company_id: string; url: string; final_url?: string | null; current_hash?: string | null }
+export interface PageToScan { company_id: string; url: string; final_url?: string | null; current_hash?: string | null; roles?: PageRoleRow[] | null }
 export type PageScan = 'changed' | 'same' | 'gone' | 'error';
 interface BoardState { consecutive_empty: number | null; last_empty: Date | null; baselined_at: Date | null; suspect_drop: Date | null }
 interface KnownPosting {
@@ -322,6 +323,29 @@ export async function scanCareersPage(pool: Pool, page: PageToScan, day: Day): P
   }
 }
 
+/** How many roles of one careers page are looked up for their day in one scan; the rest follow in the next ones. */
+const DATES_PER_SCAN = 40;
+/** Puts the day each role was opened on it, from its own page where the list leaves it out (#503). Each is read once. */
+async function dateRoles(roles: ReadRole[], before: PageRoleRow[]): Promise<void> {
+  const known = new Map(before.filter((r) => r?.url && r.posted !== undefined).map((r) => [r.url, r.posted]));
+  const open: ReadRole[] = [];
+  for (const r of roles) {
+    if (r.posted !== undefined || !datedByItsPage(r)) continue;
+    if (known.has(r.url)) r.posted = known.get(r.url); else open.push(r);
+  }
+  await runPool(open.slice(0, DATES_PER_SCAN), 4, async (r) => {
+    // One that cannot be read now has no day yet, and is tried again in the next scan.
+    try { r.posted = zohoDate((await getHtml(r.url!)).html); } catch { /* not known */ }
+  });
+}
+
+/** What the employer's own pages say about the office, for postings that leave it out (data/office_policies.json, #508). */
+export function withOfficePolicy<J extends BoardPosting>(jobs: J[], policy: OfficePolicy | undefined): J[] {
+  if (!policy) return jobs;
+  for (const j of jobs) if (!j.workplace && !/\bremote\b/i.test(`${j.title} ${j.location ?? ''}`)) j.workplace = policy.workplace;
+  return jobs;
+}
+
 async function readCareersPage(pool: Pool, page: PageToScan, day: Day): Promise<PageScan> {
   const { html, finalUrl, cut } = await getHtml(page.final_url || page.url);
   // A careers address that now sends you to the front page has no careers page behind it
@@ -337,9 +361,10 @@ async function readCareersPage(pool: Pool, page: PageToScan, day: Day): Promise<
     return 'gone';
   }
   const text = cleanText(htmlToText(html)).slice(0, MAX_PAGE_TEXT);
-  let found = extractPageRoles(html, finalUrl);
+  let found = extractPageRoles(html, finalUrl, day);
   // "No openings" in the part that was read says nothing about the part that was not (#455).
   if (cut && found.none) found = { roles: null, none: false, method: null };
+  if (found.roles) await dateRoles(found.roles, page.roles ?? []);
   const hash = sha256(comparablePageText(text));
   return tx(pool, async (c) => {
     const changed = hash !== page.current_hash;
@@ -418,7 +443,7 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy, read 
     'INSERT INTO scan_runs (day, only_companies, started_by) VALUES ($1, $2, $3) RETURNING id', [day, only, startedBy],
   );
   const stats: ScanStats = { day, boards: 0, board_errors: 0, suspect_empty: 0, suspect_drop: 0, truncated: 0, seen: 0, opened: 0, changed: 0, reopened: 0, closed: 0, pages: 0, pages_changed: 0, page_errors: 0 };
-  const started = Date.now();
+  const started = Date.now(), policies = readOfficePolicies();
 
   try {
     const filter = only ? 'AND b.id IN (SELECT board_id FROM board_companies WHERE company_id = ANY($1))' : '';
@@ -431,6 +456,7 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy, read 
       let jobs: ReadJobs;
       try {
         jobs = await read(b.platform, b.token);
+        withOfficePolicy(jobs, policies[`${b.platform}:${b.token}`]);
       } catch (err) {
         stats.board_errors++;
         await recordBoardError(pool, b.id, err);
@@ -455,7 +481,7 @@ async function scanLocked(pool: Pool, { only, concurrency, log, startedBy, read 
 
     const pageFilter = only ? 'WHERE company_id = ANY($1)' : '';
     const { rows: pages } = await pool.query<PageToScan>(
-      `SELECT company_id, url, final_url, current_hash FROM careers_pages ${pageFilter} ORDER BY company_id`,
+      `SELECT company_id, url, final_url, current_hash, roles FROM careers_pages ${pageFilter} ORDER BY company_id`,
       only ? [only] : [],
     );
     await runPool(pages, concurrency, async (p) => {

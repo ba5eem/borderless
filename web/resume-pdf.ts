@@ -4,14 +4,16 @@
 // any other letter (Łukasz, Ελένη, Юлия) uses a font of the same widths that goes into the file (#331):
 // web/fonts/pdf-sans-*.ttf, loaded only then. Signs without a letter in them, like an emoji, are left out.
 
-import { letterLines, lines } from './resume-file.ts';
-import type { Line, LineKind } from './resume-file.ts';
+import { letterLines, lines, linksIn, TIGHT } from './resume-file.ts';
+import type { Line, LineKind, Tight } from './resume-file.ts';
 import type { LetterParts, ResumeParts } from './types.ts';
 
 /** F1, F2: Helvetica and its bold. F3, F4: the font in the file, and its bold. */
 type Font = 'F1' | 'F2' | 'F3' | 'F4';
+/** Where the address in a word goes, and which of its letters are the address. */
+interface Link { href: string; from: number; to: number }
 /** A word and its font. */
-type Word = [text: string, font: Font];
+type Word = [text: string, font: Font, link?: Link];
 
 // Bytes 128 to 159 of the encoding PDF calls WinAnsi. 160 to 255 are the same as Unicode.
 const HIGH = '€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ';
@@ -73,9 +75,19 @@ const load = async (from: URL) => { const r = await fetch(from); if (!r.ok) thro
 const loadFonts = () => (loading ??= Promise.all([load(new URL('./fonts/pdf-sans-regular.ttf', import.meta.url)), load(new URL('./fonts/pdf-sans-bold.ttf', import.meta.url))]).then(([regular, bold]) => ({ regular, bold })).catch(() => { loading = null; throw new Error('The letters for this PDF could not be loaded. Check your connection and try again.'); }));
 
 /** A résumé or a letter as a PDF file, in bytes, with the fonts it needs. */
-export async function pdfOf(d: { resume?: ResumeParts; letter?: LetterParts }, fonts = loadFonts) {
+export async function pdfOf(d: { resume?: ResumeParts; letter?: LetterParts; tight?: Tight }, fonts = loadFonts) {
   const all = d.letter ? letterLines(d.letter) : lines(d.resume!);
-  return write(all, (d.letter ?? d.resume!).name, d.letter ? 'Cover letter' : 'Resume', oddIn(all).length ? await fonts() : null);
+  return write(all, (d.letter ?? d.resume!).name, d.letter ? 'Cover letter' : 'Resume', oddIn(all).length ? await fonts() : null, d.tight).file;
+}
+/**
+ * How close together a résumé has to be set to take at most `max` pages, and how many it then takes: more than
+ * `max` when even the closest is too long. Counted in the PDF; the Word file's letters are narrower, so it takes no more.
+ */
+export async function fitPages(r: ResumeParts, max: number, fonts = loadFonts): Promise<{ tight: Tight; took: number }> {
+  const all = lines(r), own = oddIn(all).length ? await fonts() : null;
+  let took = 0;
+  for (const tight of [0, 1, 2] as const) { took = write(all, r.name, 'Resume', own, tight).pages; if (took <= max) return { tight, took }; }
+  return { tight: 2, took };
 }
 
 // How wide each character from 32 to 255 is, in thousandths of the size (Adobe's own figures).
@@ -97,49 +109,65 @@ const str = (s: string) => `(${[...s].map((c) => { const b = CODE.get(c)!; retur
 function wrap(words: Word[], size: number, room: number, width: (s: string, font: Font, size: number) => number) {
   const out: Word[][] = [[]];
   let used = 0;
-  for (let [t, font] of words) {
+  for (let [t, font, link] of words) {
     let gap = out.at(-1)!.length ? width(' ', font, size) : 0;
     if (gap && used + gap + width(t, font, size) > room) { out.push([]); used = gap = 0; }
     while (width(t, font, size) > room) {
       let i = 1; while (width(t.slice(0, i + 1), font, size) <= room) i++;
-      out.at(-1)!.push([t.slice(0, i), font]); out.push([]); t = t.slice(i);
+      out.at(-1)!.push([t.slice(0, i), font, link && link.from < i ? { ...link, to: Math.min(i, link.to) } : undefined]); out.push([]); t = t.slice(i);
+      if (link) link = link.to > i ? { ...link, from: Math.max(0, link.from - i), to: link.to - i } : undefined;
     }
-    out.at(-1)!.push([t, font]); used += gap + width(t, font, size);
+    out.at(-1)!.push([t, font, link]); used += gap + width(t, font, size);
   }
   return out;
 }
 
 /** The résumé as a PDF file, in bytes. Throws, naming the letters, when the fonts cannot show them all. */
-export const resumePdf = (r: ResumeParts, fonts: PdfFonts | null = null) => write(lines(r), r.name, 'Resume', fonts);
+export const resumePdf = (r: ResumeParts, fonts: PdfFonts | null = null, tight: Tight = 0) => write(lines(r), r.name, 'Resume', fonts, tight).file;
 
-function write(all: Line[], who: string, what: string, fonts: PdfFonts | null) {
+function write(all: Line[], who: string, what: string, fonts: PdfFonts | null, tight: Tight = 0): { file: Uint8Array; pages: number } {
+  const T = TIGHT[tight], page = { ...PAGE, x: PAGE.x * T.edge, y: PAGE.y * T.edge };
   const odd = oddIn(all, fonts);
   if (odd.length) throw new Error(`The PDF has no shapes for these letters: ${odd.slice(0, 8).join(' ')}. It can show Latin, Greek and Cyrillic ones. The Word file has all of them.`);
   const own = { F3: fonts?.regular, F4: fonts?.bold } as Record<Font, PdfFont | undefined>, used = { F3: new Map<number, string>(), F4: new Map<number, string>() };
   const width = (s: string, font: Font, size: number) => { let n = 0; const o = own[font]; for (const c of s) n += o ? o.wide[o.glyph.get(c)!] : WIDE[font as 'F1' | 'F2'][CODE.get(c)! - 32]; return n * size / 1000; };
   const show = (s: string, font: Font) => { const o = own[font]; return o ? `<${[...s].map((c) => { const g = o.glyph.get(c)!; used[font as 'F3' | 'F4'].set(g, c); return g.toString(16).padStart(4, '0'); }).join('')}>` : str(s); };
   /** Helvetica where it can, the font in the file where it must. */
-  const words = (text: unknown, font: 'F1' | 'F2') => clean(text, fonts).split(' ').filter(Boolean).map((w): Word => [w, [...w].every((c) => CODE.has(c)) ? font : font === 'F2' ? 'F4' : 'F3']);
-  const pages: string[][] = [[]];
-  let y = PAGE.h - PAGE.y;
+  const words = (text: unknown, font: 'F1' | 'F2') => clean(text, fonts).split(' ').filter(Boolean).map((w): Word => {
+    const [l] = linksIn(w);
+    return [w, [...w].every((c) => CODE.has(c)) ? font : font === 'F2' ? 'F4' : 'F3', l && { href: l.href, from: l.at, to: l.at + l.text.length }];
+  });
+  const pages: string[][] = [[]], annots: string[][] = [[]];
+  const next = () => { pages.push([]); annots.push([]); y = page.h - page.y; };
+  let y = page.h - page.y;
   for (const [kind, text, group] of all) {
-    const [look, size, before, after, grey, below = 0] = LOOK[kind], font = look === 'bold' ? 'F2' : 'F1';
+    const [look, full, full0, full1, grey, below = 0] = LOOK[kind], size = Math.max(9, Math.round(full * T.size * 10) / 10), before = full0 * T.gap, after = full1 * T.gap, font = look === 'bold' ? 'F2' : 'F1';
     const step = size * 1.25, indent = kind === 'li' ? 14 : 0;
     const said = [...(kind === 'skill' && clean(group, fonts) ? words(`${group}:`, 'F2') : []), ...words(text, font)];
     if (!said.length) continue;
     if (pages.at(-1)!.length) y -= before;
-    if (y - step - below < PAGE.y) { pages.push([]); y = PAGE.h - PAGE.y; }
-    for (const [i, line] of wrap(said, size, PAGE.w - 2 * PAGE.x - indent, width).entries()) {
-      if (y - step < PAGE.y) { pages.push([]); y = PAGE.h - PAGE.y; }
+    if (y - step - below < page.y) next();
+    for (const [i, line] of wrap(said, size, page.w - 2 * page.x - indent, width).entries()) {
+      if (y - step < page.y) next();
       y -= step;
       // Runs of one font, each with its spaces, so that a reader finds whole phrases.
       const runs: Word[] = [];
       for (const [t, f] of line) { const last = runs.at(-1); if (last?.[1] === f) last[0] += ` ${t}`; else { if (last) last[0] += ' '; runs.push([t, f]); } }
       if (indent && !i) { if (runs[0][1] === font) runs[0][0] = `• ${runs[0][0]}`; else runs.unshift(['• ', font]); }
-      const x = PAGE.x + indent - (indent && !i ? width('• ', font, size) : 0);
+      // An address is underlined and can be pressed (#505); its words stay words.
+      let at = page.x + indent;
+      for (const [t, f, l] of line) {
+        if (l) {
+          const from = at + width(t.slice(0, l.from), f, size), to = from + width(t.slice(l.from, l.to), f, size);
+          annots.at(-1)!.push(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${n2(from)} ${n2(y)} ${n2(to)} ${n2(y + step)}] /A << /S /URI /URI (${l.href.replace(/[()\\]/g, '\\$&')}) >> >>`);
+          pages.at(-1)!.push(`${grey} G 0.5 w ${n2(from)} ${n2(y + size * 0.25 - 1.3)} m ${n2(to)} ${n2(y + size * 0.25 - 1.3)} l S`);
+        }
+        at += width(t, f, size) + width(' ', f, size);
+      }
+      const x = page.x + indent - (indent && !i ? width('• ', font, size) : 0);
       pages.at(-1)!.push(`BT ${grey} g 1 0 0 1 ${n2(x)} ${n2(y + size * 0.25)} Tm ${runs.map(([t, f]) => `/${f} ${size} Tf ${show(t, f)} Tj`).join(' ')} ET`);
     }
-    if (kind === 'h') pages.at(-1)!.push(`0.6 G 0.75 w ${PAGE.x} ${n2(y - 2)} m ${PAGE.w - PAGE.x} ${n2(y - 2)} l S`);
+    if (kind === 'h') pages.at(-1)!.push(`0.6 G 0.75 w ${n2(page.x)} ${n2(y - 2)} m ${n2(page.w - page.x)} ${n2(y - 2)} l S`);
     y -= after;
   }
   const hex = (s: string) => [...Array(s.length).keys()].map((i) => s.charCodeAt(i).toString(16).padStart(4, '0')).join(''), title = (s: string) => `<feff${hex(s)}>`;
@@ -163,7 +191,7 @@ function write(all: Line[], who: string, what: string, fonts: PdfFonts | null) {
   // No date and no program name: the file tells nobody when or how it was made.
   const objs: (string | Uint8Array)[][] = [['<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /DisplayDocTitle true >> >>'], [`<< /Type /Pages /Count ${pages.length} /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] >>`],
     [fontObj('Helvetica')], [fontObj('Helvetica-Bold')], [`<< /Title ${title(name ? `${name} - ${what}` : what)} /Author ${title(name)} >>`],
-    ...pages.flatMap((p, i) => [[`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << /F1 3 0 R /F2 4 0 R ${names.join(' ')} >> >> /Contents ${kids[i] + 1} 0 R >>`], stream('', p.join('\n'))]), ...extra];
+    ...pages.flatMap((p, i) => [[`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << /F1 3 0 R /F2 4 0 R ${names.join(' ')} >> >> ${annots[i].length ? `/Annots [${annots[i].join(' ')}] ` : ''}/Contents ${kids[i] + 1} 0 R >>`], stream('', p.join('\n'))]), ...extra];
   const enc = new TextEncoder(), out: Uint8Array[] = []; // all ASCII but the fonts, so a character is a byte
   let size = 0;
   const put = (x: string | Uint8Array) => { const b = typeof x === 'string' ? enc.encode(x) : x; out.push(b); size += b.length; };
@@ -172,5 +200,5 @@ function write(all: Line[], who: string, what: string, fonts: PdfFonts | null) {
   put(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   const file = new Uint8Array(size);
   let i = 0; for (const b of out) { file.set(b, i); i += b.length; }
-  return file;
+  return { file, pages: pages.length };
 }

@@ -1,6 +1,6 @@
 # Baby mode
 
-Use the page by voice when your hands are full, for example with a baby on your arm (issue #447). It was called Hands-free until 1.20.
+Use the page by voice when your hands are full, for example with a baby on your arm (issue #447). It was called Hands-free until 1.21.
 
 Turn it on with **☰ More → 🍼 Baby mode**, with **Alt+Shift+V** (**⌥⇧V** on a Mac), or in **Settings** on a phone. **Preferences → Display** can
 start it each time Borderless opens, in that browser.

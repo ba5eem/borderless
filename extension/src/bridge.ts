@@ -2,7 +2,7 @@
 // the page cannot reach an extension by itself, and the extension reads nothing of the page but these.
 
 import { CHANNEL, type FromExtension, type FromPage } from '../../web/apply/packet.ts';
-import type { FillAnswer, ToBridge } from './messages.ts';
+import type { FillAnswer, ToBridge, ToPage, WhereAnswer } from './messages.ts';
 
 type Say = FromExtension extends infer M ? (M extends { channel: string; from: string } ? Omit<M, 'channel' | 'from'> : never) : never;
 const say = (m: Say) => window.postMessage({ channel: CHANNEL, from: 'extension', ...m }, location.origin);
@@ -18,8 +18,9 @@ window.addEventListener('message', (e) => {
     (a) => { const r = a as FillAnswer | null; say(r?.ok ? { type: 'opened', key } : { type: 'refused', key, why: r && !r.ok ? r.why : 'The extension did not answer.' }); },
     () => say({ type: 'refused', key, why: 'The extension was updated or switched off. Reload this page and try again.' }));
 });
-chrome.runtime.onMessage.addListener((message) => {
-  const m = message as ToBridge | null;
+chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+  const m = message as ToBridge | ToPage | null;
+  if (m?.type === 'where') respond({ at: 'borderless' } satisfies WhereAnswer);
   if (m?.type === 'filled') say({ type: 'filled', report: m.report });
 });
 try { here(); } catch { /* as above */ }

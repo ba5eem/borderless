@@ -58,4 +58,6 @@ export interface Prepared {
   submitted?: { at: IsoTime; method: 'on-the-employers-page'; confirmation?: string };
   log: LogEntry[];
 }
-export interface QuickApplyData { details: Partial<Details>; answers: Record<string, SavedAnswer>; prepared: Record<string, Prepared>; /** Roles you took out of Quick apply, by key, and when: not offered there again until you ask (#430). */ out: Record<string, IsoTime> }
+export interface QuickApplyData { details: Partial<Details>; answers: Record<string, SavedAnswer>; prepared: Record<string, Prepared>; /** Roles you took out of Quick apply, by key, and when: not offered there again until you ask (#430). */ out: Record<string, IsoTime>; /** The steps you asked not to see again before a form opens (#506). */ quiet?: HowTo[] }
+/** Who puts your answers into the form: the extension, or you. */
+export type HowTo = 'fill' | 'hand';

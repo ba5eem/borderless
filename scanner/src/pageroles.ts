@@ -1,7 +1,8 @@
 // Reads the open roles listed on a careers page, without AI. Companies with no readable job
 // board only have a careers page; before this, their roles were only known if a visitor ran
-// Claude on the page. Three plain readings, in order of trust:
+// Claude on the page. Four plain readings, in order of trust:
 //
+//   zoho         the list Zoho Recruit puts in its pages, which says which roles are remote (#503)
 //   jsonld       schema.org JobPosting data in the page (what Google Jobs reads)
 //   apply-links  "Apply" buttons, each named by the nearest heading above it
 //   job-links    links to job detail pages (/jobs/<slug>, /careers/<slug>, /positions/…)
@@ -10,14 +11,23 @@
 // When none of them applies the result is { roles: null }: unknown, not zero.
 
 import { htmlToText, decodeEntities, elements, stripTags } from './text.ts';
+import type { Day } from '../../web/types.ts';
 
 /** A role read off a careers page. */
-export interface ReadRole { title: string; url: string | null }
-export type RoleMethod = 'jsonld' | 'apply-links' | 'job-links' | 'none-phrase';
+export interface ReadRole { title: string; url: string | null; posted?: Day | null }
+export type RoleMethod = 'zoho' | 'jsonld' | 'apply-links' | 'job-links' | 'none-phrase';
 /** roles null: nothing could be read, which is not the same as no openings. */
 export interface PageRoles { roles: ReadRole[] | null; none: boolean; method: RoleMethod | null }
 
 const MAX_ROLES = 200;
+/** A role opened longer ago than this is a page nobody tends, not an opening (#503). */
+export const OLD_ROLE_DAYS = 365;
+/** The roles of a stored list that still count on `today`. One with no date stays: unknown is not old. */
+export function currentRoles<R extends { posted?: Day | null }>(roles: R[] | null, today: Day): R[] | null {
+  const oldest = new Date(Date.parse(today) - OLD_ROLE_DAYS * 86_400_000).toISOString().slice(0, 10);
+  return roles && roles.filter((r) => !r?.posted || r.posted >= oldest);
+}
+const dayIn = (v: unknown): Day | null => { const d = /^\d{4}-\d{2}-\d{2}/.exec(typeof v === 'string' ? v : '')?.[0]; return d && Number.isFinite(Date.parse(d)) ? d : null; };
 const NONE = /\b(?:(?:we\s+)?(?:do not|don['’]t|currently\s+(?:do not|don['’]t))\s+(?:currently\s+)?have\s+any\s+(?:open\s+)?(?:openings|positions|roles|vacancies|jobs)|no\s+(?:current\s+)?(?:open\s+)?(?:openings|positions|roles|vacancies|jobs)\s+(?:at the moment|right now|currently|available|at this time|open)|there\s+are\s+(?:currently\s+)?no\s+(?:open\s+)?(?:openings|positions|roles|vacancies|jobs)|not\s+(?:currently\s+)?hiring|no\s+open\s+(?:positions|roles))\b/i;
 const APPLY = /^\s*(apply(\s+(here|now|today|for this (job|role|position)))?|view (job|role|position|opening)|see (job|role|details)|learn more and apply)\s*[›»→>]*\s*$/i;
 const JOB_PATH = /\/(jobs?|careers?|positions?|openings?|vacanc(y|ies)|roles?|join-us|o)\/[^/?#]*[a-z][^/?#]{3,}/i;
@@ -54,15 +64,51 @@ function dedupe(roles: ReadRole[]) {
   return out;
 }
 
-/** schema.org JobPosting objects anywhere in the page's JSON-LD blocks. */
-function fromJsonLd(html: string, base: string) {
+const ZOHO_HOST = /(^|\.)zohorecruit\.[a-z.]+$/i;
+/**
+ * The published remote roles of a Zoho Recruit careers site. Its page holds every role as data, the office ones too,
+ * while its links say nothing about that. null: this is no such page; unread: it is one, but its list could not be read.
+ */
+function fromZoho(html: string, base: string): ReadRole[] | 'unread' | null {
+  let site: URL;
+  try { site = new URL(base); } catch { return null; }
+  const data = /<input\b[^>]*?\bvalue="(\[\{&#34;[^"]*&#34;Remote_Job&#34;[^"]*|\[\{&#34;Remote_Job&#34;[^"]*)"[^>]*\bid="jobs"/i.exec(html)?.[1];
+  if (!ZOHO_HOST.test(site.hostname)) return null;
+  if (!data) return /id="jobs"/.test(html) ? 'unread' : null;
+  let list: unknown;
+  try { list = JSON.parse(decodeEntities(data)); } catch { return 'unread'; }
+  if (!Array.isArray(list)) return 'unread';
+  // /jobs/Careers, also where the page is one role's own: /jobs/Careers/<id>/<title>.
+  const at = /^\/(?:jobs\/)?[^/]+/.exec(site.pathname)?.[0];
+  // The page's own link where it has one, so a role you marked before keeps its address.
+  const links = new Map<string, string>();
+  for (const m of html.matchAll(/\bhref="([^"]*\/(\d{10,})(?:\/[^"]*)?)"/g)) if (!links.has(m[2])) links.set(m[2], m[1]);
+  return list.flatMap((x): ReadRole[] => {
+    const o = (x ?? {}) as Record<string, unknown>, title = clean(o.Posting_Title ?? o.Job_Opening_Name);
+    if (o.Remote_Job !== true || o.Publish === false || !title) return [];
+    const posted = dayIn(o.Date_Opened);
+    const id = String(o.id ?? '');
+    return [{ title, url: absolute(links.get(id) ?? (at && /^\d+$/.test(id) ? `${at}/${id}` : ''), base), ...(posted && { posted }) }];
+  });
+}
+/** Whether a role's own page may say when it was opened: Zoho's list leaves the day out. */
+export const datedByItsPage = (r: ReadRole): boolean => { try { return !!r.url && ZOHO_HOST.test(new URL(r.url).hostname); } catch { return false; } };
+/** The day on a Zoho role's own page: \x22Date_Opened\x22:\x222024\-07\-30\x22 in its script. */
+export function zohoDate(html: string): Day | null {
+  const m = /Date_Opened(?:\\x22|&#34;|&quot;|\\?")\s*:\s*(?:\\x22|&#34;|&quot;|\\?")(\d{4})\\?-(\d{2})\\?-(\d{2})/.exec(html);
+  return m && dayIn(`${m[1]}-${m[2]}-${m[3]}`);
+}
+
+/** schema.org JobPosting objects anywhere in the page's JSON-LD blocks, but for those whose last day has passed. */
+function fromJsonLd(html: string, base: string, today: Day) {
   const roles: ReadRole[] = [];
   const visit = (n: any): void => {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) return n.forEach(visit);
     const type = ([] as unknown[]).concat(n['@type'] ?? []).map(String);
     if (type.includes('JobPosting') && typeof n.title === 'string') {
-      roles.push({ title: clean(n.title), url: absolute(n.url ?? '', base) });
+      const until = dayIn(n.validThrough), posted = dayIn(n.datePosted);
+      if (!until || until >= today) roles.push({ title: clean(n.title), url: absolute(n.url ?? '', base), ...(posted && { posted }) });
     }
     for (const v of Object.values(n)) if (v && typeof v === 'object') visit(v);
   };
@@ -111,10 +157,13 @@ function fromJobLinks(html: string, base: string) {
   return roles;
 }
 
-export function extractPageRoles(html: string | null | undefined, baseUrl: string): PageRoles {
-  const page = String(html ?? '');
+export function extractPageRoles(html: string | null | undefined, baseUrl: string, today: Day = new Date().toISOString().slice(0, 10)): PageRoles {
+  const page = String(html ?? ''), zoho = fromZoho(page, baseUrl);
+  // No remote role there is an answer too: its links would only bring the office roles back.
+  if (zoho === 'unread') return { roles: null, none: false, method: null };
+  if (zoho) return { roles: dedupe(zoho), none: false, method: 'zoho' };
   for (const [method, fn] of [['jsonld', fromJsonLd], ['apply-links', fromApplyLinks], ['job-links', fromJobLinks]] as const) {
-    const roles = dedupe(fn(page, baseUrl));
+    const roles = dedupe(fn(page, baseUrl, today));
     // One job link alone is often "See all jobs"-like navigation; trust it only from the first two readings.
     if (roles.length >= (method === 'job-links' ? 2 : 1)) return { roles, none: false, method };
   }

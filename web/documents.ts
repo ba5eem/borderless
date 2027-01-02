@@ -215,8 +215,10 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     await load();
     if (!D[id]) throw new Error('It is not here any more.');
     const f = await import('./resume-file.ts');
-    const file = letter ? f.letterDocx(letter) : f.resumeDocx(resume!), text = tidy(letter ? f.letterText(letter) : f.resumeText(resume!));
-    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
+    // Set again to fit the pages you chose for it (#505). Letters no font here has leave it as it was set.
+    const size = resume && D[id].pages ? await import('./resume-pdf.ts').then((p) => p.fitPages(resume, D[id].pages!)).catch(() => null) : null;
+    const file = letter ? f.letterDocx(letter) : f.resumeDocx(resume!, size?.tight ?? D[id].tight), text = tidy(letter ? f.letterText(letter) : f.resumeText(resume!));
+    await write((all) => { if (all[id]) Object.assign(all[id], letter ? { letter } : { resume }, size, { text, size: file.length, score: null, edited: true, updatedAt: new Date().toISOString() }); }, { put: [[fileKey(id), { type: f.DOCX, data: toBase64(file.buffer) }]] });
     changed(); told(id);
     return D[id];
   }
@@ -235,6 +237,8 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
     tracker.forgetDoc(id);
     changed();
   }
+  /** The Word file of one made here, written from its parts, so that one made earlier has its links too (#505). */
+  const wordOf = (d: Doc) => import('./resume-file.ts').then((f) => (d.letter ? f.letterDocx(d.letter) : f.resumeDocx(d.resume!, d.tight)));
   /** Downloads a document. A résumé made here can also be had as a PDF, written when you ask for it. */
   async function save(old: Doc, as = '') {
     const d = D[old.id] ?? old; // as it is now: it may have been changed by hand since the button was drawn
@@ -243,6 +247,8 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
       catch (err) { toast((err as Error).message, { ms: 10_000 }); }
       return;
     }
+    const word = d.resume || d.letter ? await wordOf(d).catch(() => null) : null;
+    if (word) { download(d.name, word as BlobPart, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'); return; }
     const f = await store.get('kv', fileKey(d.id)).catch(() => null);
     if (f?.data) download(d.name, fromBase64(f.data), f.type);
     else download(/\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, d.text ?? '');
@@ -251,6 +257,8 @@ export function createDocuments({ tracker, getKey = () => '', addSpend = () => {
   async function fileOf(id: string): Promise<{ name: string; type: string; data: string } | null> {
     const d = D[id];
     if (!d) return null;
+    const word = d.resume || d.letter ? await wordOf(d).catch(() => null) : null;
+    if (word) return { name: d.name, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: toBase64(word.buffer as ArrayBuffer) };
     const f = await store.get('kv', fileKey(d.id)).catch(() => null);
     if (f?.data) return { name: d.name, type: f.type, data: f.data };
     return d.text ? { name: /\.\w+$/.test(d.name) ? d.name : `${d.name}.txt`, type: 'text/plain', data: toBase64(new TextEncoder().encode(d.text).buffer as ArrayBuffer) } : null;

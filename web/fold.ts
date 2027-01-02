@@ -28,7 +28,7 @@ export function foldSection(sec: HTMLElement, key: Kid, { open = false } = {}): 
 // ---------- the one line of each section. Pure: nothing known is said as not known. ----------
 const count = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
 
-/** "54 open roles", or "5 of 54 open roles" when some are not listed. */
+/** "54 open roles", or "5 of 54 open roles" when some are not listed. Remote ones: the others count nowhere (#511). */
 export const rolesTitle = (shown: number | null, all: number | null | undefined) => {
   if (all === null || all === undefined) return 'Open roles · number not known';
   return shown === null || shown === all ? count(all, 'open role') : `${shown.toLocaleString('en-US')} of ${count(all, 'open role')}`;

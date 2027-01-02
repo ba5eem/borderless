@@ -24,6 +24,11 @@ system takes one from outside without the employer's own key.
    sent it* marks the role applied, with the résumé and letter that went with it and a confirmation number if you got one.
    Saying *Yes* to "Did you apply?" does the same. Borderless cannot see the employer's system, so this is what you said.
 
+The first time a form is about to open, a small box lists the steps from there: who puts the answers in (you, or the
+extension), where *Copy* and the files are, and that you press the form's own button. When the form opens empty it says why:
+the extension is not in this browser, or it does not know this hiring system (Ashby, for one). *Don't show this again*
+turns the box off, for the forms you fill and the ones the extension fills separately; *How this works* brings it back.
+
 One button at the bottom always says what is next ("Next: answer “…”") and takes you to it. It is never greyed out.
 
 **Remove** takes a role out of the tab, and what was prepared for it is forgotten. It stays in your other lists, is not
@@ -78,7 +83,7 @@ Rules that do not bend (`web/apply/fill.ts`):
 ## Your data
 
 Everything is in this browser (IndexedDB `kv.quickApply`): your details, saved answers, which roles you removed, and the
-newest 300 prepared applications, each with a dated list of what happened (prepared, answered, approved, opened, sent). It is part of the
+newest 300 prepared applications, each with a dated list of what happened (prepared, answered, approved, opened, sent), and which steps you asked not to see again. It is part of the
 backup file, and Erase everything deletes it.
 
 The server is asked two things, by the number of a posting: `GET /api/postings/:id/form` and `GET /api/postings/:id`.
@@ -174,6 +179,7 @@ is meant is your choice, so the extension leaves that box and says why.
 | The bridge | `extension/src/bridge.ts` | Runs on the Borderless page only. Passes window messages between the page and the extension, and says the extension is there |
 | The background part | `extension/src/background.ts` | Checks the packet, opens the form's own page, holds the packet for that tab, and passes the result back |
 | The filler | `extension/src/filler.ts`, `fill.ts`, `panel.ts` | Runs on the four form addresses. Asks whether an application waits for this form, fills it, reads it back, shows the result |
+| The button in the toolbar | `extension/popup.html`, `extension/src/popup.ts` | Says what the extension does on the page in front, and the steps (#506). Not needed to fill a form. It asks the extension's own part in that page, so it needs no right to read your tabs; on any other page it says that there is nothing to do |
 
 The page gives the form's address, but the extension decides what to open: the address itself when that is the form,
 else the hiring system's own page of the same form (`formUrl`). An employer may show a Greenhouse form inside its own
@@ -205,7 +211,7 @@ cd scanner
 npm run build:extension
 ```
 
-Then open `chrome://extensions`, switch on Developer mode, press **Load unpacked** and choose `dist/extension`. Every
+Then open `chrome://extensions`, switch on Developer mode, press **Load unpacked** and choose `dist/extension`. Reload the Borderless tab once, so that the page and the extension find each other. Every
 run of the tests on GitHub also keeps the built folder as `borderless-extension`, to download without building.
 
 For a Borderless you run yourself, build it for your address, or it will not see your page:

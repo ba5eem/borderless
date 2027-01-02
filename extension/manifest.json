@@ -5,6 +5,7 @@
   "version": "0.0.0",
   "minimum_chrome_version": "116",
   "permissions": ["storage"],
+  "action": { "default_title": "Borderless: fill an approved application", "default_popup": "popup.html" },
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     { "matches": ["https://borderless.cyclebyte.dev/*"], "js": ["bridge.js"], "run_at": "document_start" },

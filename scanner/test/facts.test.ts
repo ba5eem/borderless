@@ -147,3 +147,17 @@ test('pay: a long run of spaces after an amount takes no time (#489)', () => {
   assert.ok(performance.now() - from < 2000);
   assert.deepEqual(salaryOf(`Salary: $100,000${' '.repeat(50)}-\n\n$120,000`), { min: 100000, max: 120000, cur: 'USD', per: 'year' });
 });
+
+test('who a role is open to, where its location line says only Remote (#502)', () => {
+  const limit = (title: string, description = '', location = 'Remote') => { const l = remoteLimit({ title, location, description }); return l && [l.where, l.from]; };
+  assert.deepEqual(limit('Software Engineer (Mid/Senior), AI Training (Remote, Hourly, Ireland)'), ['Ireland', 'title']);
+  assert.deepEqual(limit('Data Engineer - Remote US'), ['United States', 'title']);
+  assert.deepEqual(limit('Support Agent, Remote (Canada or Mexico)'), null, 'the place has to stand with the word');
+  assert.deepEqual(limit('Support Agent (Remote - Canada or Mexico)'), ['Canada, Mexico', 'title']);
+  // A place without "remote" beside it may be the market, not where you live.
+  for (const t of ['Sales Director, EMEA', 'Account Executive (Germany)', 'Manager, Remote Sales EMEA', 'Engineer (Remote)', 'Engineer (Remote, Worldwide)', 'Remote Support Lead, Japan market']) assert.equal(limit(t), null, t);
+  assert.equal(limit('Engineer (Remote, Ireland)', '', 'Worldwide'), null, 'a location line that says worldwide stays');
+  for (const d of ['Open only to residents of Ireland.', 'This role is only open to residents of Ireland', 'Available only to candidates living in Ireland.', 'Applications are restricted to people based in Ireland.', 'We are only considering applicants who are based in Ireland.']) assert.deepEqual(limit('Engineer', d), ['Ireland', 'description'], d);
+  assert.deepEqual(limit('Engineer', 'Open only to residents of Ireland. We have people worldwide.'), ['Ireland', 'description']);
+  for (const d of ['Our citizens of Ireland programme is open to all.', 'Open only to residents with a passion for data.', 'We are open to residents of Ireland and everywhere else.']) assert.equal(limit('Engineer', d), null, d);
+});

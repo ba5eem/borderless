@@ -1,4 +1,4 @@
-// Baby mode (#447), called Hands-free until 1.20: say a number or a name instead of pressing, with a baby on your arm.
+// Baby mode (#447), called Hands-free until 1.21: say a number or a name instead of pressing, with a baby on your arm.
 //
 // Numbers come in steps (#500), so that a page of jobs stays readable: each job has one, in a gutter of its own, and its
 // buttons are numbered once you choose it. Companies count on their own, as C1, C2. “Show actions” numbers everything else,

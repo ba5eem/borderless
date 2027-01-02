@@ -185,7 +185,9 @@ journey('Where: worldwide only by default; US-only, your country and not stated 
   await aside(page).getByText(/^162 (?:of \d+ )?open roles$/).waitFor();
   assert.equal(await limitedNote(page).count(), 0, 'nothing hidden');
 
-  // Saved in this browser: a reload keeps it. Anywhere shows every role; Worldwide only goes back.
+  // For this panel only, until you say otherwise (#510). Then saved in this browser: a reload keeps it. Anywhere shows every role; Worldwide only goes back.
+  await aside(page).getByRole('button', { name: 'Use it in every list' }).click();
+  await aside(page).getByText('For this panel only.').waitFor({ state: 'detached' });
   await page.reload();
   await pick(page, 'Northwind Remote');
   await aside(page).getByText(/^162 (?:of \d+ )?open roles$/).waitFor();
@@ -554,7 +556,7 @@ journey('a long résumé name stays in its field on an application (#291)', asyn
   clean(problems);
 });
 
-journey('a company whose open roles are all in an office says so, instead of an empty list (#223)', async () => {
+journey('a company whose open roles are all in an office has no role to show, and counts none (#223, #511)', async () => {
   const { page, problems } = await app({ kv: RETURNING });
   await page.route('**/api/companies/cedarworks', async (route) => {
     const r = await route.fetch(), d = await r.json();
@@ -563,11 +565,9 @@ journey('a company whose open roles are all in an office says so, instead of an 
   });
   await pick(page, 'Cedar Works');
   const roles = aside(page).locator('section[data-sec="roles"]');
-  await roles.getByText(/^All 4 open roles are in an office, on-site or hybrid, so none are listed/).waitFor();
-  assert.equal(await roles.getByText(/office or hybrid roles? not listed/).count(), 0, 'no second, smaller note');
+  await roles.getByText('No remote roles open right now.').waitFor();
+  assert.equal(await roles.getByText(/office|hybrid/).count(), 0, 'nothing about the ones in an office');
   assert.equal(await roles.locator('.wnote, select').count(), 0, 'no Where or role-type control that cannot change anything');
-  await aside(page).locator('[data-sec="activity"] > .fold > summary').click();
-  await aside(page).getByText('· 0 remote').waitFor();
   clean(problems);
 });
 
@@ -1168,6 +1168,8 @@ journey('citizenship: a US citizen has one switch for US-only roles, and it hold
   assert.equal(await whereCtl(page).getByRole('button', { name: /US-only/ }).count(), 1);
   await whereCtl(page).getByRole('button', { name: '+ US-only · 27' }).click();
   await aside(page).getByText(/^81 (?:of \d+ )?open roles$/).waitFor();
+  await aside(page).getByRole('button', { name: 'Use it in every list' }).click(); // until then it is for this panel (#510)
+  await aside(page).getByText('For this panel only.').waitFor({ state: 'detached' });
   await page.reload();
   await pick(page, 'Northwind Remote');
   await aside(page).getByText(/^81 (?:of \d+ )?open roles$/).waitFor();
@@ -1281,8 +1283,11 @@ journey('Customize résumé: says what goes where first, then up to three scored
   await accessible(page, 'Customize résumé, before');
   if (shots) await page.screenshot({ path: path.join(shots, 'customize-before.png') });
   assert.deepEqual([asked.length, read.length], [0, 0], 'nothing sent yet');
+  await d.getByRole('group', { name: 'Length' }).getByRole('button', { name: '1 page' }).click(); // #505
   await d.getByRole('button', { name: 'Customize my résumé' }).click();
   await ready.waitFor({ timeout: 30_000 });
+  assert.match(asked[0].system[1].text, /at most 1 page,/);
+  await d.getByText('1 page, within the 1 page you chose.').waitFor();
   assert.ok(asked.length >= 2 && asked.length <= 3, `${asked.length} rounds`);
   assert.equal(asked[0].model, 'claude-sonnet-5-5');
   const [sent, again] = asked[1].messages[0].content.map((x: { text: string }) => JSON.parse(x.text)), second = again;
@@ -1305,6 +1310,7 @@ journey('Customize résumé: says what goes where first, then up to three scored
   const [pdf] = await Promise.all([page.waitForEvent('download'), d.getByRole('button', { name: 'Download PDF' }).click()]);
   assert.match(pdf.suggestedFilename(), /^Jordan Sample - .+\.pdf$/);
   assert.equal(fs.readFileSync(await pdf.path()).subarray(0, 5).toString(), '%PDF-');
+  assert.match(fs.readFileSync(await pdf.path()).toString('latin1'), /\/URI \(mailto:jordan@samplemail\.org\)/, 'the address is a link (#505)');
   // Closed and opened again: the one made before, and nothing spent.
   const n = asked.length;
   await d.getByRole('button', { name: 'Close' }).click();
@@ -2908,7 +2914,7 @@ journey('the list: a company with no role to list for you is grey, follows your 
     const { page, context, problems } = await app({ ...size, kv: RETURNING });
     await context.route('**/api/pulse', async (route) => {
       const r = await route.fetch(), P = await r.json();
-      for (const c of P.companies) if (c.id === 'globex') c.reach = { worldwide: 0, unstated: 0, us: 0, elsewhere: 0, office: c.open };
+      for (const c of P.companies) if (c.id === 'globex') c.reach = { worldwide: 0, unstated: 0, us: c.open, elsewhere: 0, office: 0 };
       await route.fulfill({ response: r, json: P });
     });
     await page.evaluate(() => caches.delete('borderless-pulse'));
@@ -2916,7 +2922,7 @@ journey('the list: a company with no role to list for you is grey, follows your 
     const row = page.locator('[data-co="globex"]');
     await row.waitFor();
     await until(async () => /\bnone\b/.test((await row.getAttribute('class')) ?? ''), 'the row is grey');
-    assert.match((await row.getAttribute(size.width ? 'aria-label' : 'title'))!, /None of its \d+ open roles is listed as open worldwide: \d+ office or hybrid/);
+    assert.match((await row.getAttribute(size.width ? 'aria-label' : 'title'))!, /None of its \d+ open roles is listed as open worldwide: \d+ US-only/);
     assert.doesNotMatch((await page.locator('[data-co="northwind"]').getAttribute('class'))!, /\bnone\b/);
     if (shots) await page.screenshot({ path: path.join(shots, `grey${size.width ? '-phone' : ''}.png`) });
     clean(problems);
@@ -3308,7 +3314,8 @@ journey('Quick apply: a saved role is made ready from its form, nothing is guess
   assert.equal(await row.getByRole('button', { name: /fill the form for me/i }).count(), 0, 'without the extension nothing offers to fill the form');
   assert.match(await link.getAttribute('href') as string, /^https:\/\/jobs\.example\/northwind\//);
   await page.context().route('https://jobs.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Form</title>' }));
-  const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+  await link.click();
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('dialog', { name: 'What happens next' }).getByRole('link', { name: 'Open the form ↗' }).click()]); // the steps first (#506)
   await tab.close();
   await row.getByText('The form is open in another tab.').waitFor();
   await apps.getByRole('tab', { name: 'Submitted 0' }).waitFor();
@@ -3388,7 +3395,14 @@ journey('Quick apply: a box you emptied stays empty, a link is no answer to a qu
   await type('Why do you want to work', 'It is open to the whole world.');
   await field('Are you legally authorized').selectOption('Yes');
   await context.route('https://jobs.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Form</title>' }));
-  const [tab] = await Promise.all([context.waitForEvent('page'), row.getByRole('link', { name: 'Looks right: open the employer’s form ↗' }).click()]);
+  // The first time, the steps from here come first, and why the form opens empty (#506).
+  await row.getByRole('link', { name: 'Looks right: open the employer’s form ↗' }).click();
+  const how = page.getByRole('dialog', { name: 'What happens next' });
+  await how.getByRole('heading', { name: 'You fill in the form' }).waitFor();
+  await how.getByText(/extension can fill this form for you, and it is not in this browser/).waitFor();
+  await how.getByRole('checkbox', { name: 'Don’t show this again' }).check();
+  if (shots) await page.screenshot({ path: path.join(shots, 'quick-apply-steps.png') });
+  const [tab] = await Promise.all([context.waitForEvent('page'), how.getByRole('link', { name: 'Open the form ↗' }).click()]);
   await tab.close();
   await row.getByText('The form is open in another tab.').waitFor();
   assert.equal(await box('Salary expectations').locator('.qa-val').innerText(), '—');
@@ -3445,7 +3459,10 @@ journey('Quick apply on a phone: several roles at once, and a role whose form is
   // “Did you apply?”, asked when you come back from the form, is the same answer as “I sent it”.
   await page.context().route('https://elsewhere.example/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Form</title>' }));
   await page.locator('.qa-app', { hasText: 'Support Lead' }).locator('.qa-title').click();
-  const [tab] = await Promise.all([page.context().waitForEvent('page'), steps.getByRole('link', { name: 'Looks right: open the employer’s form ↗' }).click()]);
+  await steps.getByRole('link', { name: 'Looks right: open the employer’s form ↗' }).click();
+  const how = page.getByRole('dialog', { name: 'What happens next' });
+  await how.getByText('This form opens empty').waitFor();
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), how.getByRole('link', { name: 'Open the form ↗' }).click()]);
   await tab.close();
   await steps.getByRole('button', { name: 'I sent it' }).waitFor();
   await steps.getByRole('button', { name: 'Close' }).click();
@@ -3709,8 +3726,18 @@ journey('The extension: an approved application is put into a Greenhouse form, e
   // The press is your approval. It opens the form's own page at the hiring system, and fills it there.
   const opening = context.waitForEvent('page');
   await fill.click();
+  await page.getByRole('dialog', { name: 'What happens next' }).getByRole('button', { name: 'Open the form and fill it' }).click(); // the steps, the first time (#506)
   const form = await formTab(opening, /^https:\/\/job-boards\.greenhouse\.io\/embed\/job_app\?for=northwind&token=northwind-\d+$/);
   await form.locator('borderless-fill').getByText('Nothing was sent.').waitFor();
+  // Its button in the toolbar says what it does on the page in front (#506): here this form, on any other page nothing.
+  const id = new URL((context as unknown as { serviceWorkers(): { url(): string }[] }).serviceWorkers()[0].url()).host, popup = await context.newPage();
+  await popup.goto(`chrome-extension://${id}/popup.html`);
+  await popup.getByRole('heading', { name: 'Nothing to do on this page' }).waitFor();
+  if (shots) { await popup.setViewportSize({ width: 352, height: 420 }); await popup.screenshot({ path: path.join(shots, 'popup.png') }); }
+  await (form as unknown as { bringToFront(): Promise<void> }).bringToFront();
+  await popup.evaluate(() => location.reload());
+  await popup.getByRole('heading', { name: 'This form was filled from Borderless' }).waitFor();
+  await popup.close();
   const on = await form.evaluate(() => {
     const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
     const chosen = (id: string) => document.getElementById(id)!.closest('.select')!.querySelector('.select__single-value')?.textContent ?? null;
@@ -3760,6 +3787,7 @@ journey('The extension on a Lever form: your own values come after what the form
   await place.press('Tab');
   const opening = context.waitForEvent('page');
   await fill.click();
+  await page.getByRole('dialog', { name: 'What happens next' }).getByRole('button', { name: 'Open the form and fill it' }).click(); // the steps, the first time (#506)
   const form = await formTab(opening, /^https:\/\/jobs\.lever\.co\/globex\/globex-\d+\/apply$/);
   const panel = form.locator('borderless-fill');
   await panel.getByText('Nothing was sent.').waitFor();
@@ -4180,5 +4208,105 @@ journey('phone: the same estimates, sorts and filters (#501)', async () => {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing wider than the screen');
   if (shots) await sec.screenshot({ path: path.join(shots, 'phone-effort.png') });
   await usable(page, problems, 'phone estimates');
+  clean(problems);
+});
+
+journey('hiding a company asks the owner why: nothing but a hide for “I don’t want to see it”, an issue for the rest (#504)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, cookie: await fx.ownerCookie() });
+  const d = page.getByRole('dialog', { name: 'Hide a company' }), n = fx.filed.length;
+  await pick(page, 'Globex');
+  await aside(page).getByRole('button', { name: 'Hide', exact: true }).click();
+  await d.getByRole('button', { name: 'Hide', exact: true }).click();
+  await page.locator('.toast', { hasText: 'is hidden in this browser' }).waitFor();
+  assert.equal(fx.filed.length, n, 'nothing is filed');
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await aside(page).getByRole('button', { name: 'Hide', exact: true }).click();
+  await d.getByRole('radio', { name: /Its postings are years old/ }).check();
+  await d.getByRole('button', { name: 'Hide and report' }).click();
+  await d.getByRole('alert').getByText(/Say what is wrong/).waitFor();
+  await d.getByRole('textbox', { name: 'What is wrong?' }).fill('Every posting is from 2021');
+  await accessible(page, 'why you hide a company');
+  problems.errors.length = 0; // axe itself tries an inline style here, which the page refuses
+  if (shots) await page.screenshot({ path: path.join(shots, 'hide-why.png') });
+  await d.getByRole('button', { name: 'Hide and report' }).click();
+  await page.locator('.toast', { hasText: /hidden, and reported as #\d+/ }).waitFor();
+  assert.match(fx.filed[n].title, /^Bad company \(its postings are years old\): Globex/);
+  assert.match(fx.filed[n].body, /Every posting is from 2021/);
+  await aside(page).getByText(/^You hid Globex/).waitFor();
+  clean(problems);
+});
+
+journey('a visitor hides a company with one press, and is asked nothing (#504)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex');
+  await aside(page).getByRole('button', { name: 'Hide', exact: true }).click();
+  await page.locator('.toast', { hasText: 'is hidden in this browser' }).waitFor();
+  assert.equal(await page.getByRole('dialog', { name: 'Hide a company' }).count(), 0);
+  clean(problems);
+});
+
+journey('Refine with AI: the words go in to read and change, can be put back, and a failure stops nothing (#514)', async () => {
+  const { page, context, problems } = await app({ kv: { ...RETURNING, settings: { keyMode: 'device', apiKey: 'sk-ant-test-0000' } }, cookie: await fx.ownerCookie() });
+  const asked: any[] = [];
+  let down = false;
+  await context.route('https://api.anthropic.com/**', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (down) return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'no' } }) });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill(claudeSays({ title: 'The matrix scrolls slowly', body: 'Scrolling the matrix is slow on a laptop.' }));
+  });
+  await page.getByRole('button', { name: '✦ Ask' }).waitFor(); // the key was read
+  await page.keyboard.press('Alt+Shift+KeyI');
+  const d = page.getByRole('dialog', { name: 'New issue' }), title = d.locator('#is-title'), body = d.locator('#is-body');
+  await title.fill('matrix slow'); await body.fill('so um the matrix it scrolls like slow on my laptop');
+  await d.getByRole('button', { name: '✦ Refine with AI' }).click();
+  await d.getByText(/^✦ Refined by Claude/).waitFor();
+  assert.deepEqual([await title.inputValue(), await body.inputValue()], ['The matrix scrolls slowly', 'Scrolling the matrix is slow on a laptop.']);
+  assert.match(asked[0].model, /^claude-haiku/);
+  if (shots) await page.screenshot({ path: path.join(shots, 'refine.png') });
+  await d.getByRole('button', { name: 'Back to what I wrote' }).click();
+  assert.equal(await title.inputValue(), 'matrix slow');
+  // Before filing: refined once and shown, then filed on the next press.
+  const n = fx.filed.length, file = d.getByRole('button', { name: 'File issue' });
+  await d.getByRole('checkbox', { name: 'Refine before filing' }).check();
+  await body.fill('it scrolls slow still');
+  await file.click();
+  await d.getByText(/^✦ Refined by Claude/).waitFor();
+  assert.equal(fx.filed.length, n, 'you read it first');
+  await file.click();
+  await page.locator('.toast', { hasText: /Filed as #/ }).waitFor();
+  assert.equal(fx.filed[n].title, 'The matrix scrolls slowly');
+  assert.equal(asked.length, 2);
+  // The service fails: said so, and the issue goes as it was written.
+  down = true;
+  await page.keyboard.press('Alt+Shift+KeyI');
+  assert.ok(await d.getByRole('checkbox', { name: 'Refine before filing' }).evaluate((e) => (e as HTMLInputElement).checked), 'remembered');
+  await title.fill('Another thing'); await file.click();
+  await d.getByText(/Claude could not refine it: .*You can file it as it is\./).waitFor();
+  await file.click();
+  await until(() => fx.filed.length === n + 2, 'filed as written');
+  assert.equal(fx.filed[n + 1].title, 'Another thing');
+  problems.errors = problems.errors.filter((e) => !/status of 400/.test(e)); // the failure made above
+  clean(problems);
+});
+
+journey('the age filter, in the panel and the header, and a Where choice that stays in the panel (#510, #512)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Northwind Remote');
+  const roles = aside(page).locator('section[data-sec="roles"]'), jobs = roles.locator('.job');
+  await jobs.first().waitFor();
+  const saved = () => page.evaluate(async () => JSON.stringify((await (await import('/store.js' as string)).get('kv', 'profile'))?.where ?? null));
+  const was = await saved();
+  await roles.getByRole('button', { name: 'Anywhere' }).click();
+  await roles.getByText('For this panel only.').waitFor();
+  assert.equal(await saved(), was, 'the choice for the lists is as it was');
+  if (shots) await page.screenshot({ path: path.join(shots, 'panel-where.png') });
+  const all = await jobs.count();
+  await roles.getByRole('combobox', { name: 'Posted in the last' }).selectOption('1');
+  await until(async () => (await jobs.count()) <= all, 'the filter applied');
+  await pick(page, 'Globex');
+  assert.equal(await aside(page).getByText('For this panel only.').count(), 1, 'for the whole panel, until you leave it');
+  await aside(page).getByRole('button', { name: 'Use it in every list' }).click();
+  await until(async () => (await saved()) !== was, 'kept when you say so');
   clean(problems);
 });

@@ -5,7 +5,7 @@
 import { formAt, type Packet } from '../../web/apply/packet.ts';
 import { fillForm, formIsThere } from './fill.ts';
 import { showPanel } from './panel.ts';
-import type { TakeAnswer } from './messages.ts';
+import type { TakeAnswer, ToPage, WhereAnswer } from './messages.ts';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function waiting(): Promise<Packet | null> {
@@ -22,9 +22,17 @@ async function run(p: Packet) {
   showPanel(p, report, () => { run(p).catch((err) => console.warn(err)); });
   await chrome.runtime.sendMessage({ type: 'done', report }).catch(() => {});
 }
+let given: Packet | null = null;
+// The toolbar popup asks what this page is. Only a form answers; the role's title is the only thing it says of the application.
+chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+  const m = message as ToPage | null, at = formAt(location.href);
+  if (!at) return;
+  if (m?.type === 'where') respond({ at: 'form', system: at.system, title: given?.title ?? null } satisfies WhereAnswer);
+  if (m?.type === 'again' && given) run(given).catch((err) => console.warn(err));
+});
 async function start() {
   if (!formAt(location.href)) return;
-  const p = await waiting();
+  const p = given = await waiting();
   if (!p) return;
   for (let i = 0; i < 60 && !formIsThere(p.system); i++) await sleep(500);
   if (!formIsThere(p.system)) return;

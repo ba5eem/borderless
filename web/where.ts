@@ -1,6 +1,6 @@
-// The Where filter's controls (worldwide first): one row of buttons shared by every list, so a
-// choice made in one place holds everywhere. The rule itself is in filters.ts (reachKind,
-// whereShows); the choice is saved in the profile, in this browser only.
+// The Where filter's controls (worldwide first): one row of buttons. The choice made in a list (Opportunities, Matches,
+// New jobs) or in Preferences is saved in the profile, in this browser only, and holds for every list. The one in a
+// company's panel is for the panel alone (#510): panelWhere below. The rule itself is in filters.ts (reachKind, whereShows).
 
 import { h, num } from './dom.ts';
 import { whereOf, reachKind, whereShows, homeOn, WHERE_KINDS } from './filters.ts';
@@ -64,16 +64,34 @@ export function whereControl(profile: P, update: (patch: { where: Where }) => un
 }
 
 /**
+ * A Where choice for one company's panel (#510): picked there, it changes what the panel lists and nothing else. It goes
+ * when the choice for every list changes, so the panel never stays behind that.
+ */
+export function panelWhere() {
+  let own: Where | null = null, over = '';
+  const saved = (profile: P) => JSON.stringify(whereOf(profile));
+  return {
+    /** Your profile with the panel's choice, where it has its own. */
+    profile(profile: P): P { if (own && over !== saved(profile)) own = null; return own ? { ...profile, where: own } : profile; },
+    set(profile: P, where: Where) { over = saved(profile); own = JSON.stringify(where) === over ? null : where; },
+    /** The panel's own choice, or null while it follows the lists. */
+    own: () => own,
+    clear() { own = null; },
+  };
+}
+
+/**
  * Why none of an employer's open roles would be listed with this Where choice (#410), or null when one would be or it
  * is not known. Pulse counts roles for someone who says nothing about themselves, so a role limited to some place
  * counts as possibly yours as soon as you ask for your own countries. Pure.
  */
 export function nothingToList(reach: ReachCounts | null | undefined, profile: P): string | null {
   if (!reach) return null;
-  const { worldwide, unstated, us, elsewhere, office } = reach, n = worldwide + unstated + us + elsewhere + office, w = whereOf(profile), placed = us + elsewhere;
-  if (!n || worldwide || (w.mode === 'anywhere' && n > office) || (w.unstated && unstated) || (w.us && us) || (homeOn(profile) && placed)) return null;
-  const parts = ([[office, 'office or hybrid'], [us, 'US-only'], [elsewhere, 'limited to some countries or regions'], [unstated, 'not saying where']] as const).filter(([v]) => v).map(([v, t]) => `${num(v)} ${t}`);
-  return `${n === 1 ? 'Its only open role is' : `None of its ${num(n)} open roles is`} ${n === 1 ? 'not ' : ''}${w.mode === 'anywhere' ? 'remote' : 'listed as open worldwide'}: ${parts.join(', ')}.`;
+  // Roles in an office are none to Borderless (#511), so they are not counted here.
+  const { worldwide, unstated, us, elsewhere } = reach, n = worldwide + unstated + us + elsewhere, w = whereOf(profile), placed = us + elsewhere;
+  if (!n || worldwide || w.mode === 'anywhere' || (w.unstated && unstated) || (w.us && us) || (homeOn(profile) && placed)) return null;
+  const parts = ([[us, 'US-only'], [elsewhere, 'limited to some countries or regions'], [unstated, 'not saying where']] as const).filter(([v]) => v).map(([v, t]) => `${num(v)} ${t}`);
+  return `${n === 1 ? 'Its only open role is not' : `None of its ${num(n)} open roles is`} listed as open worldwide: ${parts.join(', ')}.`;
 }
 
 /** The button that leaves them out, named for what stays (#433). */

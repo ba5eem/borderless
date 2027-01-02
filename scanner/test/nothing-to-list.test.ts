@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPulse } from '../src/api.ts';
-import { nothingToList, listedShows } from '../../web/where.ts';
+import { nothingToList, listedShows, panelWhere, whereTally } from '../../web/where.ts';
 import type { PulseData } from '../src/api.ts';
 import type { Profile, ReachCounts, Where } from '../../web/types.ts';
 
@@ -14,7 +14,7 @@ test('grey only when it is known that no role would be listed', () => {
   assert.equal(nothingToList(null, P({})), null, 'not known');
   assert.equal(nothingToList(R({}), P({})), null, 'nothing open at all');
   assert.equal(nothingToList(R({ worldwide: 1, office: 2000 }), P({})), null);
-  assert.equal(nothingToList(R({ office: 2700, us: 70, unstated: 8 }), P({})), 'None of its 2,778 open roles is listed as open worldwide: 2,700 office or hybrid, 70 US-only, 8 not saying where.');
+  assert.equal(nothingToList(R({ office: 2700, us: 70, unstated: 8 }), P({})), 'None of its 78 open roles is listed as open worldwide: 70 US-only, 8 not saying where.', 'roles in an office count nowhere (#511)');
   assert.equal(nothingToList(R({ elsewhere: 1 }), null), 'Its only open role is not listed as open worldwide: 1 limited to some countries or regions.');
 });
 
@@ -22,7 +22,7 @@ test('it follows your Where choice', () => {
   const r = R({ office: 5, us: 3 });
   assert.equal(nothingToList(r, P({ us: true })), null);
   assert.equal(nothingToList(r, P({ mode: 'anywhere' })), null);
-  assert.match(nothingToList(R({ office: 5 }), P({ mode: 'anywhere' }))!, /^None of its 5 open roles is remote: 5 office/);
+  assert.equal(nothingToList(R({ office: 5 }), P({})), null, 'no remote role at all: as an employer with nothing open');
   assert.equal(nothingToList(R({ unstated: 2 }), P({ unstated: true })), null);
   assert.equal(nothingToList(R({ elsewhere: 2 }), P({ home: true })), null, 'may be your own country, so not ruled out');
   assert.ok(nothingToList(R({ elsewhere: 2 }), P({ us: true })));
@@ -49,4 +49,17 @@ test('the grey rows can be left out, and a search or the watchlist still finds t
   assert.equal(listedShows(grey, { ...S, q: 'nvidia' }), true);
   assert.equal(listedShows(grey, { ...S, q: '  ' }), false);
   assert.equal(listedShows(grey, { ...S, fWatch: true }), true);
+});
+
+test('the Where choice in a company panel is for the panel alone (#510)', () => {
+  const pick = panelWhere(), saved = P({ unstated: true }), role = { location: 'Remote - US', workplace: 'remote' as const };
+  const shows = (p: ReturnType<typeof pick.profile>) => whereTally(p).keep(role);
+  assert.equal(pick.profile(saved), saved, 'starts as the lists are');
+  pick.set(saved, { mode: 'anywhere', us: false, home: false, unstated: true });
+  assert.deepEqual([shows(pick.profile(saved)), shows(saved)], [true, false], 'your saved choice, which the lists read, is as it was');
+  const other = P({ us: true });
+  assert.equal(pick.profile(other), other, 'a new choice for the lists goes before the panel’s');
+  assert.equal(pick.profile(saved), saved, 'and the old one does not come back');
+  pick.set(saved, { ...saved.where });
+  assert.equal(pick.own(), null, 'picking what the lists have is no choice of its own');
 });
