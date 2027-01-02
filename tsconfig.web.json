@@ -15,8 +15,7 @@
     }
   },
   "include": [
-    "web",
-    "extension"
+    "web"
   ],
   "exclude": [
     "web/vendor"

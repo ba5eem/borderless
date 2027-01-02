@@ -15,6 +15,7 @@
 
 import crypto from 'node:crypto';
 import { background } from './background.ts';
+import { one } from './sure.ts';
 import type { Pool } from './types.ts';
 
 export const CODE_DIGITS = 12;
@@ -130,9 +131,10 @@ export function rateLimiter({ limit, windowMs, maxKeys = 10_000 }: { limit: numb
     into.set(key, list);
     if (now - sweptAt >= 60_000) {
       sweptAt = now;
-      for (const keys of [hits, full]) for (const [k, v] of keys) { if (now - v.at(-1)! < windowMs) break; keys.delete(k); }
+      for (const keys of [hits, full]) for (const [k, v] of keys) { if (now - (v.at(-1) ?? -Infinity) < windowMs) break; keys.delete(k); }
     }
-    if (into.size > maxKeys) into.delete(into.keys().next().value!);
+    const [oldest] = into.keys();
+    if (into.size > maxKeys && oldest !== undefined) into.delete(oldest);
     return true;
   };
   check.size = () => hits.size + full.size;
@@ -180,10 +182,10 @@ export function createAuth(db: Pool, { ownerEmail = process.env.ADMIN_EMAIL, mai
       await client.query('SELECT pg_advisory_xact_lock($1)', [AUTH_CODE_LOCK]);
       // Asked for every address, so the owner's request is not the only one that touches the database.
       // Only codes since the last sign-in count: whoever signed in had the owner's inbox.
-      const { rows: [{ unused }] } = await client.query<{ unused: number }>(
+      const { unused } = one(await client.query<{ unused: number }>(
         `SELECT count(*)::int AS unused FROM login_codes
           WHERE id > coalesce((SELECT max(id) FROM login_codes WHERE used_at IS NOT NULL), 0) AND digits = $1 AND created_at > now() - interval '1 day'`, [CODE_DIGITS],
-      );
+      ));
       const { rows: [live] } = await client.query<{ id: string; salt: string; code_hash: string; sends: number; since: number }>(
         `SELECT id, salt, code_hash, sends, (extract(epoch FROM now() - sent_at) / 60)::float AS since FROM login_codes
           WHERE used_at IS NULL AND cancelled_at IS NULL AND digits = $1 AND expires_at >= now() + make_interval(mins => $2) ORDER BY id DESC LIMIT 1`, [CODE_DIGITS, KEEP_MINUTES],
@@ -207,10 +209,10 @@ export function createAuth(db: Pool, { ownerEmail = process.env.ADMIN_EMAIL, mai
         // working until its own end, because it may be the only one that arrived.
         const salt = crypto.randomBytes(16).toString('hex');
         code = codeFor(salt);
-        ({ rows: [{ id }] } = await client.query<{ id: string }>(
+        ({ id } = one(await client.query<{ id: string }>(
           `INSERT INTO login_codes (salt, code_hash, expires_at, sends, digits) VALUES ($1, $2, now() + make_interval(mins => $3), $4, $5) RETURNING id`,
           [salt, sha256(salt + code), minutes, live ? live.sends : 0, CODE_DIGITS],
-        ));
+        )));
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -280,7 +282,7 @@ export function createAuth(db: Pool, { ownerEmail = process.env.ADMIN_EMAIL, mai
         WHERE s.token_hash = $1 AND s.expires_at > now()`, [sha256(token)],
     );
     if (!s) return null;
-    if (Date.now() - (new Date(s.last_seen_at) as unknown as number) > SEEN_EVERY_MS) {
+    if (Date.now() - new Date(s.last_seen_at).getTime() > SEEN_EVERY_MS) {
       await db.query('UPDATE sessions SET last_seen_at = now() WHERE token_hash = $1', [s.token_hash]);
     }
     // A session from before accounts existed belongs to the owner: only the owner could sign in.

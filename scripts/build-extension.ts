@@ -30,7 +30,9 @@ export async function buildExtension({ to = path.join(root, 'dist', 'extension')
   await build({ entryPoints: PARTS.map((p) => path.join(from, 'src', `${p}.ts`)), outdir: to, bundle: true, format: 'iife', target: 'chrome116', charset: 'utf8', legalComments: 'none', logLevel: 'warning' });
   fs.copyFileSync(path.join(from, 'popup.html'), path.join(to, 'popup.html'));
   const manifest = JSON.parse(fs.readFileSync(path.join(from, 'manifest.json'), 'utf8'));
-  manifest.version = /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(root, 'web', 'version.js'), 'utf8'))![1];
+  const version = /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(root, 'web', 'version.js'), 'utf8'))?.[1];
+  if (!version) throw new Error('web/version.js has no version');
+  manifest.version = version;
   const bridge = manifest.content_scripts.find((c: { js: string[] }) => c.js.includes('bridge.js'));
   bridge.matches = [...new Set([...bridge.matches, ...sites.map(sitePattern)])];
   fs.writeFileSync(path.join(to, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -38,7 +40,7 @@ export async function buildExtension({ to = path.join(root, 'dist', 'extension')
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  const sites = process.argv.flatMap((a, i, all) => (a === '--site' && all[i + 1] ? [all[i + 1]] : []));
+  const sites = process.argv.flatMap((a, i, all) => (a === '--site' && all[i + 1]) || []);
   const { to, manifest } = await buildExtension({ sites });
   console.log(`${path.relative(root, to)}: version ${manifest.version}, for ${manifest.content_scripts[0].matches.join(', ')}`);
 }

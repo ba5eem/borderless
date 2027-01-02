@@ -6,14 +6,15 @@
 
 import fs from 'node:fs';
 import { readSeed } from '../src/catalog.ts';
+import { itemAt } from '../src/sure.ts';
 import { investigation, firstLook } from './evidence.ts';
 import type { BoardCase } from './log.ts';
 import type { BoardRef } from '../src/types.ts';
 
 const [id, companyId, expect, ...rest] = process.argv.slice(2);
-const opt = (n: string) => rest.flatMap((a, i) => (a === `--${n}` ? [rest[i + 1]] : []));
+const opt = (n: string) => rest.flatMap((a, i) => (a === `--${n}` ? [itemAt(rest, i + 1)] : []));
 const company = readSeed().find((c) => c.id === companyId);
-if (!company || !/^[a-z0-9-]+$/.test(id ?? '')) throw new Error('Usage: record.js <case id> <company id> <expect JSON> [options]');
+if (!company || !id || !/^[a-z0-9-]+$/.test(id) || !expect) throw new Error('Usage: record.js <case id> <company id> <expect JSON> [options]');
 const split = (k: string): BoardRef => { const i = k.indexOf(':'); return { platform: k.slice(0, i), token: k.slice(i + 1) }; };
 const inv = investigation(company);
 await firstLook(inv);

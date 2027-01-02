@@ -121,9 +121,11 @@ export const uncovered = (rows: RunRow[], cases: Pick<BoardCase, 'from'>[] = cas
   return rows.filter((r) => r.kind === 'board' && (r.owner === 'changed' || r.owner === 'rejected') && !from.has(r.id));
 };
 
+/** How often an accepted move was handed over since the owner's answer. */
+const handed = (rows: RunRow[], { id, ownerAt }: RunRow) => (ownerAt ? rows.filter((x) => x.confirms === id && x.at > ownerAt).length : 0);
 /** Moves that code could not prove and the owner accepted by hand, without a draft yet. Three failed hand-overs are enough. */
 export const confirmed = (rows: RunRow[], overrides: Record<string, unknown> = {}) => rows.filter((r) => r.kind === 'board' && r.verdict === 'moved' && !r.proof && r.owner === 'accepted' && !Object.hasOwn(overrides, r.company)
-  && !rows.some((x) => x.confirms === r.id && x.pr) && rows.filter((x) => x.confirms === r.id && x.at > r.ownerAt!).length < 3);
+  && !rows.some((x) => x.confirms === r.id && x.pr) && handed(rows, r) < 3);
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const cell = (s: unknown) => String(s ?? '').replace(/[|\r\n<>`@\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);

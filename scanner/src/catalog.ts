@@ -109,8 +109,9 @@ const FOUND: Record<string, [status: string, says: string]> = {
 };
 /** A company record with a check of its own pages applied. An older check stays, with less confidence. */
 export function withVerification(company: SeedCompany, v: Verification, on: Day = today()) {
-  if (!FOUND[v.verdict]) return company;
-  const wh = company.worldwide_hiring ?? {}, [status, says] = FOUND[v.verdict], fresh = isFresh(v.on, on);
+  const found = FOUND[v.verdict];
+  if (!found) return company;
+  const wh = company.worldwide_hiring ?? {}, [status, says] = found, fresh = isFresh(v.on, on);
   return {
     ...company,
     worldwide_hiring: {
@@ -147,17 +148,19 @@ export function entryInUse(company: SeedCompany | undefined, mine: BoardEntry | 
 export function applyEdits(seed: SeedCompany[], jobBoards: JobBoards, edits: CompanyEdit[]) {
   const byId = new Map(edits.map((e) => [e.company_id, e]));
   const seedIds = new Set(seed.map((c) => c.id));
-  const added = edits.filter((e) => e.added && !seedIds.has(e.company_id)).map((e) => e.added!);
+  const added = edits.flatMap((e) => (e.added && !seedIds.has(e.company_id) ? [e.added] : []));
   const companies = [...seed, ...added].map((c) => {
     const w = byId.get(c.id)?.worldwide;
     return w ? withOwnerCheck(c, w) : c;
   });
   const boards = { ...jobBoards }, company = new Map(companies.map((c) => [c.id, c]));
   for (const e of edits) {
-    if (e.discovery) boards[e.company_id] = entryInUse(company.get(e.company_id), e.discovery, Object.hasOwn(jobBoards, e.company_id) ? jobBoards[e.company_id] : null)!;
+    if (!e.discovery) continue;
+    const entry = entryInUse(company.get(e.company_id), e.discovery, Object.hasOwn(jobBoards, e.company_id) ? jobBoards[e.company_id] : null);
+    if (entry) boards[e.company_id] = entry;
   }
   // The owner's link corrections (a broken culture page, #162) replace the found ones field by field.
-  const links = Object.fromEntries(edits.filter((e) => e.links).map((e) => [e.company_id, e.links!]));
+  const links = Object.fromEntries(edits.flatMap((e) => (e.links ? [[e.company_id, e.links]] : [])));
   return { companies, jobBoards: boards, removed: edits.filter((e) => e.removed_at).map((e) => e.company_id), links };
 }
 
@@ -168,13 +171,13 @@ export async function loadEdits(db: Queryable): Promise<CompanyEdit[]> {
 
 /** Companies the owner added, for the weekly re-check. */
 export async function addedCompanies(db: Queryable): Promise<SeedCompany[]> {
-  return (await loadEdits(db)).filter((e) => e.added && !e.removed_at).map((e) => e.added!);
+  return (await loadEdits(db)).flatMap((e) => (e.added && !e.removed_at ? [e.added] : []));
 }
 
 /** What the files say with the owner's edits on top, and which companies are left out: what a sync loads. */
 export function currentCatalog(allEdits: CompanyEdit[] = []) {
   // Checks of companies' own pages first: the owner's word goes over them.
-  const checks = readVerifications(), checked = (c: SeedCompany) => (Object.hasOwn(checks, c.id) ? withVerification(c, checks[c.id]) : withAge(c));
+  const checks = readVerifications(), checked = (c: SeedCompany) => { const v = Object.hasOwn(checks, c.id) ? checks[c.id] : undefined; return v ? withVerification(c, v) : withAge(c); };
   // One the owner added with a status of their own keeps it; one added undecided takes the check.
   const edits = allEdits.map((e) => (e.added?.worldwide_hiring?.status === 'requires_verification' ? { ...e, added: checked(e.added) } : e));
   const merged = applyEdits(readSeed().map(checked), readJobBoards(), edits);

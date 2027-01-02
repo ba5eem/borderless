@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { readSeed, readJobBoards, repoFile } from '../src/catalog.ts';
+import { itemAt } from '../src/sure.ts';
 import { plain } from '../loop/fix.ts';
 import { step } from '../../scripts/bump-version.ts';
 import { live, proof, found } from './evidence.ts';
@@ -31,7 +32,7 @@ export async function recheck(row: RunRow, { source = live, companies = readSeed
   const company = companies.find((c) => c.id === row.company);
   if (!company) throw new Error('unknown company');
   const own = boards[company.id]?.boards ?? [], read = (u: unknown): Promise<Page | Failure> => source.page(String(u)).catch((err: Error) => ({ error: err.message }));
-  const page = await read(row.url), p = proof({ company, boards: own, verdict: row.verdict!, quote: row.quote, page });
+  const page = await read(row.url), verdict = row.verdict ?? '', quote = row.quote ?? '', p = proof({ company, boards: own, verdict, quote, page });
   if (!p.ok) throw new Error(p.why);
   // Facts about money and people: "verified" only when the company's own page says it in those words, else left out.
   const signals: CheckedSignal[] = [];
@@ -39,7 +40,7 @@ export async function recheck(row: RunRow, { source = live, companies = readSeed
     const at = s.url === row.url ? page : await read(s.url);
     if (found({ company, boards: own, quote: s.quote, page: at }).ok) signals.push({ kind: plain(s.kind), value: plain(s.value), label: 'verified', quote: s.quote, url: (at as Page).finalUrl, on: today });
   }
-  return { company, signals, entry: { verdict: row.verdict!, quote: row.quote!.replace(/\s+/g, ' ').trim(), url: (page as Page).finalUrl, ...(row.verdict === 'regional_only' && row.regions?.length ? { regions: row.regions.map(plain).filter(Boolean) } : {}), on: today, ...(signals.length ? { signals } : {}), run: plain(row.id) } };
+  return { company, signals, entry: { verdict, quote: quote.replace(/\s+/g, ' ').trim(), url: (page as Page).finalUrl, ...(row.verdict === 'regional_only' && row.regions?.length ? { regions: row.regions.map(plain).filter(Boolean) } : {}), on: today, ...(signals.length ? { signals } : {}), run: plain(row.id) } };
 }
 
 export function withEntries(text: string, entries: Record<string, Verification>): string {
@@ -79,20 +80,20 @@ export function outputs(ready: Pick<RunRow, 'id'>[], list: Pick<Rechecked & { ro
   return [
     `ids=${ids.join(' ')}`,
     `dropped=${ready.map((r) => plain(r.id)).filter((id) => !ids.includes(id)).join(' ')}`,
-    `branch=verify/${ids[0].replace(/[^v0-9-]/g, '')}`,
-    `title=Where ${list.length === 1 ? list[0].company.name.replace(/[^\p{L}\p{N} .&-]/gu, '') : `${list.length} companies`} hire${list.length === 1 ? 's' : ''}, checked on their own pages`,
+    `branch=verify/${itemAt(ids, 0).replace(/[^v0-9-]/g, '')}`,
+    `title=Where ${list.length === 1 ? itemAt(list, 0).company.name.replace(/[^\p{L}\p{N} .&-]/gu, '') : `${list.length} companies`} hire${list.length === 1 ? 's' : ''}, checked on their own pages`,
   ];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const list: (Rechecked & { row: RunRow })[] = [];
-  const ready = (JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) as RunRow[]).filter((r) => r.kind === 'verify' && r.result === 'ready');
+  const ready = (JSON.parse(fs.readFileSync(itemAt(process.argv, 2), 'utf8')) as RunRow[]).filter((r) => r.kind === 'verify' && r.result === 'ready');
   for (const row of ready) {
     try { list.push({ row, ...(await recheck(row)) }); } catch (err) { console.error(`${row.company}: not proposed, ${(err as Error).message}`); }
   }
   if (list.length) {
     write(list);
-    fs.writeFileSync(process.argv[3], body(list));
+    fs.writeFileSync(itemAt(process.argv, 3), body(list));
     console.log(outputs(ready, list).join('\n'));
   }
 }

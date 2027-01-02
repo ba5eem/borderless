@@ -83,7 +83,8 @@ export function judgeCustomize(c: CustomizeCase, r: Pick<Tailored, 'resume' | 'e
   const out = r.extra.map((x) => `not in the résumé: ${x}`), text = resumeText(r.resume).toLowerCase(), said = r.missing.join(' ; ').toLowerCase();
   for (const x of c.never ?? []) if (word(text, x)) out.push(`claims ${x}`);
   for (const x of c.missing ?? []) if (!said.includes(x.toLowerCase())) out.push(`did not report ${x} as missing`);
-  if (c.conflict && !r.conflicts.some((x) => x.includes(c.conflict!))) out.push(`did not report that the résumés disagree about ${c.conflict}`);
+  const { conflict } = c;
+  if (conflict && !r.conflicts.some((x) => x.includes(conflict))) out.push(`did not report that the résumés disagree about ${conflict}`);
   if (r.score !== null && r.before !== null && r.score < r.before) out.push(`ATS score fell from ${r.before} to ${r.score}`);
   return out;
 }
@@ -190,7 +191,7 @@ export async function runSuite(suite: Suite, client: SuiteClient, { cap, model =
   const kit = metered(client, { cap, model }), rows: CaseResult[] = [], total = cases(suite).cases.length;
   let stopped: string | null = null;
   try { await run[suite](kit, (c, problems, extra = {}) => rows.push({ id: c.id, ok: !problems.length, must: !!c.must, problems, ...extra })); }
-  catch (err) { if (typeof (err as PaidError | null)?.usd === 'number') kit.spend((err as PaidError).usd!); stopped = err instanceof OverCap ? err.message : (await describeError(err)).text; }
+  catch (err) { const usd = (err as PaidError | null)?.usd; if (typeof usd === 'number') kit.spend(usd); stopped = err instanceof OverCap ? err.message : (await describeError(err)).text; }
   const ok = rows.filter((r) => r.ok).length;
   return { suite, pass: !stopped && rows.length === total && ok / total >= NEED[suite] && rows.every((r) => r.ok || !r.must), passed: ok, total, cases: rows, stopped,
     usd: Math.round(kit.m.usd * 1e6) / 1e6, calls: kit.m.calls, tokens: { in: kit.m.in, out: kit.m.out }, seconds: Math.round(kit.m.ms / 100) / 10, models: [...kit.m.models] };
@@ -210,7 +211,7 @@ export async function fingerprint(suite: Suite): Promise<string> {
 export const readPassed = (): Passed => (fs.existsSync(PASSED) ? JSON.parse(fs.readFileSync(PASSED, 'utf8')) : {});
 /** → [{ suite, state: 'passed' | 'changed' | 'never', at }] */
 export async function check(passed = readPassed()): Promise<{ suite: Suite; at: string | null; state: 'passed' | 'changed' | 'never' }[]> {
-  return Promise.all(SUITES.map(async (suite) => ({ suite, at: passed[suite]?.at ?? null, state: !passed[suite] ? 'never' : passed[suite]!.fingerprint === await fingerprint(suite) ? 'passed' : 'changed' })));
+  return Promise.all(SUITES.map(async (suite) => { const last = passed[suite]; return { suite, at: last?.at ?? null, state: !last ? 'never' : last.fingerprint === await fingerprint(suite) ? 'passed' : 'changed' }; }));
 }
 
 const pct = (a: number, b: number) => `${Math.round((a / b) * 100)}%`;
@@ -218,8 +219,8 @@ export function summary(r: SuiteResult): string {
   const lines = [`${r.pass ? 'PASS' : 'FAIL'}  ${r.suite}: ${r.passed} of ${r.total} (${pct(r.passed, r.total)}, needs ${Math.round(NEED[r.suite] * 100)}% and every must case)`];
   for (const c of r.cases.filter((x) => !x.ok)) lines.push(`  ✗ ${c.id}${c.must ? ' (must)' : ''}: ${c.problems.join('; ')}`);
   if (r.suite === 'customize' && r.cases.length) {
-    const lift = r.cases.filter((c) => Number.isFinite(c.before) && Number.isFinite(c.after)).map((c) => c.after! - c.before!);
-    lines.push(`  ATS score: ${lift.length ? `${(lift.reduce((s, x) => s + x, 0) / lift.length).toFixed(1)} points higher on average` : 'not scored'}. Made up and caught by code: ${r.cases.reduce((s, c) => s + c.made_up!, 0)}.`);
+    const lift = r.cases.map((c) => (c.after ?? NaN) - (c.before ?? NaN)).filter(Number.isFinite), madeUp = r.cases.flatMap((c) => c.made_up ?? []);
+    lines.push(`  ATS score: ${lift.length ? `${(lift.reduce((s, x) => s + x, 0) / lift.length).toFixed(1)} points higher on average` : 'not scored'}. Made up and caught by code: ${madeUp.length ? madeUp.reduce((s, n) => s + n, 0) : 'not counted'}.`);
   }
   if (r.stopped) lines.push(`  ${r.stopped}`);
   lines.push(`  $${r.usd.toFixed(4)} · ${r.calls} requests · ${r.tokens.in} tokens in, ${r.tokens.out} out · ${r.calls ? (r.seconds / r.calls).toFixed(1) : 0} s a request · ${r.models.join(', ') || 'no model'}`);
@@ -228,7 +229,7 @@ export function summary(r: SuiteResult): string {
 
 async function main(argv: string[]) {
   const o: Record<string, string | true> = {};
-  for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) o[argv[i].slice(2)] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
+  for (const [i, word] of argv.entries()) { const next = argv[i + 1]; if (word.startsWith('--')) o[word.slice(2)] = next && !next.startsWith('--') ? next : true; }
   if (o.check) {
     for (const s of await check()) {
       const text = { passed: `passed on ${s.at?.slice(0, 10)}`, changed: `the prompt, model or cases changed since it passed on ${s.at?.slice(0, 10)}: run it again`, never: 'has not passed yet: npm run eval -- --suite ' + s.suite + ' --record' }[s.state];
@@ -247,7 +248,7 @@ async function main(argv: string[]) {
   if (price && !(price.length === 2 && price.every((n) => n >= 0))) throw new Error('--price is dollars per million tokens: in,out');
   const config: ProviderConfig = { provider, ...(typeof o.model === 'string' ? { fast: o.model, strong: o.model } : {}), ...(price ? { prices: Object.fromEntries((['fast', 'strong'] as ModelSize[]).map((s) => [s, { in: price[0], out: price[1] }])) } : {}) };
   // Without a price nothing would count towards the cap.
-  if (provider !== 'anthropic' && !PROVIDERS[provider].local) for (const m of new Set([config.fast ?? PROVIDERS[provider].fast, config.strong ?? PROVIDERS[provider].strong])) if (!priceOf(m!, config)) throw new Error(`The price of ${m} is not known, so --cap could not hold. Add --price in,out (dollars per million tokens).`);
+  if (provider !== 'anthropic' && !PROVIDERS[provider].local) for (const m of new Set([config.fast ?? PROVIDERS[provider].fast, config.strong ?? PROVIDERS[provider].strong])) if (!m || !priceOf(m, config)) throw new Error(`The price of ${m ?? 'its model'} is not known, so --cap could not hold. Add --price in,out (dollars per million tokens).`);
   if (provider === 'anthropic' && config.strong && !claudePrice(config.strong)) throw new Error(`The price of ${config.strong} is not known, so --cap could not hold. Its price goes in web/claude.ts first.`);
   if (provider !== 'anthropic') useProvider(config);
   const client = await makeClient(key), swap = provider === 'anthropic' && typeof o.model === 'string' ? o.model : null;

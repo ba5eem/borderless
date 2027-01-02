@@ -340,8 +340,8 @@ export const PLATFORMS: Record<string, Platform> = {
     // Token: "<tenant>.wd<N>/<site>", e.g. "salesforce.wd12/Slack".
     patterns: [/(?<![A-Za-z0-9-])([A-Za-z0-9-]+\.wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([A-Za-z0-9_-]+)/g],
     async fetchJobs(token, { preview = false, post = postJson, pause = 250 } = {}) {
-      const [hostPart, site] = token.split('/');
-      const tenant = hostPart.split('.')[0];
+      const [host, site] = token.split('/');
+      const hostPart = String(host), tenant = hostPart.split('.')[0];
       const base = `https://${hostPart}.myworkdayjobs.com`;
       const out: AdapterJobs = [];
       let total = Infinity;

@@ -24,6 +24,7 @@ import { runScan } from './scan.ts';
 import { refreshFacts } from './facts.ts';
 import { createAdmin } from './admin.ts';
 import { enrichSite, headquarters } from './enrich.ts';
+import { itemAt, one } from './sure.ts';
 import type { CheckedEntry, Discovery } from './discover.ts';
 import type { SiteLinks } from './enrich.ts';
 import type { ScanStats } from './scan.ts';
@@ -32,11 +33,16 @@ import type { CompanyLinks, Pool } from './types.ts';
 /** The words after the command, and its --options: their value, or true for one without. */
 interface Options { _: string[]; only?: string | true; concurrency?: string | true; [option: string]: string | true | string[] | undefined }
 
+/** Sorts entries by their name, in the order sort() gives names. */
+const byKey = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0);
+
 function args(argv: string[]) {
   const out: Options = { _: [] };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--')) out[argv[i].slice(2)] = argv[i + 1]?.startsWith('--') || argv[i + 1] === undefined ? true : argv[++i];
-    else out._.push(argv[i]);
+    const word = itemAt(argv, i), next = argv[i + 1];
+    if (!word.startsWith('--')) out._.push(word);
+    else if (next === undefined || next.startsWith('--')) out[word.slice(2)] = true;
+    else { out[word.slice(2)] = next; i++; }
   }
   return out;
 }
@@ -73,12 +79,12 @@ async function discover(opts: Options) {
     ? Object.fromEntries(Object.entries(previous).filter(([id]) => validIds.has(id)))
     : {};
   const merged: Record<string, CheckedEntry> = { ...keptPrevious, ...Object.fromEntries(results) };
-  const sorted = Object.fromEntries(Object.keys(merged).sort().map((k) => [k, merged[k]]));
+  const sorted = Object.fromEntries(Object.entries(merged).sort(byKey));
   const all = Object.values(sorted);
   const summary = {
     companies: all.length,
     with_board: all.filter((c) => c.boards.length).length,
-    with_open_jobs: all.filter((c) => c.boards.some((b) => b.open_jobs! > 0)).length,
+    with_open_jobs: all.filter((c) => c.boards.some((b) => (b.open_jobs ?? 0) > 0)).length,
     open_jobs: all.reduce((s, c) => s + c.boards.reduce((t, b) => t + (b.open_jobs ?? 0), 0), 0),
     careers_page_only: all.filter((c) => !c.boards.length && c.careers_page).length,
     unreachable: all.filter((c) => !c.boards.length && !c.careers_page).length,
@@ -89,7 +95,8 @@ async function discover(opts: Options) {
   };
   for (const c of all) for (const b of c.boards) {
     summary.by_platform[b.platform] = (summary.by_platform[b.platform] ?? 0) + 1;
-    summary.by_method[b.found_via!] = (summary.by_method[b.found_via!] ?? 0) + 1;
+    const how = b.found_via ?? 'not recorded';
+    summary.by_method[how] = (summary.by_method[how] ?? 0) + 1;
   }
   const tmpPath = `${outPath}.tmp.${process.pid}`;
   fs.writeFileSync(tmpPath, JSON.stringify({
@@ -129,7 +136,7 @@ async function enrich(opts: Options) {
       : { culture: r.culture ?? null, feeds: r.feeds ?? [], hq: hq[id] ?? old.hq ?? null };
   }
   const valid = new Set(companies.map((c) => c.id));
-  const sorted = Object.fromEntries(Object.keys(merged).filter((id) => valid.has(id)).sort().map((k) => [k, merged[k]]));
+  const sorted = Object.fromEntries(Object.entries(merged).filter(([id]) => valid.has(id)).sort(byKey));
   const all = Object.values(sorted);
   const summary = {
     companies: all.length,
@@ -223,8 +230,8 @@ const status = () => withDb(async (db) => {
     const s = r.stats ?? {};
     console.log(`run ${r.id} ${r.day} ${r.status}: ${s.seen ?? '?'} jobs seen, +${s.opened ?? 0} opened, ${s.changed ?? 0} changed, ${s.reopened ?? 0} reopened, -${s.closed ?? 0} closed, ${s.board_errors ?? 0} board errors, ${s.pages_changed ?? 0}/${s.pages ?? 0} pages changed (${s.seconds ?? '?'}s)`);
   }
-  const open = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM postings WHERE closed_on IS NULL');
-  console.log(`open postings: ${open.rows[0].n}`);
+  const open = one(await db.query<{ n: number }>('SELECT count(*)::int AS n FROM postings WHERE closed_on IS NULL'));
+  console.log(`open postings: ${open.n}`);
   const attention = await db.query<{ platform: string; token: string; last_status: string | null; consecutive_errors: number; consecutive_empty: number; err: string | null }>(
     `SELECT b.platform, b.token, b.last_status, b.consecutive_errors, b.consecutive_empty, left(b.last_error, 80) AS err
      FROM boards b WHERE b.active AND (b.last_status <> 'ok' OR b.consecutive_errors > 0) ORDER BY b.consecutive_errors DESC, b.platform`,
@@ -240,7 +247,7 @@ const commands: Record<string, (opts: Options) => Promise<unknown>> = { discover
 /** Runs one command (cli.js calls it with the words after its name). */
 export async function main(argv: string[]) {
   const opts = args(argv);
-  const cmd = commands[opts._[0]];
+  const cmd = commands[opts._[0] ?? ''];
   if (!cmd) {
     console.error(`Usage: node src/cli.js <${Object.keys(commands).join('|')}> [options]`);
     process.exit(1);

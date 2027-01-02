@@ -60,7 +60,7 @@ export async function readSkillPlaces<R extends { title: string; skill_keys: str
   let n = 0;
   for (const r of rows) {
     if (!r.skill_keys && r.skill_text) await breathe(n++);
-    out.push((r.skill_keys ?? skillsIn(r.title, r.skill_text ?? '').map(([k]) => k)).map((k) => SKILL_AT.get(k)!).filter((i) => i !== undefined));
+    out.push((r.skill_keys ?? skillsIn(r.title, r.skill_text ?? '').map(([k]) => k)).flatMap((k) => SKILL_AT.get(k) ?? []));
   }
   return out;
 }
@@ -102,7 +102,8 @@ export async function refreshFacts(pool: Queryable, batch = 500): Promise<number
         WHERE p.id > $1 AND (p.closed_on IS NULL OR p.closed_on > current_date - 370) AND (${FACTS_OLD} OR ${SKILLS_OLD}) ORDER BY p.id LIMIT $2`,
       [after, batch],
     );
-    if (!rows.length) return n;
+    const last = rows.at(-1);
+    if (!last) return n;
     const read = rows.map((r) => storedFacts(r, r.content_hash));
     // Not where a scan wrote a new text in the meantime: it read that one itself.
     await pool.query(
@@ -112,6 +113,6 @@ export async function refreshFacts(pool: Queryable, batch = 500): Promise<number
       [rows.map((r) => r.id), rows.map((r) => r.content_hash), read.map((r) => r[0]), read.map((r) => r[1]), read.map((r) => r[2])],
     );
     n += rows.length;
-    after = rows.at(-1)!.id;
+    after = last.id;
   }
 }

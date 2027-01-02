@@ -17,6 +17,7 @@ import { seniorityOf } from '../../web/facts.ts';
 import { FACT_COLS, SKILL_COLS, readFacts, readSkills, type FactRow, type Skills } from './facts.ts';
 
 export { evidenceFacts } from './evidence.ts';
+import { itemAt } from './sure.ts';
 import type { CompanyHistory, Day, HistoryMonth, HistoryRole } from '../../web/types.ts';
 import type { Queryable } from './types.ts';
 
@@ -45,7 +46,7 @@ interface HistoryPostingRow extends FactRow {
 
 const DAY = 86_400_000;
 const addDays = (iso: Day, n: number): Day => new Date(Date.parse(iso + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
-const catKeys = (title: string, departments: string[] | null) => categoriesOf(title, departments).map((i) => CATEGORIES[i].key);
+const catKeys = (title: string, departments: string[] | null) => categoriesOf(title, departments).map((i) => itemAt(CATEGORIES, i).key);
 
 /** Windows the history endpoint accepts, in days. */
 export const HISTORY_WINDOWS = [30, 90, 180, 365];
@@ -71,8 +72,9 @@ function daysFrom(a: Day, b: Day): Day[] {
 export function dayStates({ days, start, boards, reads, runs }: { days: Day[]; start: Day | null; boards: number; reads: BoardRead[]; runs: { day: Day }[] }): DayState[] {
   const byDay = new Map<Day, Map<number, boolean>>();
   for (const r of reads) {
-    if (!byDay.has(r.day)) byDay.set(r.day, new Map());
-    const m = byDay.get(r.day)!, ok = r.status === 'ok' || r.status === 'truncated';
+    let m = byDay.get(r.day);
+    if (!m) byDay.set(r.day, m = new Map());
+    const ok = r.status === 'ok' || r.status === 'truncated';
     m.set(r.board_id, (m.get(r.board_id) ?? false) || ok);
   }
   const runDays = new Set(runs.map((r) => r.day));
@@ -101,6 +103,7 @@ export function monthCounts({ months, events, catsOf }: { months: string[]; even
   for (const e of events) {
     const i = idx.get(e.day.slice(0, 7));
     if (i === undefined) continue;
+    const month = itemAt(out, i);
     let kind: keyof Tally | 'inventory' | null = null;
     if (e.kind === 'opened' && e.baseline && !e.truncated) kind = 'inventory';
     else if (isOpening(e)) kind = e.kind === 'reopened' ? 'reopened' : 'opened';
@@ -110,10 +113,10 @@ export function monthCounts({ months, events, catsOf }: { months: string[]; even
     const k = `${i}|${kind}|${e.posting_id}`;
     if (seen.has(k)) continue;
     seen.add(k);
-    out[i][kind]++;
+    month[kind]++;
     if (kind === 'inventory') continue;
     for (const c of catsOf(e.posting_id)) {
-      const b = (out[i].byCat[c] ??= { opened: 0, reopened: 0, closed: 0 });
+      const b = (month.byCat[c] ??= { opened: 0, reopened: 0, closed: 0 });
       b[kind]++;
     }
   }
@@ -187,21 +190,21 @@ export async function companyHistory(db: Queryable, id: string, { days = 180 }: 
   const counts = monthCounts({ months, events, catsOf: (pid) => cats.get(String(pid)) ?? [] });
   const monthly = months.map((m, i): HistoryMonth => {
     const tally = { read: 0, partial: 0, failed: 0, assumed: 0, none: 0, before: 0 };
-    allDays.forEach((d, k) => { if (d.startsWith(m)) tally[states[k]]++; });
+    allDays.forEach((d, k) => { if (d.startsWith(m)) tally[itemAt(states, k)]++; });
     const total = Object.values(tally).reduce((a, b) => a + b, 0);
     const tracked = total - tally.before;
     const observed = tally.read + tally.partial + tally.assumed;
     const inProgress = m === asOf.slice(0, 7);
     const first = !!start && start.slice(0, 7) === m;
     const state = !tracked ? 'before' : first ? 'first' : observed === 0 ? 'missing' : observed < tracked || inProgress ? 'partial' : 'full';
-    return { month: m, state, inProgress, days: total, tracked, observed, ...tally, ...counts[i] };
+    return { month: m, state, inProgress, days: total, tracked, observed, ...tally, ...itemAt(counts, i) };
   });
 
   const evBy = new Map<string, [day: Day, kind: string][]>();
   for (const e of events) {
     const k = String(e.posting_id);
-    if (!evBy.has(k)) evBy.set(k, []);
-    evBy.get(k)!.push([e.day, e.kind]);
+    const of = evBy.get(k);
+    if (of) of.push([e.day, e.kind]); else evBy.set(k, [[e.day, e.kind]]);
   }
   const roles = postings.map((p): HistoryRole => {
     return {
@@ -226,7 +229,7 @@ export async function companyHistory(db: Queryable, id: string, { days = 180 }: 
     tracked: true,
     start,
     boards: boards.map((b) => ({ platform: b.platform, token: b.token, since: [b.baselined_on, b.start].filter(Boolean).sort()[0] ?? null })),
-    days: allDays.slice(-90).map((d, i, a): [Day, DayState] => [d, states[states.length - a.length + i]]),
+    days: allDays.slice(-90).map((d, i, a): [Day, DayState] => [d, itemAt(states, states.length - a.length + i)]),
     monthly,
     last30: last30({ asOf, events }),
     roles,

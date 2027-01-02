@@ -19,7 +19,7 @@ type Box = HTMLInputElement | HTMLTextAreaElement;
 /** The page's own way of taking a value: its setter, then the events a person's typing makes. */
 function type(el: Box, value: string) {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, value); // where it took nothing, the box is read again and the field is said to have failed
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
