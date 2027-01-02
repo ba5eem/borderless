@@ -9,7 +9,7 @@ import { createDocuments } from '../../web/documents.ts';
 import { createTracker } from '../../web/tracker.ts';
 import { limitOf } from '../../web/avoid.ts';
 import { mergeKv } from '../../web/backup.ts';
-import { createKeeper, keep, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
+import { createKeeper, keep, merge3, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
 
 const kv = () => data.get('kv') ?? new Map();
 // Enough of a page for the dialog and the tracker's activity clock.
@@ -113,6 +113,66 @@ test('a failed write is told, kept and tried again until it worked (#459)', asyn
   await until(() => kv().get('tracker').jobs[99]?.appliedAt); // by itself
   await until(() => trouble() === null);
   assert.deepEqual([seen[0], seen.at(-1)], ['write', null]);
+});
+
+// ---------- #535 ----------
+test('two sides changed one value: both changes stay, and what was removed stays removed (#535)', () => {
+  const base = { watch: { a: true, b: true }, notes: { a: 'old', b: 'bee' }, stack: ['js', 'css'] };
+  const mine = { watch: { a: true, constructor: true }, notes: { a: 'mine' }, stack: ['js', 'css', 'sql'] }; // b un-starred and its note removed
+  const stored = { watch: { a: true, b: true, c: true }, notes: { a: 'old', b: 'bee', c: 'sea' }, stack: ['css', 'go'] };
+  assert.deepEqual(structuredClone(merge3(base, mine, stored, 2)), { watch: { a: true, constructor: true, c: true }, notes: { a: 'mine', c: 'sea' }, stack: ['css', 'sql', 'go'] });
+  // The same with the sides changed over, but for the order of the list.
+  assert.deepEqual(structuredClone(merge3(base, stored, mine, 2)).watch, { a: true, c: true, constructor: true });
+  assert.equal(merge3(base, mine, base, 2), mine);
+  assert.equal(merge3(base, base, stored, 2), stored);
+  // Nothing was known of it before: both sides count.
+  assert.deepEqual(structuredClone(merge3(undefined, { x: { a: 1 } }, { x: { b: 2 } }, 2)), { x: { a: 1, b: 2 } });
+  // One changed it and the other removed it: what was written is not lost.
+  assert.equal(merge3<{ n?: string }>({ n: 'old' }, {}, { n: 'new' }, 1).n, 'new');
+  assert.equal(merge3({ n: 'old' }, { n: 'new' }, {}, 1).n, 'new');
+  // Deeper than asked for it is one thing, never half of each.
+  assert.deepEqual(merge3({ mark: { day: 1, s: 1 } }, { mark: { day: 2, s: 1 } }, { mark: { day: 1, s: 9 } }, 1).mark, { day: 2, s: 1 });
+  // A list put in another order keeps that order.
+  assert.deepEqual(merge3(['a', 'b', 'c'], ['c', 'a', 'b'], ['a', 'b', 'd'], 1), ['a', 'b', 'd']);
+});
+
+test('two tabs with one watchlist: each keeps what the other did, at once and after a while (#535)', async () => {
+  type M = { watch: Record<string, boolean>; notes: Record<string, string> };
+  const tab = () => {
+    const t = { m: { watch: {}, notes: {} } as M, told: 0, k: null as unknown as ReturnType<typeof createKeeper> };
+    t.k = createKeeper('mine', { take: (x) => { t.m = { watch: { ...x?.watch }, notes: { ...x?.notes } }; }, value: () => t.m as any, waits: [5], sync: { depth: 2, adopt: (x) => { t.told++; t.m = { watch: { ...x.watch }, notes: { ...x.notes } }; } } });
+    return t;
+  };
+  await store.put('kv', 'mine', { watch: { acme: true, globex: true }, notes: { acme: 'call Ann' } });
+  const a = tab(), b = tab();
+  await Promise.all([a.k.load(), b.k.load()]);
+  // At the same moment, neither having heard of the other.
+  a.m.watch.initech = true; delete a.m.watch.acme;
+  b.m.watch.umbrella = true; b.m.notes.globex = 'next week'; delete b.m.notes.acme;
+  await Promise.all([a.k.save(), b.k.save()]);
+  const both = { watch: { globex: true, initech: true, umbrella: true }, notes: { globex: 'next week' } };
+  assert.deepEqual(kv().get('mine'), both);
+  await until(() => a.told && b.told);
+  assert.deepEqual(structuredClone([a.m, b.m]), [both, both]);
+  // Not saved here yet when the other tab's change arrives: it stays.
+  b.m.notes.hooli = 'typing';
+  delete a.m.watch.globex; await a.k.save();
+  await until(() => !b.m.watch.globex);
+  assert.equal(b.m.notes.hooli, 'typing');
+  await b.k.save();
+  assert.deepEqual(kv().get('mine'), { watch: { initech: true, umbrella: true }, notes: { globex: 'next week', hooli: 'typing' } });
+  // Both change while one of them cannot write: its change is not lost, and takes nothing back.
+  const mend = breakStore('readwrite', 1);
+  a.m.notes.initech = 'kept'; const waits = a.k.save();
+  await waits; mend();
+  delete b.m.notes.hooli; await b.k.save();
+  await until(() => !a.k.dirty);
+  assert.deepEqual(kv().get('mine').notes, { globex: 'next week', initech: 'kept' });
+  // Nothing changed: nobody is told.
+  await until(() => a.m.notes.hooli === undefined && b.m.notes.initech);
+  const told = [a.told, b.told];
+  await a.k.save(); await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([a.told, b.told], told);
 });
 
 test('what has no keeper of its own is told and tried again too, in order, and each change counts once (#459)', async () => {

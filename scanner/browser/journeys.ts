@@ -2592,6 +2592,76 @@ journey('searches saved in two open tabs are all kept, and shown in both (#461)'
   clean(problems);
 });
 
+journey('two open tabs: stars, notes and layout of both are kept, what is removed stays removed, and a restore wins (#535)', async () => {
+  const { page: a, context, problems } = await app({ kv: { ...RETURNING, mine: { watch: { firworks: true }, notes: { firworks: 'Ask about the team' } } } });
+  const b = await context.newPage();
+  await b.goto(a.url());
+  const note = (p: Page) => aside(p).locator('#note');
+  const openNote = async (p: Page) => { const s = aside(p).locator('[data-sec="note"] > .fold:not([open]) > summary'); if (await s.count()) await s.click(); };
+  const watching = (p: Page, on: boolean, why: string) => until(async () => (await watchBtn(p).innerText()) === (on ? '★ Watching' : '★ Watch'), why);
+  for (const p of [a, b]) { await pick(p, 'Northwind Remote'); await openNote(p); }
+  // Both at the same moment: neither has heard of the other yet.
+  await Promise.all([watchBtn(a).click(), note(b).fill('Ann knows them')]);
+  await watching(b, true, 'the star of the first tab shows in the second');
+  await until(async () => (await note(a).inputValue()) === 'Ann knows them', 'the note of the second tab shows in the first');
+  // Taken off in one tab, and then something else saved in the other: it does not come back.
+  await watchBtn(b).click();
+  await watching(a, false, 'un-starred in both');
+  await pick(a, 'Globex Anywhere');
+  await watchBtn(a).click();
+  const mine = await until(async () => { const m = await kvOf(b, 'mine'); return m.watch?.globex && m; }, 'saved');
+  assert.deepEqual([mine.watch, mine.notes], [{ firworks: true, globex: true }, { firworks: 'Ask about the team', northwind: 'Ann knows them' }]);
+  // The layout.
+  await more(a).click(); await a.getByRole('button', { name: '▦ Layout' }).click();
+  await a.locator('[data-sec="signals"]').getByRole('button', { name: 'Close Signals' }).click();
+  await until(async () => await b.locator('[data-sec="signals"]').count() === 0, 'closed in the other tab too');
+  await a.getByRole('button', { name: 'Done', exact: true }).click();
+
+  // A backup of now. What the other tab still holds does not go over it once it is restored.
+  const d = await yourData(a);
+  const [download] = await Promise.all([a.waitForEvent('download'), d.getByRole('button', { name: 'Export everything' }).click()]);
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-backup-')), download.suggestedFilename());
+  await download.saveAs(file);
+  await pick(b, 'Northwind Remote');
+  await watchBtn(b).click();
+  await stored(b, 'northwind');
+  await a.locator('#d-file').setInputFiles(file);
+  const preview = d.getByRole('region', { name: 'Backup preview' });
+  await preview.getByRole('radio', { name: /^Replace/ }).click();
+  a.on('dialog', (x) => x.accept());
+  await note(b).fill('typed as the restore runs');
+  await Promise.all([a.waitForEvent('load'), b.waitForEvent('load'), preview.getByRole('button', { name: 'Restore' }).click()]);
+  for (const p of [a, b]) { await pick(p, 'Northwind Remote'); await watching(p, false, 'as in the backup'); }
+  assert.deepEqual((await kvOf(a, 'mine')).watch, { firworks: true, globex: true });
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  clean(problems);
+});
+
+journey('newer hiring data arrives while a company is still loading: its older answer is not shown (#536)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Northwind Remote');
+  await aside(page).locator('.job').first().waitFor();
+  // The page opens from its copy; the server has something newer, and the first answer about the company is slow and old.
+  let asked = 0, release = () => {}, sent = () => {};
+  const late = new Promise<void>((ok) => { sent = ok; });
+  const held = new Promise<void>((ok) => { release = ok; }), first = { asked: () => {} }, wasAsked = new Promise<void>((ok) => { first.asked = ok; });
+  await context.route('**/api/companies/northwind', async (r) => {
+    const n = ++asked, answer = await r.fetch(), d = await answer.json();
+    d.open[0].title = n === 1 ? 'Old answer' : 'New answer';
+    if (n === 1) { first.asked(); await held; }
+    await r.fulfill({ response: answer, json: d });
+    if (n === 1) sent();
+  });
+  await context.route('**/api/pulse', async (r) => { const answer = await r.fetch(); await wasAsked; await r.fulfill({ response: answer, body: JSON.stringify(await answer.json(), null, 1) }); });
+  await page.reload();
+  await aside(page).getByText('New answer').first().waitFor();
+  release(); await late;
+  await page.waitForTimeout(200);
+  assert.equal(await aside(page).getByText('Old answer').count(), 0);
+  assert.ok(await aside(page).getByText('New answer').count() > 0);
+  clean(problems);
+});
+
 journey('phone: look ahead, résumés and preferences work and fit (#255, #262, #267)', async () => {
   const { page, problems } = await app({ kv: RETURNING, width: 390, height: 844 });
   const fits = async (what: string) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `no sideways scroll: ${what}`);

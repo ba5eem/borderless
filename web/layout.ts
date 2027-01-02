@@ -5,8 +5,7 @@
 // charts to resize them, then save the view. Kept in this browser's IndexedDB.
 
 import { h } from './dom.ts';
-import * as store from './store.ts';
-import { keep } from './keeper.ts';
+import { createKeeper, merge3 } from './keeper.ts';
 
 export type Group = 'top' | 'aside';
 /** An arrangement of the page: what is shown, in which order, and the sizes in px. */
@@ -71,10 +70,12 @@ export function cleanLayout(x: { [K in keyof LayoutPrefs]?: any } | null | undef
 
 export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) {
   let L = DEFAULT(), views: Record<string, LayoutPrefs> = {}, saveTimer: ReturnType<typeof setTimeout> | undefined | null = null;
-  const persist = () => {
-    clearTimeout(saveTimer!);
-    saveTimer = setTimeout(() => keep('layout', () => store.put('kv', 'layout', L), { whole: true }), 250);
-  };
+  const cleanViews = (x: unknown): typeof views => (x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, cleanLayout(v)])) : {});
+  const redraw = () => { onChange(); if (dialog.open) renderDialog(); renderEditBar(); };
+  // Not written before the saved one is read, and what another tab changed stays (#535). An order is one thing: two cannot be mixed.
+  const keeper = createKeeper('layout', { take: (saved) => { L = cleanLayout(merge3(DEFAULT(), L, saved, 2)); }, value: () => L, sync: { depth: 2, adopt: (now) => { L = cleanLayout(now); apply(); redraw(); } } });
+  const viewKeeper = createKeeper('layoutViews', { take: (saved) => { views = { ...cleanViews(saved), ...views }; }, value: () => views, sync: { depth: 1, adopt: (now) => { views = cleanViews(now); redraw(); } } });
+  const persist = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 250); };
   /** The panel's width as this window shows it. Dragging starts from it, so the handle moves at once. */
   const shownW = () => Math.min(L.asideW, panelMax(innerWidth));
   const setW = (w: number) => change({ asideW: Math.min(w, panelMax(innerWidth)) }, { quiet: true });
@@ -103,9 +104,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
   }
 
   async function load() {
-    const [saved, savedViews] = await Promise.all([store.get('kv', 'layout').catch(() => null), store.get('kv', 'layoutViews').catch(() => null)]);
-    L = cleanLayout(saved);
-    views = savedViews && typeof savedViews === 'object' ? Object.fromEntries(Object.entries(savedViews).map(([k, v]) => [k, cleanLayout(v)])) : {};
+    await Promise.all([keeper.load(), viewKeeper.load()]);
     apply();
   }
 
@@ -189,14 +188,14 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
         viewList.length ? h('ul', { class: 'views' }, viewList.map((name) => h('li', null,
           h('span', null, name),
           h('button', { class: 'jb', type: 'button', onclick: () => change(structuredClone(views[name]), { show: true }) }, 'Use'),
-          h('button', { class: 'jb', type: 'button', 'aria-label': `Delete view ${name}`, onclick: () => { delete views[name]; keep('layoutViews', () => store.put('kv', 'layoutViews', views), { whole: true }); renderDialog(); } }, 'Delete')))) : h('p', { class: 'mut note' }, 'No saved views yet.'),
+          h('button', { class: 'jb', type: 'button', 'aria-label': `Delete view ${name}`, onclick: () => { delete views[name]; void viewKeeper.save(); renderDialog(); } }, 'Delete')))) : h('p', { class: 'mut note' }, 'No saved views yet.'),
         h('form', { class: 'vsave', onsubmit: (e: SubmitEvent) => {
           e.preventDefault();
           const name = viewName.trim().slice(0, 40);
           if (!name) return;
           views[name] = structuredClone(L);
           viewName = '';
-          keep('layoutViews', () => store.put('kv', 'layoutViews', views), { whole: true });
+          void viewKeeper.save();
           renderDialog();
         } },
         h('input', { type: 'text', placeholder: 'Name this layout, e.g. “Focus”', 'aria-label': 'View name', value: viewName, maxlength: '40', oninput: (e: Event & { target: HTMLInputElement }) => { viewName = e.target.value; } }),
@@ -237,7 +236,7 @@ export function createLayout({ onChange, onShowTop = () => {} }: LayoutOptions) 
         const n = name.value.trim().slice(0, 40);
         if (!n) { name.focus(); return; }
         views[n] = structuredClone(L);
-        keep('layoutViews', () => store.put('kv', 'layoutViews', views), { whole: true });
+        void viewKeeper.save();
         renderEditBar();
       } }, name, h('button', { class: 'sg sm', type: 'submit' }, 'Save view')),
       h('button', { class: 'sg sm', type: 'button', onclick: () => { change(DEFAULT(), { show: true }); renderEditBar(); } }, 'Reset'),

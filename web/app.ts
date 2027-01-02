@@ -112,7 +112,15 @@ const dict = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(
 // Nothing is watched for you: sample employers are suggestions until chosen (setup.ts, #148).
 const mine: Mine = { watch: dict(), applied: dict(), notes: dict(), hidden: dict(), stack: DEFAULT_STACK };
 // An unread store is no empty one: nothing is written over it, and a failed write is tried again (#459, #460).
-const mineKeeper = createKeeper('mine', { take: takeMine, value: () => ({ ...mine }) });
+// Another tab's stars, notes and hidden roles are kept and shown here as well (#535).
+const mineKeeper = createKeeper('mine', { take: takeMine, value: () => ({ ...mine }), sync: { depth: 2, adopt: adoptMine } });
+function adoptMine(now: Partial<Mine>) {
+  mine.watch = dict(now.watch); mine.applied = dict(now.applied); mine.notes = dict(now.notes); mine.hidden = dict(now.hidden);
+  mine.stack = now.stack ?? [];
+  if (!P) return;
+  C = P.companies.map(derive);
+  if (drawn) render();
+}
 async function takeMine(saved: Partial<Mine> | null | undefined) {
   if (!saved) {
     try { saved = JSON.parse(localStorage.getItem(LEGACY)!); } catch { saved = null; }
@@ -185,6 +193,7 @@ function companyOf(id: string | null | undefined): Company | null {
 }
 const companyName = (id: string) => companyOf(id)?.name ?? id;
 const details = new Map<string, CompanyDetail | null>(); // null while it loads
+let pulseGen = 0; // goes up with each new Pulse: what was asked for before it is not put back (#536)
 const detailFailed = new Set<string>(); // ids whose detail fetch failed: shown with Retry, not refetched on every render (#102)
 const FILTERS: Filters = { q: '', fStatus: 'all', fCat: 'all', fTech: 'all', fSize: 'all', fRemote: 'all', fAts: 'all', fWatch: false, fHiring: true, fListed: false, fAbroad: false, fStartup: false, fDiff: 'all', fDegree: 'all', fYears: 'all', fLetter: 'all', fTest: 'all', fTime: 'all', fMatch: 'all', fPlace: 'all', fAge: 'all', fDirect: false, sort: 'open' };
 const S: AppState = { ...FILTERS, view: 'matrix', sel: null, lim: 60, dem: 'shown', hideApplied: false, showClosed: false, roleCat: 'all', roleAge: null, showReported: false };
@@ -800,16 +809,23 @@ const whenIdle = () => new Promise<void>((ok) => ((window as Partial<Window>).re
 
 /** The owner may have just corrected it: not the copy the browser kept, perhaps from before signing in (#485). */
 const keptOrNot = (): RequestInit => (owner?.signedIn ? { cache: 'no-cache' } : {});
-async function loadDetail(id: string, { retry = false, idle = false } = {}) {
+async function loadDetail(id: string, { retry = false, idle = false } = {}): Promise<void> {
   if (details.has(id) || (detailFailed.has(id) && !retry)) return;
   detailFailed.delete(id);
   details.set(id, null);
+  const gen = pulseGen;
+  // Whoever waits for it gets what goes with the Pulse that came meanwhile.
+  const overtaken = () => (idle ? undefined : loadDetail(id, { retry }));
   if (idle) await whenIdle();
+  if (gen !== pulseGen) return overtaken();
   try {
     const r = await fetch(`/api/companies/${encodeURIComponent(id)}`, keptOrNot());
     if (!r.ok) throw new Error(r.status as unknown as string);
-    details.set(id, await r.json());
+    const d: CompanyDetail = await r.json();
+    if (gen !== pulseGen) return overtaken();
+    details.set(id, d);
   } catch {
+    if (gen !== pulseGen) return overtaken();
     details.delete(id);
     detailFailed.add(id);
   }
@@ -1164,6 +1180,7 @@ const reloadPulse = async () => { const { pulse } = await fetchPulse(); intel?.h
 function usePulse(next: Pulse, { start = false } = {}) {
   P = next;
   C = P.companies.map(derive);
+  pulseGen++;
   details.clear();
   detailFailed.clear();
   if (!C.some((c) => c.id === S.sel) || (start && !picked && !mobile)) {

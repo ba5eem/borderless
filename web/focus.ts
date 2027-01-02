@@ -22,7 +22,7 @@ import { createHabits, ownDue, planBreak, planOf } from './breaks.ts';
 import { countsOf, MAX_GOAL } from './goals.ts';
 import { h } from './dom.ts';
 import * as store from './store.ts';
-import { keep } from './keeper.ts';
+import { createKeeper, merge3 } from './keeper.ts';
 import { localDay } from './tracker.ts';
 import type { BreaksUI } from './breaks-ui.ts';
 import type { Goals } from './goals.ts';
@@ -153,7 +153,9 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
   button.addEventListener('click', () => { host = null; render(); dialog.showModal(); });
   /** The habits part of the dialog: kept when Save draws the rest again, so what is half typed there stays. */
   let host: HTMLElement | null = null;
-  const save = () => keep('focus', () => store.put('kv', 'focus', F), { whole: true });
+  // A goal set or a break taken in another tab stays (#535). Each part is one thing: a day and its seconds belong together.
+  const keeper = createKeeper('focus', { take: (saved) => { F = upgradeFocus(merge3(DEFAULTS, F, saved, 1)); }, value: () => F, sync: { depth: 1, adopt: (now) => { F = upgradeFocus(now); tick(); } } });
+  const save = () => keeper.save();
 
   const browse = () => tracker.data.browse;
   const activeToday = () => browse()[localDay()] ?? 0;
@@ -205,8 +207,7 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     try {
       const ui = await loadUI();
       // Another tab may have had this break already, or be in it.
-      const saved = await store.get('kv', 'focus').catch(() => null);
-      if (saved) F = upgradeFocus(saved);
+      await keeper.reread();
       await habits.load();
       const now = prompt(F, { ...signs(), sessionS: sessionS() }), resting = !!F.breakUntil && Date.now() < F.breakUntil;
       if (!asked && (busy() || !document.hasFocus() || !(now === 'work' || now === 'rest'))) return;
@@ -336,8 +337,7 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
   }
 
   async function init() {
-    const saved = await store.get('kv', 'focus').catch(() => null);
-    F = upgradeFocus(saved);
+    await keeper.load();
     await habits.load();
     tick();
     setInterval(tick, 15_000);

@@ -4,6 +4,8 @@
 //
 //   - A read that failed is not an empty store. Nothing is written until a read has worked.
 //   - A write that failed is not done. It is tried again, and the page says so until it worked.
+//   - Another tab may have changed the value since (#535). With `sync`, only what this tab changed is put into what
+//     is stored at that moment, and the other tabs are told and take it over, so none writes an old copy back.
 //
 // keep-notice.ts shows the trouble. No page is needed here, so the tests run it in Node.
 
@@ -31,6 +33,46 @@ const SLOW_MS = 10_000;
 /** A timer that does not keep a test running. */
 const later = (fn: () => unknown, ms: number) => { const t = setTimeout(fn, ms); (t as { unref?(): void }).unref?.(); return t; };
 
+// ---------- two tabs, one value (#535) ----------
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+// An employer's id can be a word every plain object knows, such as "constructor" (#471).
+const own = (o: unknown, k: string) => (isObj(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+const keysOf = (...os: unknown[]) => [...new Set(os.flatMap((o) => (isObj(o) ? Object.keys(o) : [])))];
+/** The same value. A field that is undefined is one that is not there. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  return isObj(a) && isObj(b) && keysOf(a, b).every((k) => same(own(a, k), own(b, k)));
+}
+/** A list in the order of `mine`, without what the other side took out and with what it added. */
+function mergeList(base: unknown[], mine: unknown[], stored: unknown[]) {
+  const set = (l: unknown[]) => new Set(l.map((x) => JSON.stringify(x))), was = set(base), here = set(mine), there = set(stored);
+  return [...mine.filter((x) => { const k = JSON.stringify(x); return there.has(k) || !was.has(k); }), ...stored.filter((x) => { const k = JSON.stringify(x); return !here.has(k) && !was.has(k); })];
+}
+/**
+ * What `mine` and `stored` each changed since `base`, the value both began with, in one. It is that older value which
+ * tells a star taken off here from one put on elsewhere, so nothing extra is stored for what was removed.
+ *   depth: how many levels of objects are merged field by field; what is deeper, a list too, counts as one thing.
+ *   pick: decides where both changed the same thing. Otherwise an edit goes before a removal, then `mine`, the later one.
+ */
+export function merge3<T>(base: unknown, mine: T, stored: unknown, depth: number, pick: (mine: unknown, stored: unknown) => unknown = (x) => x): T {
+  if (same(mine, base)) return stored as T;
+  if (same(stored, base) || same(mine, stored) || stored === undefined) return mine;
+  if (mine === undefined) return stored as T;
+  if (depth > 0 && Array.isArray(mine) && Array.isArray(stored)) return mergeList(Array.isArray(base) ? base : [], mine, stored) as T;
+  if (depth <= 0 || !isObj(mine) || !isObj(stored)) return pick(mine, stored) as T;
+  const out: Record<string, unknown> = Object.create(null);
+  for (const k of keysOf(mine, stored)) { const v = merge3(own(base, k), own(mine, k), own(stored, k), depth - 1, pick); if (v !== undefined) out[k] = v; }
+  return out as T;
+}
+export interface Sync<V> {
+  /** See merge3. */
+  depth: number;
+  pick?(mine: unknown, stored: unknown): unknown;
+  /** Another tab changed something: what the page holds from now on, its own unsaved changes included. */
+  adopt(now: V): unknown;
+}
+
 export interface KeeperOptions<K extends keyof KvSchema> {
   /** Called once, with what the first working read found. What you did before it goes on top (#394). */
   take(saved: KvSchema[K] | undefined): unknown;
@@ -39,9 +81,46 @@ export interface KeeperOptions<K extends keyof KvSchema> {
   /** Called after each write that worked. */
   stored?(): void;
   waits?: number[];
+  /** Changes made in several tabs at once are all kept. Without it the whole value is written over what is there. */
+  sync?: Sync<KvSchema[K]>;
 }
 export type Keeper = ReturnType<typeof createKeeper>;
-export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, stored, waits = WAITS }: KeeperOptions<K>) {
+export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, stored, waits = WAITS, sync }: KeeperOptions<K>) {
+  type V = KvSchema[K];
+  /** What is stored, as this tab last knew it. */
+  let base: V | undefined;
+  const channel = sync && typeof BroadcastChannel === 'function' ? new BroadcastChannel(`borderless-kv:${key}`) : null;
+  (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
+  if (channel) channel.onmessage = () => { void reread(); };
+  /** `now` is stored. What the page changed since it held `from` stays, on top of it. */
+  function settle(from: V | undefined, now: V) {
+    base = now;
+    const live = value(), next = merge3(from, live, now, sync!.depth, sync!.pick);
+    if (!same(live, next)) sync!.adopt(structuredClone(next));
+  }
+  /** Puts what this tab changed into what is stored at that moment. */
+  async function mergeIn() {
+    let mine!: V, next!: V, news = true;
+    await store.update('kv', key, ((was: V | undefined) => {
+      mine = structuredClone(value());
+      next = merge3(base, mine, was, sync!.depth, sync!.pick) ?? mine;
+      news = !same(next, was);
+      return next;
+    }) as never);
+    settle(mine, next);
+    if (news) channel?.postMessage('changed');
+  }
+  /**
+   * Takes over what another tab stored. The browser answers reads and writes of one store in the order they were asked
+   * for, so what this finds is never older than `base`.
+   */
+  async function reread() {
+    if (reading) await reading;
+    if (!ready) return;
+    let now: V | undefined;
+    try { now = await store.get('kv', key) as V | undefined; } catch { return; } // no harm: the next write starts from what is stored
+    if (now !== undefined) settle(base, now);
+  }
   let ready = false, dirty = false, asked = 0, tries = 0, reading: Promise<void> | null = null, queued: Promise<unknown> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const again = () => { clearTimeout(timer!); timer = null; return ready ? (dirty ? save() : undefined) : load(); };
@@ -65,6 +144,7 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
     }
     ready = true;
     worked();
+    if (sync) base = structuredClone(saved);
     await take(saved);
     if (dirty) save();
   }
@@ -78,13 +158,13 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
     if (!ready) return; // the next read that works writes it
     if (typeof indexedDB === 'undefined') return mark(key, 'none');
     const n = ++asked;
-    try { await slow('write', store.put('kv', key, value() as never)); } catch (err) { return failed(err, 'write'); }
+    try { await slow('write', sync ? mergeIn() : store.put('kv', key, value() as never)); } catch (err) { return failed(err, 'write'); }
     if (n === asked) { dirty = false; worked(); }
     stored?.();
   }
   retries.add(again);
   return {
-    load, save,
+    load, save, reread,
     /** A read has worked, so what the page holds is all there is. */
     get ready() { return ready; },
     /** Something is not stored yet. */

@@ -126,6 +126,9 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
       loaded = true;
     },
     value: () => W,
+    // Read in another tab is read here (#535). Of two marks for one employer the later counts: reading never goes back.
+    sync: { depth: 2, pick: (a, b) => ((b as Partial<Mark>)?.at ?? '') > ((a as Partial<Mark>)?.at ?? '') ? b : a,
+      adopt(now) { W = { v: 1, marks: Object.assign(Object.create(null), now.marks), dismissed: Object.assign(Object.create(null), now.dismissed) }; rerender(); } },
   });
   const persist = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 300); };
 

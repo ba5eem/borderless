@@ -175,12 +175,16 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   // ---------- startup ----------
   // What you can do is chosen by hand, so it is not written over unread either (#460).
   let early: Partial<Profile> = {};
-  const profileKeeper = createKeeper('profile', { take: (saved) => { A.profile = upgradeProfile({ ...saved, ...early }); early = {}; }, value: () => A.profile });
+  const profileKeeper = createKeeper('profile', { take: (saved) => { A.profile = upgradeProfile({ ...saved, ...early }); early = {}; }, value: () => A.profile,
+    // Preferences set in another tab count here too, and are not written over (#535).
+    sync: { depth: 2, adopt: (now) => { A.profile = upgradeProfile(now); void rehash().then(rejudge); } } });
+  /** The hash of the profile as it is now. Of two changes in a row, only the last one's counts (#536). */
+  async function rehash() { const p = A.profile, hash = await profileHash(p); if (p === A.profile) A.profHash = hash; }
   async function setProfile(patch: Partial<Profile>) {
     A.profile = { ...A.profile, ...patch };
     if (!profileKeeper.ready) { Object.assign(early, patch); await profileKeeper.load(); }
     await profileKeeper.save();
-    A.profHash = await profileHash(A.profile);
+    await rehash();
   }
   async function init(m: Mine, save: () => void) {
     mine = m; saveMine = save;
@@ -208,45 +212,75 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.lastRun = lastRun ?? null;
     A.lastVisit = lastVisit ?? null;
     await store.put('kv', 'lastVisit', new Date().toISOString().slice(0, 10));
-    A.profHash = await profileHash(A.profile);
+    await rehash();
     [A.labels, A.fits, A.pages] = await Promise.all([store.all('labels'), store.all('fits'), store.all('pages')]);
     renderBar();
     await refresh({ auto: true });
   }
 
+  // A slow answer must not go over a newer one (#536): each load and each plan has a number, and only the last one counts.
+  let loads = 0, plans = 0;
+  /** What to check and score, for the profile, roles and key as they are now. → false when something newer took over. */
+  async function replan(): Promise<boolean> {
+    const n = ++plans;
+    A.candidates = A.open!.filter((p) => passesCodeFilter(p, A.profile));
+    const order = await closeness?.rank(A.candidates) ?? null;
+    if (n !== plans) return false;
+    const next = await makePlan({ open: A.open!, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order });
+    if (n !== plans) return false;
+    A.plan = next;
+    return true;
+  }
+  function setStatus() {
+    const work = A.plan ? A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length : 0;
+    A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan!.needsConfirm ? 'confirm' : 'ready';
+  }
+
   /** Loads open roles and works out what is new. auto: runs it when it is small and you turned that on (#376). */
   async function refresh({ auto = false } = {}) {
     if (A.status === 'running') return;
+    const n = ++loads;
     A.status = 'planning'; A.message = ''; renderBar();
     try {
-      A.open = await loadOpen();
-      A.byId = new Map(A.open.map((p) => [p.id, p]));
+      const open = await loadOpen();
+      if (n !== loads) return;
+      A.open = open;
+      A.byId = new Map(open.map((p) => [p.id, p]));
       await mergeServerLabels();
+      if (n !== loads) return;
       revision++;
-      A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
       A.ready = true;
-      A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null });
+      // Your profile may change meanwhile: the plan is for how it is at the end.
+      while (!await replan()) if (n !== loads) return;
+      if (n !== loads) return;
     } catch (err) {
+      if (n !== loads) return;
       A.status = 'error'; A.message = `Could not load roles: ${(err as Error).message}`; renderBar(); onChange(); return;
     }
-    const work = A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length;
-    A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan.needsConfirm ? 'confirm' : 'ready';
+    setStatus();
     renderBar(); onChange();
     if (owner?.signedIn) uploadLabels().catch((err) => console.warn('Saving labels to the server:', err.message));
-    if (auto && A.status === 'ready' && mayAutoRun(A.settings, A.plan)) start();
+    if (auto && A.status as Status === 'ready' && mayAutoRun(A.settings, A.plan!)) start();
   }
 
   /**
    * Worldwide checks saved on the server are used instead of paying for them again. The owner's
    * corrections replace this browser's own check; Claude checks only fill gaps. Kept in memory.
    */
-  async function mergeServerLabels() {
+  let merging: Promise<void> | null = null;
+  function mergeServerLabels(): Promise<void> {
+    const now: Promise<void> = merging = mergeLabels(() => merging === now);
+    // Overtaken by a newer one: done when that one is.
+    return now.then(() => (merging === now ? undefined : merging!));
+  }
+  async function mergeLabels(current: () => boolean) {
     let fresh: Map<string, AiLabel>;
     try { fresh = await loadServerLabels(); } catch { return; }
     // Put back this browser's own check where a server label (say, a removed correction) was shown.
     const shown = [...A.labels].filter(([, l]) => l.server).map(([k]) => k);
-    if (shown.length) {
-      const local = await store.all('labels');
+    const local = shown.length ? await store.all('labels') : null;
+    if (!current()) return;
+    if (local) {
       for (const k of shown) { if (local.has(k)) A.labels.set(k, local.get(k)!); else A.labels.delete(k); }
     }
     A.serverLabels = fresh;
@@ -279,6 +313,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     } catch (err) {
       A.status = 'error'; A.message = redact(`Could not start ${aiName()}: ${(err as Error | null)?.message ?? err}`, [A.apiKey]); renderBar(); return;
     }
+    if (A.status as Status === 'running') return; // pressed twice while it was made ready
+    loads++; plans++; // what is still loading must not end a run
     A.abort = new AbortController();
     A.status = 'running'; A.progress = { stage: 'labels', done: 0, total: A.plan.needLabel.length, usd: 0 }; renderBar();
     let lastPaint = 0;
@@ -297,7 +333,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.message = final.stopped ?? '';
     A.abort = null;
     revision++;
-    A.plan = await makePlan({ open: A.open!, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null }).catch(() => null);
+    await replan().catch(() => { A.plan = null; });
     renderBar(); onChange();
     if (owner?.signedIn) uploadLabels().catch((err) => console.warn('Saving labels to the server:', err.message));
   }
@@ -484,14 +520,14 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   /** Saves a change to the profile from elsewhere (the mobile settings sheet) and re-plans. */
   async function updateProfile(patch: Partial<Profile>) {
     await setProfile(patch);
-    revision++;
     if (mine && patch.stack) { mine.stack = A.profile.stack; saveMine(); }
+    await rejudge();
+  }
+  /** Your profile changed: which roles pass, and what there is to check, are worked out again. */
+  async function rejudge() {
+    revision++;
     if (A.open && A.status !== 'running') {
-      A.candidates = A.open.filter((p) => passesCodeFilter(p, A.profile));
-      A.plan = await makePlan({ open: A.open, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null }).catch(() => null);
-      const work = A.plan ? A.plan.needLabel.length + A.plan.needFit.length + A.plan.needPage.length : 0;
-      A.status = !A.apiKey ? 'nokey' : work === 0 ? 'idle' : A.plan!.needsConfirm ? 'confirm' : 'ready';
-      renderBar();
+      if (await replan().catch(() => { A.plan = null; return true; })) { setStatus(); renderBar(); }
     }
     onChange();
   }
