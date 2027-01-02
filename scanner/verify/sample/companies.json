@@ -1,0 +1,254 @@
+{
+ "drawnAt": "2027-01-02T16:51:28.801Z",
+ "rule": "The first 30 of the loop's own order (queue() in run.ts), among the companies the site shows, by the open roles it listed then.",
+ "bar": {
+  "finished": 30,
+  "falseWorldwide": 0,
+  "proven": 10,
+  "rightOfProven": 0.9,
+  "badQuotes": 1,
+  "usdPerRight": 0.5
+ },
+ "companies": [
+  {
+   "id": "3blocks",
+   "name": "3Blocks",
+   "website": "https://3blocks.io",
+   "careers": "https://www.linkedin.com/company/3blocks-io/jobs/",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "chainlink-labs",
+   "name": "ChainLink Labs",
+   "website": "https://chainlinklabs.com",
+   "careers": "https://chainlinklabs.com/careers",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "dnsimple",
+   "name": "DNSimple",
+   "website": "https://dnsimple.com",
+   "careers": "https://dnsimple.com/careers",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "edify",
+   "name": "Edify",
+   "website": "https://edify.cr",
+   "careers": "https://edify.cr/careers/open-positions/",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "geckoboard",
+   "name": "Geckoboard",
+   "website": "https://www.geckoboard.com",
+   "careers": "https://www.geckoboard.com/about/careers/",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "instamobile",
+   "name": "Instamobile",
+   "website": "https://instamobile.io",
+   "careers": "https://www.instamobile.io/react-native-jobs/",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "mixmax",
+   "name": "Mixmax",
+   "website": "https://mixmax.com",
+   "careers": "https://careers.mixmax.com/",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "spotify",
+   "name": "Spotify",
+   "website": "https://www.spotify.com",
+   "careers": "https://www.lifeatspotify.com/jobs",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "taskade",
+   "name": "Taskade",
+   "website": "https://taskade.com",
+   "careers": "https://www.taskade.com/contact",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "transloadit",
+   "name": "Transloadit",
+   "website": "https://transloadit.com",
+   "careers": "https://x.com/transloadit",
+   "need": 0,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "suse",
+   "name": "SUSE",
+   "website": "https://www.suse.com",
+   "careers": "https://jobs.suse.com",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "cloudbees",
+   "name": "CloudBees",
+   "website": "https://www.cloudbees.com",
+   "careers": "https://www.cloudbees.com/careers",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "extreme-networks",
+   "name": "Extreme Networks",
+   "website": "https://www.extremenetworks.com",
+   "careers": "https://www.extremenetworks.com/about-extreme-networks/career/",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "sticker-mule",
+   "name": "Sticker Mule",
+   "website": "https://www.stickermule.com",
+   "careers": "https://www.stickermule.com/careers",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "skillshare",
+   "name": "Skillshare",
+   "website": "https://www.skillshare.com/teach",
+   "careers": "https://jobs.lever.co/skillshare?location=Anywhere",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "zignaly",
+   "name": "Zignaly",
+   "website": "https://zignaly.io",
+   "careers": "https://discord.com/invite/r5qRXDJ",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "ergeon",
+   "name": "Ergeon",
+   "website": "https://www.ergeon.com",
+   "careers": "https://www.ergeon.com/careers",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "questdb",
+   "name": "QuestDB",
+   "website": "https://questdb.io",
+   "careers": "https://questdb.io/careers",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "ambaum",
+   "name": "Ambaum",
+   "website": "https://ambaum.com",
+   "careers": "https://ambaum.com/careers",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "arkency",
+   "name": "Arkency",
+   "website": "https://arkency.com",
+   "careers": "https://blog.arkency.com/join-our-team/",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "aula-education",
+   "name": "Aula Education",
+   "website": "https://aula.education",
+   "careers": "https://aulaatcoventry.notion.site/career",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "bairesdev",
+   "name": "Bairesdev",
+   "website": "https://bairesdev.com",
+   "careers": "https://www.bairesdev.com/join-us/",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "bandcamp",
+   "name": "Bandcamp",
+   "website": "https://bandcamp.com",
+   "careers": "https://bandcamp.com/jobs",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "baremetrics",
+   "name": "Baremetrics",
+   "website": "https://baremetrics.com",
+   "careers": "https://baremetrics.com/about",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "best-practical-solutions",
+   "name": "Best Practical Solutions",
+   "website": "https://bestpractical.com",
+   "careers": "https://bestpractical.com/jobs",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "bonsai",
+   "name": "Bonsai",
+   "website": "https://hellobonsai.com",
+   "careers": "https://hellobonsai.com/careers",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "carecru",
+   "name": "CareCru",
+   "website": "https://carecru.com",
+   "careers": "https://www.linkedin.com/company/carecru/jobs/",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "cartstack",
+   "name": "CartStack",
+   "website": "https://www.cartstack.com",
+   "careers": "https://www.cartstack.com/careers/",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "codesandbox",
+   "name": "CodeSandbox",
+   "website": "https://codesandbox.io",
+   "careers": "https://codesandbox.io/jobs",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  },
+  {
+   "id": "compucorp",
+   "name": "Compucorp",
+   "website": "https://www.compuco.io",
+   "careers": "https://careers.compuco.io/open-roles",
+   "need": 1,
+   "was": "source_verified_worldwide"
+  }
+ ]
+}

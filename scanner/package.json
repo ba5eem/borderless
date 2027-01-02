@@ -19,6 +19,8 @@
     "test:browser": "node browser/run.ts",
     "seed:fixture": "node browser/seed.ts",
     "eval": "node evals/run.ts",
+    "loop:replay": "node loop/replay.ts",
+    "load:mcp": "node load/mcp.ts",
     "lint": "cd .. && oxlint --deny-warnings",
     "vendor:sdk": "node vendor-sdk.ts",
     "vendor:pdfjs": "node vendor-pdfjs.ts",

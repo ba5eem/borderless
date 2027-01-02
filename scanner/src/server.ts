@@ -30,6 +30,8 @@ import { CONNECT } from '../../web/llm/providers.ts';
 import { isPrivateIp } from './http.ts';
 import { TooBusy } from './turns.ts';
 import { createMcp, MCP_BODY_LIMIT } from './mcp-server.ts';
+import { mcpCounts } from './mcp-counts.ts';
+import type { McpCounts } from './mcp-counts.ts';
 import { createReports, Unanswered, Unavailable } from './reports.ts';
 import { itemAt } from './sure.ts';
 import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
@@ -265,6 +267,8 @@ export interface ServerOptions {
   secureCookie?: boolean;
   authLimit?: ReturnType<typeof rateLimiter>;
   mcpLimit?: ReturnType<typeof rateLimiter>;
+  /** Totals of the MCP server; whoever stops the server writes the last ones. */
+  counts?: McpCounts;
   /** Reading companies, roles and pictures, and the answers that cost the most, per visitor (#340). */
   readLimit?: ReturnType<typeof rateLimiter>;
   heavyLimit?: ReturnType<typeof rateLimiter>;
@@ -284,14 +288,14 @@ interface SendOptions { type?: string; cache?: string; etag?: string; gz?: () =>
 interface ReviewAnswer { id?: string; key?: string; done?: unknown }
 type Send = (code: number, body: unknown, opts?: SendOptions) => Promise<unknown>;
 
-export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), sessionLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), forms = formAnswers(), watchMs, warm, draining = () => false }: ServerOptions = {}) {
+export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, readOnce = process.env.NODE_ENV === 'production', auth = createAuth(db), admin = createAdmin(db), research = createResearch(db, { admin }), reports = createReports(db), reportLimit = rateLimiter({ limit: 40, windowMs: 60 * 60_000 }), secureCookie = process.env.COOKIE_SECURE !== '0', authLimit = rateLimiter({ limit: 10, windowMs: 15 * 60_000 }), mcpLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), counts = mcpCounts(db), readLimit = rateLimiter({ limit: 600, windowMs: 60_000 }), heavyLimit = rateLimiter({ limit: 120, windowMs: 60_000 }), sessionLimit = rateLimiter({ limit: 60, windowMs: 60_000 }), forms = formAnswers(), watchMs, warm, draining = () => false }: ServerOptions = {}) {
   const watch = dataWatch(watchMs);
   const pulse = pulseCache(watch);
   const openList = openCache(watch), demand = demandCache(openList, watch);
   const labels = labelsCache(watch);
   const company = companyAnswers(watch);
   const lists = answerCache({ watch });
-  const mcp = createMcp(db, { pulse, openList, detail: company.detail });
+  const mcp = createMcp(db, { pulse, openList, detail: company.detail, count: counts.count });
   const cookie = cookieName(secureCookie);
   // Without a build the site would start and answer 404 to everything: say what is missing instead.
   if (requireWeb && !fs.existsSync(path.join(webDir, 'index.html'))) throw new Error(`The web app is not built (${webDir}). Run: npm run build:web`);
@@ -401,8 +405,8 @@ export function createServer(db: Pool, { webDir = WEB_DIR, requireWeb = false, r
         const rpcError = (code: number, message: string) => ({ jsonrpc: '2.0', id: null, error: { code, message } });
         if (req.method !== 'POST') { res.setHeader('allow', 'POST'); return send(405, rpcError(-32000, 'This is an MCP server: send JSON-RPC with POST. See /features#mcp.')); }
         if (req.headers.origin && !sameOrigin(req, secureCookie)) return send(403, rpcError(-32000, 'cross-site request refused'));
-        if (!mcpLimit(limitKey(clientIp(req)))) { res.setHeader('retry-after', '60'); return send(429, rpcError(-32000, 'Too many requests. Wait a minute.')); }
-        if (db.waitingCount >= MAX_WAITING) { res.setHeader('retry-after', '5'); return send(503, rpcError(-32000, 'Too busy right now. Try again in a moment.')); }
+        if (!mcpLimit(limitKey(clientIp(req)))) { counts.count('door', 'limited'); res.setHeader('retry-after', '60'); return send(429, rpcError(-32000, 'Too many requests. Wait a minute.')); }
+        if (db.waitingCount >= MAX_WAITING) { counts.count('door', 'busy'); res.setHeader('retry-after', '5'); return send(503, rpcError(-32000, 'Too busy right now. Try again in a moment.')); }
         let msg: RpcMessage;
         try { msg = await readJson(req, MCP_BODY_LIMIT); } catch (e) { if (e instanceof HttpError) return send(e.status, rpcError(-32700, e.message)); throw e; }
         const { status, body } = await mcp(msg, req.headers);
@@ -760,11 +764,11 @@ export async function main() {
   const db = connect(undefined, FOR_VISITORS);
   // The owner's scans and checks take long and hold connections, so they have their own (#341).
   const jobs = connect();
-  const auth = createAuth(db), admin = createAdmin(jobs);
+  const auth = createAuth(db), admin = createAdmin(jobs), counts = mcpCounts(db);
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '127.0.0.1';
   let stopping = false;
-  const server = createServer(db, { requireWeb: true, auth, admin, draining: () => stopping }).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
+  const server = createServer(db, { requireWeb: true, auth, admin, counts, draining: () => stopping }).listen(port, host, () => console.log(`Borderless listening on http://${host}:${port}`));
   // Told to stop (#325): first /ready says no, while requests are still answered, so that the proxy
   // turns to another instance; then no new ones are taken, and those under way get 20 seconds. So does work
   // that goes on after its answer (#379): a whole scan does not fit in it, and the next one picks that up.
@@ -780,6 +784,7 @@ export async function main() {
           console.error('Stopped before a scan or a check had ended');
           process.exit(0); // end() would wait for the connections it holds
         }
+        await counts.flush();
         await Promise.allSettled([db.end(), jobs.end()]);
         process.exit(0);
       });

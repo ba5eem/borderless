@@ -158,3 +158,8 @@ main.wide { max-width: 1080px; }
 /* Look ahead on Features (#285) */
 .months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; margin: 18px 0 0; padding: 0; list-style: none; } .months li { margin: 0; padding: 8px 0; text-align: center; border: 1px solid var(--line2); color: var(--mut); font: 500 12px/1 'Red Hat Mono', monospace; } .months .on { background: var(--fg); border-color: var(--fg); color: var(--bg); }
 @media (max-width: 560px) { .months { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+/* AI infrastructure (#593): one section for each part, with its How it works */
+.how { margin: 20px 0 0; border: 1px solid var(--line2); background: var(--panel); } .how > summary { padding: 12px 18px; cursor: pointer; color: var(--fg); font-weight: 600; } .how > summary:hover { color: var(--hi); }
+.how > div { padding: 0 18px 18px; border-top: 1px solid var(--line); } .how h3 { margin: 24px 0 8px; font-size: 19px; font-stretch: 85%; } .how h4 { margin: 18px 0 4px; color: var(--fg); font-size: 15px; } .how p, .how li { max-width: 46em; font-size: 15px; } .how code { background: var(--bg); overflow-wrap: anywhere; }
+.how h3 { scroll-margin-top: 60px; } .how .scroll { overflow-x: auto; } .how .scroll table { min-width: 560px; } .how .scroll th { width: auto; } .how .scroll code { overflow-wrap: normal; white-space: nowrap; } .how pre { overflow-x: auto; margin: 10px 0; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); } .how pre code { padding: 0; border: 0; overflow-wrap: normal; }

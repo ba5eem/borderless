@@ -47,9 +47,10 @@ journey('article summaries and Ideas count in the month’s spend, on desktop an
       const r = await route.fetch(), body = await r.json();
       return route.fulfill({ response: r, json: { ...body, news: [{ title: 'We opened an office', url: 'https://news.example.test/office', day: '2026-12-10', approx: false }] } });
     });
-    let refuse = false;
+    let refuse = false, lose = false, asked = 0;
     await context.route('https://api.anthropic.com/**', async (route) => {
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (lose) { if (route.request().method() === 'POST') asked++; return route.abort('connectionreset'); }
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
       const { model } = route.request().postDataJSON();
       const said = { summary: 'An office opened.', points: [], fetched: true, ideas: [{ title: 'Read their handbook', text: 'It is public.' }] };
@@ -77,7 +78,16 @@ journey('article summaries and Ideas count in the month’s spend, on desktop an
     await ideas.click();
     await at.getByText('Read their handbook').waitFor();
     await reaches(0.205, 'the ideas');
-    clean(problems);
+    // The connection goes while it is asked (#598): said so, not asked again by itself, and noted beside the month's cost.
+    lose = true;
+    await until(async () => ideas.isEnabled(), 'ready for another try');
+    await ideas.click();
+    await at.getByText(/Could not reach Claude, or the connection was lost.*may charge for it/).waitFor();
+    assert.ok(asked <= 1, `asked ${asked} times`);
+    await reaches(0.205, 'an unknown cost is not added up');
+    await until(() => page.evaluate(async () => Object.values<number>((await (await import('/store.js')).get('kv', 'lost')) ?? {})[0] === 1), 'one request without an answer');
+    if (!size.width) { await settings(page); await page.locator('.spend').getByText('+ 1 without an answer').waitFor(); }
+    clean(problems, { errors: [/ERR_CONNECTION_RESET/] });
   }
 });
 

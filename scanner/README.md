@@ -87,6 +87,7 @@ What a scan records (tables are in `db/migrations/001_init.sql`):
   - On every scan the roles on the page are also read without AI (`src/pageroles.ts`: schema.org JobPosting data, headings followed by an Apply link, or job links), or the page's own "no openings" wording is noted. A careers address that now redirects to the front page is marked `gone`.
 - **`company_news`**: recent items (180 days) from each company's feeds.
   - Pages are compared with numbers and long tokens masked, so counters, prices and security tokens don't count as changes.
+- **`mcp_counts`**: how the MCP server does, as totals by hour, tool and ending (#597). Nothing about who asked or what.
 - **`labels`**: worldwide checks saved by the owner's browser (made with Claude) and the owner's own corrections (milestone 6).
 
 Safeguards:
@@ -103,6 +104,8 @@ What is deleted (`src/retention.ts`, #365): once a day, after a full scan in whi
 |---|---|---|
 | `KEEP_RAW_DAYS` | 30 | Of older `board_reads`, all but one a day for each board (a good read before a failed one). Of older `page_snapshots`, all but one a day for each company. |
 | `KEEP_PAGE_TEXT_DAYS` | 180 | Older `page_snapshots`, except a page's current text. |
+
+The hourly totals of the MCP server (`mcp_counts`) go after 90 days, whatever these say.
 
 `0` keeps everything; the least is 7. Nothing any page, count or history reads is deleted: `postings` (closed ones too), `posting_events`, `scan_runs`, `labels` and the daily `board_reads` stay for good.
 

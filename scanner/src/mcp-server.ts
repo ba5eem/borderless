@@ -13,12 +13,14 @@ import { companyDetail, postingBriefs } from './api.ts';
 import { postingSkills } from './facts.ts';
 import { turns } from './turns.ts';
 import { SKILLS } from '../../web/skillwords.ts';
-import { ROLE_ARGS, COMPANY_ARGS, STATUS_MEANS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from '../../web/query.ts';
+import { ROLE_ARGS, COMPANY_ARGS, STATUS_MEANS, badArgs, companyCard, queryCompanies, queryRoles, roleCard, scopeOf } from '../../web/query.ts';
+import { categoriesOf } from '../../web/categories.ts';
 import { VERSION } from '../../web/version.js';
-import type { ArgSchema, CompanyQuery, QueryRole, RoleQuery } from '../../web/query.ts';
+import type { ArgSchema, CompanyQuery, QueryRole, RoleQuery, RoleScope } from '../../web/query.ts';
 import type { CompanyDetail, Day, OpenList, PostingBrief, Pulse, PulseCompany } from '../../web/types.ts';
 import type { CompanyAnswers } from './answers.ts';
 import type { PayloadCache } from './api.ts';
+import type { McpCounts } from './mcp-counts.ts';
 import type { Queryable } from './types.ts';
 
 export const LEGACY = ['2025-06-18', '2025-11-25', '2025-03-26'];
@@ -48,18 +50,30 @@ export const TOOLS = [
 ];
 
 class ToolError extends Error {}
+class Busy extends ToolError {}
 
 // The two tools that read the database share a few turns (#340), so that AI apps never hold more than
 // a part of its ten connections. Those above it wait; past MAX_WAITING they are told to come back.
 const TURNS = 3, MAX_WAITING = 20;
-const toolTurns = () => turns(TURNS, MAX_WAITING, () => new ToolError('Borderless has too many questions at once. Try again in a few seconds.'));
+const toolTurns = () => turns(TURNS, MAX_WAITING, () => new Busy('Borderless has too many questions at once. Try again in a few seconds.'));
 
 const skillKey = new Map(SKILLS.flatMap(([k, label]): [string, string][] => [[k, k], [label.toLowerCase(), k]]));
 const labelOf = new Map(SKILLS.map(([k, label]): [string, string] => [k, label]));
 
-/** The open list as the shared query functions read it. */
-function rolesOf(open: OpenList) {
-  return open.rows.map((r): QueryRole & { id: number } => ({ id: r[0], title: r[2], location: r[3], workplace: r[4], firstSeen: r[5], limit: r[7] ? { where: r[7] } : null, platform: open.platforms?.[r[1]] ?? null, companies: open.boards[r[1]] ?? [] }));
+type Role = QueryRole & { id: number; scope: RoleScope; cats: number[] };
+const READ = { scope: (r: Role) => r.scope, cats: (r: Role) => r.cats };
+/**
+ * The open list as the shared query functions read it. Where each role can be done from and what kind it is are worked
+ * out here, once per scan: doing it for every question held up the whole server for 0.3 to 0.6 seconds each time (#597). Others get their turn in between.
+ */
+async function rolesOf(open: OpenList): Promise<Role[]> {
+  const out: Role[] = [];
+  for (const [i, r] of open.rows.entries()) {
+    if (i && i % 1000 === 0) await new Promise((ok) => { setImmediate(ok); });
+    const q = { id: r[0], title: r[2], location: r[3], workplace: r[4], firstSeen: r[5], limit: r[7] ? { where: r[7] } : null, platform: open.platforms?.[r[1]] ?? null, companies: open.boards[r[1]] ?? [] };
+    out.push({ ...q, scope: scopeOf(q), cats: categoriesOf(q.title) });
+  }
+  return out;
 }
 
 /** One JSON-RPC message, as it came: every part is checked before it is used. */
@@ -73,7 +87,7 @@ type PulseById = Pulse & { byId: Map<string, PulseCompany> };
 /** An open role of get_company_intelligence: a posting, or a role read off a careers page. */
 interface SampleRole { id?: number | null; title: string; location?: string | null; url?: string | null; firstSeen?: Day | null }
 
-export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolTurns() }: { pulse: PayloadCache; openList: PayloadCache; detail?: CompanyAnswers['detail']; turn?: ReturnType<typeof turns> }) {
+export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolTurns(), count = () => {} }: { pulse: PayloadCache; openList: PayloadCache; detail?: CompanyAnswers['detail']; turn?: ReturnType<typeof turns>; /** Told how each call ended (mcp-counts.ts). */ count?: McpCounts['count'] }) {
   const details = async (id: string): Promise<CompanyDetail | null> => {
     if (!detail) return companyDetail(db, id);
     const a = await detail(db, id);
@@ -94,7 +108,8 @@ export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolT
       if (!k) throw new ToolError(`"${name}" is not a skill Borderless reads in postings. It knows ${SKILLS.slice(0, 40).map((x) => x[1]).join(', ')} and ${SKILLS.length - 40} more. Leave it out, or search the title for it.`);
       return k;
     });
-    const all = queryRoles(await getRoles(), a, p.asOf);
+    const roles = await getRoles(), scope = a.scope ?? 'worldwide'; // the place first: reading every title takes longer
+    const all = queryRoles(scope === 'any' ? roles : roles.filter((r) => r.scope === scope), a, p.asOf, READ);
     let list = all.slice(0, limit), read = 0;
     const skills = new Map<number, string[]>();
     if (want.length) {
@@ -180,14 +195,19 @@ export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolT
       case 'tools/list': return ok({ tools: TOOLS }, cached);
       case 'tools/call': {
         const t = TOOLS.find((x) => x.name === params.name);
+        if (!t) count('unknown', 'arguments');
         if (!t) return err(id, -32602, `Unknown tool: ${String(params.name).slice(0, 80)}`);
         const args = params.arguments ?? {}, wrong = badArgs(t.inputSchema, args);
         const failed = (text: string) => ok({ content: [{ type: 'text', text }], isError: true });
+        if (wrong.length) count(t.name, 'arguments');
         if (wrong.length) return failed(`Wrong arguments: ${wrong.slice(0, 5).join('; ')}`);
+        const from = performance.now(), took = () => performance.now() - from;
         try {
-          const out = await run[t.name](args as never);
-          return ok({ content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out, isError: false });
+          const out = await run[t.name](args as never), text = JSON.stringify(out);
+          count(t.name, 'ok', took(), Buffer.byteLength(text));
+          return ok({ content: [{ type: 'text', text }], structuredContent: out, isError: false });
         } catch (e) {
+          count(t.name, e instanceof Busy ? 'busy' : e instanceof ToolError ? 'refused' : 'failed', took());
           if (e instanceof ToolError) return failed(e.message);
           console.error('mcp', t.name, e);
           return failed('Borderless could not answer that just now. Try again in a minute.');

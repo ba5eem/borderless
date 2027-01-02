@@ -12,6 +12,7 @@ import { tab } from './browser-safe.ts';
 import { redact } from './redact.ts';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.ts';
 import { notOpen } from './links.ts';
+import { lost, lostText, LOST_WHY } from './llm/lost.ts';
 import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, costText, mayAutoRun, recordSpend, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.ts';
 import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, isClaude, setActive } from './llm/providers.ts';
 import { later } from './later.ts';
@@ -73,6 +74,8 @@ export interface AIState {
   serverLabels: Map<string, AiLabel>;
   lastVisit: Day | null;
   spend: Record<string, number>;
+  /** Requests by month that got no answer and may be charged for (lost.ts). */
+  lost: Record<string, number>;
   lastRun: LastRun | null;
   status: Status;
   plan: RunPlan | null;
@@ -96,7 +99,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   const A: AIState = {
     settings: { keyMode: 'device' }, apiKey: '', claudeKey: '', llm: { provider: ANTHROPIC, services: {} }, keys: {}, profile: { ...DEFAULT_PROFILE }, profHash: '',
     labels: new Map(), fits: new Map(), pages: new Map(), open: null, byId: new Map(), candidates: [], serverLabels: new Map(),
-    lastVisit: null, spend: {}, lastRun: null,
+    lastVisit: null, spend: {}, lost: {}, lastRun: null,
     status: 'idle', plan: null, progress: null, message: '', abort: null,
   };
   let mine: Mine | null = null, saveMine = () => {}, restack = () => {};
@@ -207,7 +210,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   async function init(m: Mine, save: () => void, onStack: () => void = () => {}) {
     mine = m; saveMine = save; restack = onStack;
     if (!profileKeeper.ready) { await profileKeeper.load(); restack(); }
-    const [settings, spend, lastVisit, lastRun] = await Promise.all([store.get('kv', 'settings'), store.get('kv', 'spend'), store.get('kv', 'lastVisit'), store.get('kv', 'lastRun')]);
+    const [settings, spend, lastVisit, lastRun, gone] = await Promise.all([store.get('kv', 'settings'), store.get('kv', 'spend'), store.get('kv', 'lastVisit'), store.get('kv', 'lastRun'), store.get('kv', 'lost')]);
     A.settings = { keyMode: 'device', ...settings };
     // Read to the end before anything may use it: a key that only some features see looks missing to the others.
     let key = '';
@@ -229,6 +232,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.claudeKey = key;
     await loadService();
     A.spend = spend ?? {};
+    A.lost = gone ?? {};
+    lost.heard = (months) => { A.lost = months; renderBar(); };
     A.lastRun = lastRun ?? null;
     A.lastVisit = lastVisit ?? null;
     await store.put('kv', 'lastVisit', new Date().toISOString().slice(0, 10));
@@ -388,7 +393,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       const pending = p ? p.needLabel.length + p.needFit.length + p.needPage.length : 0;
       body = [h('span', { class: 'spark' }, '✦'),
         h('span', null, A.status === 'stopped' ? h('span', { class: 'err' }, A.message + ' ') : null, pending ? `${num(pending)} roles waiting · ` : 'Up to date · ', summary(),
-          lr && (lr.usd || !p?.unpriced.length) ? h('span', { class: 'mut' }, ` · last run ${usd(lr.usd)}`) : null, h('span', { class: 'mut' }, ` · ${usd(thisMonth())} this month`)),
+          lr && (lr.usd || !p?.unpriced.length) ? h('span', { class: 'mut' }, ` · last run ${usd(lr.usd)}`) : null, h('span', { class: 'mut' }, ` · ${usd(thisMonth())} this month`), lostText(A.lost) ? h('span', { class: 'mut', title: LOST_WHY }, ` + ${lostText(A.lost)}`) : null),
         lr?.skipped ? h('span', { class: 'mut', title: 'Declined or no usable answer; they are tried again next run' }, `${lr.skipped} skipped`) : null,
         pending ? btn('Run…', () => refresh({ auto: true }), 'on') : null]; // the cost first, unless small runs may start by themselves
     }

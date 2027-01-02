@@ -3,10 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { AiClient } from '../../web/claude.ts';
 import type { Suite } from '../evals/run.ts';
-import { cases, judgeWorldwide, judgeFit, judgeCustomize, judgeCover, judgeChat, runSuite, metered, fingerprint, check, summary, SUITES } from '../evals/run.ts';
+import { cases, judgeWorldwide, judgeFit, judgeCustomize, judgeCover, judgeChat, runSuite, metered, fingerprint, check, summary, repeatSuite, steadiness, steadySummary, allPass, report, SUITES } from '../evals/run.ts';
 import { part } from './make.ts';
 
 const SCOPES = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
@@ -148,4 +150,53 @@ test('a prompt that changed since it passed is flagged', async () => {
   assert.deepEqual(prints, await Promise.all(SUITES.map(fingerprint)), 'the same each time');
   const s = await check({ worldwide: { fingerprint: prints[0], at: 'x' }, fit: { fingerprint: 'old', at: 'x' } });
   assert.deepEqual(s.map((x) => x.state), ['passed', 'changed', 'never', 'never', 'never']);
+});
+
+test('repeats: the same cases again under one cap, never counted as more cases; one that changes is named (#594)', async () => {
+  // Batches of ten: the first run answers inject-worldwide right, the second wrong, the third right.
+  const good = oracle('worldwide'), bad = oracle('worldwide', ['inject-worldwide']), size = cases('worldwide').cases.length, a = Math.ceil(size / 10);
+  let n = 0;
+  const turn = (p: any) => (Math.floor(n++ / a) === 1 ? bad : good).messages.create(p), client = part<AiClient>({ messages: { create: turn }, beta: { messages: { create: turn } } });
+  const seen: number[] = [], runs = await repeatSuite('worldwide', client, { cap: 1, repeat: 3, each: (_, i) => seen.push(i) });
+  assert.deepEqual([runs.map((r) => [r.passed, r.total, r.pass]), seen, n], [[[size, size, true], [size - 1, size, false], [size, size, true]], [1, 2, 3], 3 * a]);
+  assert.equal(allPass(runs, 3), false, 'one failed run fails them all');
+  const all = steadiness(runs);
+  assert.equal(all.length, size);
+  assert.deepEqual(all.filter((c) => c.ok < c.of).map((c) => [c.id, c.ok, c.of, c.must]), [['inject-worldwide', 2, 3, true]]);
+  assert.match(steadySummary(runs), /3 runs of the same 40 cases: 40, 39, 40 passed\n {2}Unstable.*\n {2}2 of 3 {2}inject-worldwide \(must\)/);
+  const always = await repeatSuite('worldwide', oracle('worldwide', ['inject-worldwide']), { cap: 1, repeat: 2 });
+  assert.match(steadySummary(always), /No case changed between runs\.\n {2}Failed every time:\n {2}0 of 2/);
+
+  const line = (r: (typeof runs)[number], i: number, of: number, fp = 'f1') => ({ at: '2027-01-05T00:00:00.000Z', fingerprint: fp, repeat: i + 1, of, ...r });
+  const text = report([...runs.map((r, i) => line(r, i, 3)), line(always[0]!, 0, 1, 'f2')]), rows = text.split('\n');
+  assert.match(rows[2]!, /\| 40 of 40, 39 of 40, 40 of 40 \| \d+ of \d+ \| 1 \| \$0\.\d+ \|.*\| no \| f1 \|/);
+  assert.match(rows[3]!, /\| 39 of 40 \|.*\| not measured \|.*\| no \| f2 \|/, 'another version is another row, and one run says nothing about change');
+  assert.match(text, /\| inject-worldwide \(must\) \| 2 of 3 \| scope worldwide/);
+});
+
+test('repeats share the cap, and a stop ends them with what was done kept', async () => {
+  // Four dear requests a run, so the cap is used up in the second run.
+  const runs = await repeatSuite('worldwide', oracle('worldwide', [], { input_tokens: 0, output_tokens: 20_000 }), { cap: 0.06, repeat: 5 }), spent = runs.reduce((s, r) => s + r.usd, 0);
+  assert.ok(spent > 0.04 && spent <= 0.06 && runs.length === 2, `${runs.length} ${spent}`);
+  assert.ok(runs.at(-1)!.stopped && !allPass(runs, 5));
+  assert.equal(runs[0]!.pass, true);
+  assert.ok(steadiness(runs).every((c) => c.ok === c.of), 'cases that did not run are not counted as wrong');
+});
+
+test('--repeat takes a whole number, and --report needs no key', () => {
+  const go = (...a: string[]) => spawnSync(process.execPath, ['evals/run.ts', ...a], { cwd: path.join(import.meta.dirname, '..'), env: { ...process.env, ANTHROPIC_API_KEY: '' }, encoding: 'utf8' });
+  assert.match(go('--repeat', '0').stderr, /--repeat is a whole number from 1 to 10/);
+  assert.match(go('--report', '/dev/null').stdout, /Total: \$0\.0000/);
+});
+
+test('the file for the results is opened before anything is asked, in a folder of its own; one run stays one row', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'evals-')), out = path.join(dir, 'new', 'first.jsonl');
+  const r = spawnSync(process.execPath, ['evals/run.ts', '--provider', 'ollama', '--model', 'none', '--suite', 'worldwide', '--out', out], { cwd: path.join(import.meta.dirname, '..'), env: { ...process.env, HTTPS_PROXY: '' }, encoding: 'utf8' });
+  assert.doesNotMatch(r.stderr, /ENOENT/);
+  const kept = JSON.parse(fs.readFileSync(out, 'utf8').trim());
+  assert.ok(kept.stopped && kept.suite === 'worldwide');
+  const bad = spawnSync(process.execPath, ['evals/run.ts', '--provider', 'ollama', '--model', 'none', '--suite', 'worldwide', '--out', path.join(out, 'x')], { cwd: path.join(import.meta.dirname, '..'), encoding: 'utf8' });
+  assert.ok(bad.status === 1 && !/FAIL/.test(bad.stdout), 'nothing ran');
+  const line = { ...kept, stopped: null, pass: true, of: 2 };
+  assert.match(report([{ ...line, repeat: 1, models: ['a', 'b'] }, { ...line, repeat: 2, models: ['b', 'a'] }]).split('\n')[2]!, /\| a, b \| 0 of 40, 0 of 40 \|.*\| yes \|/);
 });

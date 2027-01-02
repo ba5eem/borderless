@@ -13,6 +13,7 @@ import { runScan, ScanBusy, scanDay } from './scan.ts';
 import { syncAll, readSeed, readJobBoards, readOverrides, entryInUse, WORLDWIDE_STATUSES, CONFIDENCES } from './catalog.ts';
 import type { CompanyEdit } from './catalog.ts';
 import { createReview } from './review.ts';
+import { mcpOverview } from './mcp-counts.ts';
 import type { OwnerWorldwide } from './catalog.ts';
 import type { Discovery } from './discover.ts';
 import type { FetchOptions, BoardEntry, BoardOverride, FoundBoard, JobBoards, Pool, SeedCompany } from './types.ts';
@@ -419,7 +420,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
 
   /** Everything the admin page shows. */
   async function overview() {
-    const [runs, attention, edits, labels, log, excluded] = await Promise.all([
+    const [runs, attention, edits, labels, log, excluded, mcp] = await Promise.all([
       db.query<{ id: number; day: Day; status: string; started_by: string; only_companies: string[] | null; started_at: Date; finished_at: Date | null; stats: Record<string, unknown> | null }>(`SELECT id, day::text, status, started_by, only_companies, started_at, finished_at, stats FROM scan_runs ORDER BY id DESC LIMIT 12`),
       db.query<{ platform: string; token: string; last_status: string | null; consecutive_errors: number; consecutive_empty: number; error: string | null; companies: string[] | null }>(`SELECT b.platform, b.token, b.last_status, b.consecutive_errors, b.consecutive_empty, left(b.last_error, 160) AS error,
                        (SELECT array_agg(company_id ORDER BY company_id) FROM board_companies WHERE board_id = b.id) AS companies
@@ -431,6 +432,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
       db.query<{ source: string; n: number; postings: number }>(`SELECT source, count(*)::int AS n, count(DISTINCT posting_id)::int AS postings FROM labels GROUP BY source`),
       db.query<{ at: Date; action: string; target: string | null }>(`SELECT at, action, target FROM admin_log ORDER BY id DESC LIMIT 30`),
       db.query<{ id: string; name: string; website: string | null; excluded: string }>(`SELECT id, name, website, excluded FROM companies WHERE excluded IS NOT NULL ORDER BY excluded, lower(name)`),
+      mcpOverview(db),
     ]);
     return {
       job, lastJob,
@@ -441,6 +443,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
       labels: Object.fromEntries(labels.rows.map((r) => [r.source, { labels: r.n, postings: r.postings }])),
       log: log.rows,
       excluded: excluded.rows,
+      mcp,
     };
   }
 

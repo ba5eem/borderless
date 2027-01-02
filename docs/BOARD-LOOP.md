@@ -30,7 +30,12 @@ A case passes on the first try or on both of two more. Any change to the prompt,
 schedule and drafts wait until all pass.
 
 **Corrections.** `/loop accept|change|reject <run> <why>` on issue #270, or merging, changing or closing the draft. After a
-change or rejection the loop only looks, until that run is an eval case: `node loop/record.ts` with `--from <run>`, in `scanner/`.
+change or rejection the loop only looks, until that run is an eval case: `node loop/record.ts <case id> <trace.json> '<expect>'` in `scanner/` makes one of what the run saw, from its trace. Without a
+trace, `--from <run>` records the web as it is now.
+
+**Traces.** Every run that asked Claude leaves a file with what it read, every lookup, and the tokens of each request by kind: the artifact `traces` of the workflow run, for 30 days.
+`npm run loop:replay -- <trace.json>` shows it and plays it again through today's code, without the web and at no cost; `--ask` asks Claude again, for at most `--cap` dollars.
+Everybody can download the artifacts of a public repository, and a trace holds public pages only. [How it works](https://borderless.cyclebyte.dev/ai-infrastructure#agent-traces).
 
 **Log.** Every run: what started it, model, tokens, cost, result, proof and the owner's answer, on the branch
 [`loop-log`](https://github.com/ba5eem/borderless/tree/loop-log), with a summary counted from it.

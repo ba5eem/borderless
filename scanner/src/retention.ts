@@ -6,9 +6,11 @@
 //   page_snapshots   The page's current text always stays; nothing reads the older ones. After
 //                    KEEP_RAW_DAYS one a day is kept, after KEEP_PAGE_TEXT_DAYS none. Those of a company
 //                    whose careers page is no longer read go the same way.
+//   mcp_counts       Hourly totals of the MCP server, after KEEP_COUNT_DAYS.
 //
 // Runs once a day, after a full scan that went well, in small steps.
 
+import { KEEP_COUNT_DAYS } from './mcp-counts.ts';
 import type { Day } from '../../web/types.ts';
 import type { Pool } from './types.ts';
 
@@ -38,6 +40,8 @@ const back = (day: Day, days: number): Day | null => (days ? new Date(Date.parse
  * boards failed. When the time is up it stops, and the next scan goes on.
  */
 export async function prune(pool: Pool, { runId, stats, rawDays, pageTextDays, log = () => {}, budgetMs = 120_000 }: PruneOptions): Promise<Pruned | null> {
+  // Counts, not history: they go whatever the settings and the boards say (mcp-counts.ts).
+  await pool.query(`DELETE FROM mcp_counts WHERE hour < $1::date - $2::int`, [stats.day, KEEP_COUNT_DAYS]);
   if (!rawDays && !pageTextDays) return null;
   if (!stats.boards || stats.board_errors > stats.boards * MAX_FAILED) {
     log(`  old rows were not deleted: ${stats.board_errors} of ${stats.boards} boards failed, more than ${MAX_FAILED * 100}%`);

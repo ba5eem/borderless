@@ -1,0 +1,61 @@
+  <section class="loop" id="job-board-agent">
+    <div class="loop-h"><p class="kicker">Agent 1</p><em class="tag lv">Running</em></div>
+    <h2>Job board agent</h2>
+    <p>When a company’s job board stops answering, this agent finds out where the jobs went. It may only propose: plain code checks its answer, and a person merges.</p>
+    <details class="how">
+      <summary>How it works: job board agent</summary>
+      <div>
+        <h3 id="job-board-agent-technical">Technical explanation</h3>
+        <p>A scheduled GitHub Actions workflow with two jobs that matter, each with half of the power:</p>
+        <ol>
+          <li><strong>Look.</strong> Has the Claude key, and only read rights on GitHub. Code reads the live site’s list of boards that failed three times or more and tries each again. Only a board that answers “not found” goes further, so most runs cost nothing. Code then reads the company’s own pages and the boards that carry its name, and Claude gets that as JSON marked untrusted.</li>
+          <li><strong>Hand over.</strong> Can write to GitHub, and has no Claude key. It writes the log, reads the evidence a second time, runs a test that must fail without the correction and pass with it, runs the whole test suite, and opens one draft.</li>
+        </ol>
+        <p>Claude has two read-only lookups (a page of the company or of a site its own pages link to, and a job board) and a form to fill in: moved, unsupported, gone or unsure. It has no shell, no files and no GitHub access. That is why it cannot push a change: nothing it can call writes anything, and the job it runs in has no right to.</p>
+        <p>An answer of “moved” counts only if code finds its own proof: the company’s site links to the board or shows the same job titles, or the postings name both the company and its web address. Claude’s opinion is not an input to that function (<code>proof()</code> in <code>scanner/loop/evidence.ts</code>).</p>
+        <p>Each run becomes one line in <code>runs.jsonl</code> on the branch <a href="https://github.com/ba5eem/borderless/tree/loop-log">loop-log</a>. The monthly budget is counted from that file, so a log that cannot be read stops the agent.</p>
+
+        <h3 id="job-board-agent-transfer">Knowledge transfer</h3>
+        <h4>Switch it off</h4>
+        <p>Close <a href="https://github.com/ba5eem/borderless/issues/270">issue #270</a>, or take its <code>loop:</code> label off. The switch is read before every start, before every request to Claude and before a draft. If it cannot be read, it counts as off. <code>loop:diagnose</code> lets it look but never propose.</p>
+        <h4>What a run that stopped is telling you</h4>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th><code>stopped</code></th><th>Meaning</th><th>What to do</th></tr>
+          <tr><td><code>budget</code></td><td>The next request could have passed $3, so it was not sent. What it found so far is in the log, and no verdict counts.</td><td>Look at the calls and tokens of that line. One long page or many lookups is normal, and it can run again. If it repeats for one company, make that company an eval case before raising any limit.</td></tr>
+          <tr><td><code>switch</code></td><td>Somebody turned it off during the run, or the switch could not be read.</td><td>Check issue #270, then GitHub’s status.</td></tr>
+          <tr><td><code>api_error</code></td><td>Claude could not be asked.</td><td>Check the key’s credit and limits in the Claude Console. What was spent before the error is kept in the log.</td></tr>
+          <tr><td><code>no_report</code></td><td>It ended without filling in the form.</td><td>Run it again. Twice in a row means a prompt or model problem: run the evals.</td></tr>
+        </table></div>
+        <h4>Other common failures</h4>
+        <ul>
+          <li><strong>It is right, but not proven.</strong> Some sites turn GitHub’s machines away. The owner opens the board and writes <code>/loop accept</code> with the run’s id on issue #270, which counts as the proof.</li>
+          <li><strong>The schedule does nothing.</strong> A draft is still open, the month’s $30 is used, or the evals have not passed on this version: any change to the prompt, model, rules or cases voids earlier passes.</li>
+          <li><strong>A wrong correction was merged.</strong> Revert that commit. It changed only <code>data/job_board_overrides.json</code> and the list made from it, plus its test. Then write <code>/loop reject</code> with the reason: drafts stop until the run has become an eval case.</li>
+        </ul>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li>A page can contain orders for an AI. There is nothing to use them on, one eval case plants such orders, and proof is worked out by code. What a page can still do is mislead it to “unsure”.</li>
+          <li>A board with the company’s name can belong to another company. A name alone is never proof; two eval cases hold that.</li>
+          <li>The workflow’s third-party actions are pinned to a commit, and the job that can write runs only the main branch’s code.</li>
+          <li>Job systems the scanner cannot read are named, not fixed.</li>
+        </ul>
+
+        <h3 id="job-board-agent-evidence">Engineering evidence</h3>
+        <p>Counted by code from the <a href="https://github.com/ba5eem/borderless/blob/loop-log/README.md">public log</a>, 2027-01-01:</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>Measured</th><th>Result</th></tr>
+          <tr><td>Runs on failing boards</td><td>17, of which 7 started by the schedule</td></tr>
+          <tr><td>Boards found to have moved</td><td>2. Code could confirm neither by itself; the owner opened both by hand</td></tr>
+          <tr><td>Drafts</td><td>2, both merged: one as proposed, one after a change</td></tr>
+          <tr><td>Cost</td><td>$1.14 in all, evals included; about $0.04 for a run that used Claude</td></tr>
+        </table></div>
+        <ul>
+          <li><strong>Decision: two jobs, not one.</strong> One job with both the key and write rights would be simpler. It would also let one bad page reach both.</li>
+          <li><strong>Problem: it paid for boards that were only busy.</strong> Fixed by asking Claude only when the board says “not found” (<a href="https://github.com/ba5eem/borderless/issues/392">#392</a>). In the last scheduled start of the log, five of six boards ended without a request to Claude.</li>
+          <li><strong>Problem: a page elsewhere could send it further on.</strong> Lookups now follow links only from the company’s own pages (#392).</li>
+          <li><strong>Lesson.</strong> The automatic proof has not confirmed a real move yet, because the two real cases refused GitHub’s machines. The person in the loop did the work the design gave to code.</li>
+        </ul>
+        <p class="note">Not measured: how often “gone” and “unsure” were right. Most runs have not been judged. The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/job-board-agent.md">the evidence log</a>, and the design in <a href="https://github.com/ba5eem/borderless/blob/main/docs/BOARD-LOOP.md">the document</a>.</p>
+      </div>
+    </details>
+  </section>

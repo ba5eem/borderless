@@ -53,6 +53,8 @@ Things to try: "Which fully remote companies are hiring support people worldwide
 - `stack` uses the skills read from each description when it was scanned. It looks at the newest 500 matches only and says how many it read.
 - `search_open_roles` and `get_company_intelligence` take turns: three are answered at once, 20 more wait. Beyond that the tool says it is busy, and asking again a few seconds later works.
 - Your app sends Borderless the tool arguments it writes, such as "backend, worldwide". Borderless does not store them. The server's address limit is kept in memory for a minute.
+- What is counted: for each hour, tool and ending (answered, wrong arguments, refused with a reason, busy, failed, over the limit), how many calls there were, how long they took in twelve steps, and how many bytes the answers had. No argument, address, app name or session is stored. The totals are deleted after 90 days, and the owner sees them on the admin page.
+- The limits rest on a load test with 68,275 open roles ([the numbers](ai-infrastructure/mcp-server.md)): with all 23 places taken, 95% of the answers came within 0.2 seconds.
 - The wrapper gives up on an answer over 8 MB and reads no further ahead than it can answer. For a Borderless of your own, set `BORDERLESS_MCP_URL` to its `/mcp`: an `https` address, or an `http` one on the same computer.
 - Text copied from postings and news is labelled as data in the server's instructions, because a posting could contain words aimed at an AI.
 
@@ -60,4 +62,4 @@ Things to try: "Which fully remote companies are hiring support people worldwide
 
 `scanner/src/mcp-server.ts` answers `POST /mcp`. It uses the same payloads as the website, parsed once per scan, and the same filters (`web/query.ts`) as the in-app copilot. It keeps no sessions. It speaks the versions that start with a handshake (2025-03-26, 2025-06-18, 2025-11-25) and the current one that does not (2026-07-28).
 
-`scanner/test/mcp-server.test.ts` runs the handshake, the tool list, every tool, refused arguments, the rate limit and the wrapper against a test database; `scanner/test/mcp-command.test.ts` runs the wrapper against a server that misbehaves.
+`scanner/test/mcp-server.test.ts` runs the handshake, the tool list, every tool, refused arguments, the rate limit and the wrapper against a test database; `scanner/test/mcp-command.test.ts` runs the wrapper against a server that misbehaves; `scanner/test/mcp-counts.test.ts` checks what is counted, and that counting never costs an answer. `npm run load:mcp` in `scanner/` is the load test: it makes its own database on your computer, and refuses any other.

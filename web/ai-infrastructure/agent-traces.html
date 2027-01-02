@@ -1,0 +1,76 @@
+  <section class="loop" id="agent-traces">
+    <div class="loop-h"><p class="kicker">For the two agents</p><em class="tag pl">Built, no real trace yet</em></div>
+    <h2>Agent traces</h2>
+    <p>The log says what an agent decided. A trace says how: the pages it was given, each lookup, and what every request cost. A wrong verdict can then be played again exactly as it happened.</p>
+    <details class="how">
+      <summary>How it works: agent traces</summary>
+      <div>
+        <h3 id="agent-traces-technical">Technical explanation</h3>
+        <ol>
+          <li><strong>Recorded from outside.</strong> An agent gets two things: a source that reads pages and boards, and a client that asks Claude. Both are wrapped (<code>scanner/loop/trace.ts</code>), and everything that passes is noted. The agent’s own code does not know of it.</li>
+          <li><strong>One JSON file a run:</strong> company, version, every page and board as the agent got it, and for each request its time, stop reason, lookups and tokens by kind. An end by the off switch, the budget or an error leaves one too.</li>
+          <li><strong>Cleaned.</strong> The keys of the process, and everything that looks like a key, are replaced before the file is written. Headers never reach it.</li>
+          <li><strong>Kept for 30 days</strong> with the files of the workflow run. The job that writes it has the Claude key and cannot write to GitHub. The job that can write does not read it.</li>
+          <li><strong>Played again</strong> (<code>scanner/loop/replay.ts</code>). Today’s code runs with the pages and the answers of then. It needs no web and no key, and says whether it ends the same.</li>
+        </ol>
+        <p>Only the two maintenance agents use this. Nothing a visitor asks in the app is traced.</p>
+
+        <h3 id="agent-traces-transfer">Knowledge transfer</h3>
+        <h4>From a wrong verdict to a case</h4>
+        <ol>
+          <li>Open the run from its line in <a href="https://github.com/ba5eem/borderless/blob/loop-log/runs.jsonl">the log</a>, download the file <code>traces</code>, and find the one named after the run.</li>
+          <li>Show it, and read the steps backwards from the verdict:
+            <pre tabindex="0"><code>cd scanner
+npm run loop:replay -- trace.json
+npm run loop:replay -- trace.json --read 3</code></pre></li>
+          <li>Ask of each step: was the right page there? If not, the reading is at fault. Was it there and misread? Then it is the prompt or the model. Is the verdict wrong <em>and</em> proven? Then it is the plain code of the proof, which is the worst of the three.</li>
+          <li>Make a case of it. It must fail now:
+            <pre tabindex="0"><code>node loop/record.ts my-case trace.json '{"verdicts":["unsure"],"never":["greenhouse:acme"]}'</code></pre></li>
+          <li>Fix, and run the cases. A new case voids the earlier passes, so the schedule waits until all have passed again.</li>
+        </ol>
+        <h4>When something does not fit</h4>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>What you see</th><th>Cause</th><th>What to do</th></tr>
+          <tr><td>No trace</td><td>Claude was not asked: the board answered again, or its error was not “not found”. Or the 30 days are over, or the job was ended from outside.</td><td>The log line has <code>calls: 0</code> in the first case. Otherwise record the case from the web as it is now.</td></tr>
+          <tr><td>“CUT”</td><td>The file would have passed 2 MB. The longest texts were cut.</td><td>It can be read, and no case is made from it</td></tr>
+          <tr><td>“Ends differently”, same version</td><td>Something that is not in the trace took part: a price, a library, a list in the code</td><td>Look at what changed between the two commits</td></tr>
+          <tr><td>“Ends differently”, other version</td><td>That is what a fix looks like, or a new fault</td><td>The lines below it say what differs</td></tr>
+          <tr><td>The costs by kind do not add up to the log</td><td>A price was changed since</td><td>Compare <code>web/llm/price.ts</code> then and now</td></tr>
+        </table></div>
+        <h4>Practise</h4>
+        <pre tabindex="0"><code>npm run loop:replay -- --drill</code></pre>
+        <p>It writes a staged trace with a wrong verdict. Find the step where it went wrong, and make the case.</p>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li><strong>A page that attacks whoever reads the trace.</strong> Text from pages is shown without control characters, so it cannot hide a line in the terminal, and under a heading that says it comes from strangers. If you give a trace to an AI, the same warning goes with it.</li>
+          <li><strong>A key on a page or in an error.</strong> Known keys and the usual forms of keys are replaced. A secret of an unusual form that is not one of ours would stay. The pages are public anyway.</li>
+          <li><strong>Everybody can download it.</strong> The repository is public. A trace holds nothing that is not.</li>
+          <li>The model’s thinking is not in it. What a step was for is a guess, except where the model said it.</li>
+        </ul>
+
+        <h3 id="agent-traces-evidence">Engineering evidence</h3>
+        <h4>One incident, from trace to passing case. Staged on 2027-01-02</h4>
+        <ol>
+          <li><strong>The fault.</strong> In a working copy, the proof was broken on purpose: a company’s name in the postings was enough, its web address was not asked for. A script in Claude’s place chose a board that only shares the name.</li>
+          <li><strong>What the trace showed.</strong> The verdict “moved”, and as proof: “its postings name the company and undefined”. The word “undefined” is where the address should be. The pages were right and the model was wrong, but the proof should have stopped it.</li>
+          <li><strong>The case</strong>, made from the trace alone, failed: “proof accepted where there should be none”.</li>
+          <li><strong>The fix</strong> put back, the same trace ended with “proof: was …, is now none”, and the case passed.</li>
+        </ol>
+        <h4>Why the same six cases cost $0.159, and then $0.058</h4>
+        <p>The log adds all tokens up, so this could not be seen. But two cases need one request only, and for those it can be worked out. The prices: $2.50 for a million tokens kept for later, $0.10 for a million read from there.</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>Case</th><th>Run at 03:25</th><th>If all was kept</th><th>Run at 03:28</th><th>If all was read again</th></tr>
+          <tr><td>directory-cargo</td><td>$0.028976</td><td>$0.028978</td><td>$0.005511</td><td>$0.005503</td></tr>
+          <tr><td>moved-vitvio</td><td>$0.019086</td><td>$0.019088</td><td>$0.004817</td><td>$0.004810</td></tr>
+        </table></div>
+        <p>So the second run read what the first had left at the service three minutes before. The next day’s run cost $0.154, as the first. This is <strong>worked out from the log, not seen in a trace</strong>. The next two runs in a row will show it directly.</p>
+        <ul>
+          <li><strong>Decision: recorded from outside.</strong> Any change to an agent’s own files voids its passed cases, which cost money to run again. Wrapping its two inputs left those files as they were.</li>
+          <li><strong>Decision: files, no tracing service.</strong> There are a few runs a day, read by one person when something is wrong.</li>
+          <li><strong>Problem:</strong> in the first version, an answer without content made the recorder fail before the agent saw it, and the run ended with another error than without a trace. A test found it. Recording must never change what is recorded.</li>
+          <li><strong>Measured:</strong> 1 to 2 ms more for a run, and 21 to 36 KB for a job board case (6 to 12 KB packed), with the recorded pages of the evals.</li>
+        </ul>
+        <p class="note">Not measured: a trace of a real run. None has been made since this was built, so neither its size nor its costs have been compared with the log yet. The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/agent-traces.md">the evidence log</a>.</p>
+      </div>
+    </details>
+  </section>

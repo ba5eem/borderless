@@ -174,6 +174,21 @@ function loads(m: Metafile, file: string): string[] {
   return [...seen].slice(1);
 }
 
+const AI_DIR = 'ai-infrastructure';
+/**
+ * /ai-infrastructure is joined from a file for each section (#593), so that work on one part never touches another's text.
+ * sections.json has their order; each one's address is its anchor, which is the file's name.
+ */
+function joinSections(from: string, to: string) {
+  const dir = path.join(from, AI_DIR), page = path.join(to, `${AI_DIR}.html`);
+  if (!fs.existsSync(dir)) return;
+  const list = JSON.parse(fs.readFileSync(path.join(dir, 'sections.json'), 'utf8')) as { anchor: string; name: string }[];
+  const jump = `<nav class="jump" aria-label="On this page">\n${list.map((s) => `    <a href="#${s.anchor}">${s.name}</a>`).join('\n')}\n  </nav>`;
+  const mark = '<!-- sections -->', html = fs.readFileSync(page, 'utf8');
+  if (!html.includes(mark)) throw new Error(`${AI_DIR}.html has no ${mark}`);
+  fs.writeFileSync(page, html.replace(mark, () => [jump, ...list.map((s) => fs.readFileSync(path.join(dir, `${s.anchor}.html`), 'utf8').trimEnd())].join('\n\n')));
+}
+
 /** Puts the new build in the place of the last one. A running server finds the old files or the new ones: the place is empty only between two renames (#364). */
 function swap(next: string, to: string) {
   const last = `${to}.last`;
@@ -193,6 +208,7 @@ export async function buildWeb({ from = path.join(root, 'web'), to = path.join(r
     for (const e of fs.readdirSync(from, { withFileTypes: true, recursive: true })) {
       if (!e.isFile() || e.name.endsWith('.d.ts')) continue;
       const full = path.join(e.parentPath, e.name), rel = path.relative(from, full);
+      if (rel.startsWith(AI_DIR + path.sep)) continue; // joined into one page below
       const isTs = rel.endsWith('.ts');
       // JavaScript that imports no TypeScript, the classic scripts and all JavaScript in vendor/ go out as written.
       const code = isTs || (rel.endsWith('.js') && !CLASSIC.has(rel) && !rel.startsWith(`vendor${path.sep}`)) ? fs.readFileSync(full, 'utf8') : null;
@@ -207,6 +223,7 @@ export async function buildWeb({ from = path.join(root, 'web'), to = path.join(r
       else fs.copyFileSync(full, out);
       files++;
     }
+    joinSections(from, next);
     first = await bundleApp(next);
     await bundleSolo(next);
   } catch (err) { fs.rmSync(next, { recursive: true, force: true }); throw err; }

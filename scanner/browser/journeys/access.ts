@@ -1,8 +1,9 @@
 // For everyone: the keyboard, themes, contrast, the automatic accessibility checks, popups and notices.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { RETURNING } from '../harness.ts';
-import { fx, app, clean, journey, until, more, pick, aside, watchBtn, settings, preferences, accessible, rowsIn, drawn, atRest } from '../journey.ts';
+import { fx, browser, app, clean, journey, until, more, pick, aside, watchBtn, settings, preferences, accessible, rowsIn, drawn, atRest } from '../journey.ts';
 import type { Locator, Page } from '../harness.ts';
 
 journey('keyboard: search, pick a company and use dialogs without a mouse', async () => {
@@ -168,13 +169,38 @@ journey('accessibility: the main views and the plain pages pass the automatic ch
   await splitter.focus();
   await page.keyboard.press('ArrowLeft');
   assert.ok(Number(await splitter.getAttribute('aria-valuenow')) > width, 'the splitter says how far it is');
-  for (const p of ['about', 'features', 'quality', 'security', 'privacy', 'terms', 'visualize', 'typescript', 'wiring', 'backend']) {
+  for (const p of ['about', 'features', 'quality', 'security', 'privacy', 'terms', 'visualize', 'typescript', 'wiring', 'backend', 'ai-infrastructure']) {
     await page.goto(`${fx.base}/${p}`);
     await accessible(page, p);
   }
   const phone = (await app({ width: 390, height: 844, kv: RETURNING })).page;
   await phone.locator('[data-co]').first().waitFor();
   await accessible(phone, 'the phone matrix');
+});
+
+journey('AI infrastructure: a link to a part opens it, on a phone too, and it reads without JavaScript (#593)', async () => {
+  const anchors = (JSON.parse(fs.readFileSync(new URL('../../../web/ai-infrastructure/sections.json', import.meta.url), 'utf8')) as { anchor: string }[]).map((s) => s.anchor);
+  for (const size of [{}, { width: 390, height: 844 }]) {
+    const { page } = await app(size);
+    await page.goto(`${fx.base}/ai-infrastructure`);
+    for (const a of anchors) {
+      assert.equal(await page.locator(`#${a} details`).getAttribute('open'), null, `${a} starts closed`);
+      await page.locator(`.jump a[href="#${a}"]`).click();
+      await page.locator(`#${a} details[open]`).waitFor();
+    }
+    await accessible(page, `every part open, ${size.width ?? 'desktop'}`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing is wider than the page');
+    // Straight to one of the three parts, as from a link somebody sent.
+    await page.goto(`${fx.base}/about`);
+    await page.goto(`${fx.base}/ai-infrastructure#evals-evidence`);
+    await page.locator('#evals details[open]').waitFor();
+    await until(() => page.evaluate(() => { const y = document.getElementById('evals-evidence')!.getBoundingClientRect().top; return y > -5 && y < innerHeight; }), 'scrolled to the part');
+  }
+  const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
+  await plain.goto(`${fx.base}/ai-infrastructure`);
+  await plain.locator('#evals summary').click();
+  assert.ok(await plain.locator('#evals-technical').isVisible());
+  await plain.context().close();
 });
 
 journey('the dot by a name: filled is sourced, hollow is unproven, orange is regional, in every theme (#472)', async () => {

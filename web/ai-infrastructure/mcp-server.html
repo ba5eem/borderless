@@ -1,0 +1,82 @@
+  <section class="loop" id="mcp-server">
+    <div class="loop-h"><p class="kicker">For other people’s AI</p><em class="tag lv">Running</em></div>
+    <h2>MCP server</h2>
+    <p>Claude, Cursor or any app that speaks the Model Context Protocol can ask Borderless about companies and open roles. Read only, no account, no key.</p>
+    <details class="how">
+      <summary>How it works: MCP server</summary>
+      <div>
+        <h3 id="mcp-server-technical">Technical explanation</h3>
+        <ol>
+          <li><strong>The door.</strong> <code>POST /mcp</code> takes one JSON message of at most 64 KB. A web page of another site is refused, one address may ask 60 times a minute, and if the database already has a long line, the answer is “too busy”.</li>
+          <li><strong>The protocol.</strong> Older versions start with a handshake. The current one names its version in every request. Both work on the same address, without sessions, so any request can be answered on its own.</li>
+          <li><strong>The arguments</strong> are checked against the tool’s schema and refused with the reason.</li>
+          <li><strong>The tool.</strong> There are four. Two answer from the lists the website uses, kept in memory and read once per scan. Two may need the database: three of those run at a time, 20 wait, and the next is told to come back.</li>
+          <li><strong>The count.</strong> How the call ended, its time and the size of its answer are added up in memory, and written to the database once a minute as totals for the hour.</li>
+        </ol>
+        <p>The tools are handed the public data and nothing else, so no owner route can be reached through them. Code: <code>scanner/src/mcp-server.ts</code>, <code>scanner/src/mcp-counts.ts</code>.</p>
+        <h4>What is counted, and what is not</h4>
+        <p>Tool, ending, number of calls, time in twelve steps, bytes. The names come from a fixed list, so no caller can make the table grow. What was asked, from which address and by which app is not stored anywhere. The totals go after 90 days. An answer never waits for the counting: if the database is away, the totals stay in memory for up to a day.</p>
+
+        <h3 id="mcp-server-transfer">Knowledge transfer</h3>
+        <h4>Is it well?</h4>
+        <p>The owner’s admin page shows the last day and the last 30 days. It says “degraded” when the last three hours with 20 calls or more all missed the same target:</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>Target</th><th>Why this number</th></tr>
+          <tr><td>95% of the answers within 1 second</td><td>Five times what the load test gave with every place taken. Above it, something is wrong, not just busy.</td></tr>
+          <tr><td>At most 1% failed</td><td>A failure is always a fault of ours. 1% forgives a restart.</td></tr>
+          <tr><td>At most 5% told “busy”</td><td>In the load test nobody was, up to 23 callers at once</td></tr>
+        </table></div>
+        <h4>From the numbers to the cause</h4>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr>
+          <tr><td>One tool fails, the others are well</td><td>Something only that tool reads: a table, a column</td><td>The server’s log has a line beginning with <code>mcp</code>, the tool’s name and the error. Look at the last migration.</td></tr>
+          <tr><td><code>get_company_intelligence</code> and <code>search_open_roles</code> are slow, the other two are quick</td><td>The database. Only these two ask it.</td><td><code>SELECT pid, state, wait_event_type, now() - query_start, left(query, 80) FROM pg_stat_activity</code>. “Lock” means another query holds a table: find out what it is before you end it.</td></tr>
+          <tr><td>All four are slow</td><td>The server itself works on something long, and nothing else gets its turn</td><td>Look at the processor. Run the load test on your computer and see which question costs most.</td></tr>
+          <tr><td>“Busy”, and times are short</td><td>More callers than places</td><td>Nothing, if it passes. They are told to come back.</td></tr>
+          <tr><td>“Busy”, and times are long</td><td>Slow tools hold the places</td><td>Solve the slowness first</td></tr>
+          <tr><td>Many “over the limit”</td><td>One address asks more than 60 times a minute</td><td>Nothing: the limit does its work. It is not counted as degraded.</td></tr>
+          <tr><td>Old roles in the answers</td><td>No scan has ended lately. The lists in memory change with each scan.</td><td><code>/health</code> says when the last one ended. Restarting the server reads the lists again.</td></tr>
+          <tr><td>No calls</td><td>Nobody asked, or nobody can reach it</td><td>Ask it something yourself and look again after a minute</td></tr>
+        </table></div>
+        <h4>Recovery</h4>
+        <p>The server keeps no sessions, so it can be restarted at any time. At most the last minute of totals is lost in a crash, and nothing in an ordinary stop.</p>
+        <h4>Practise</h4>
+        <pre tabindex="0"><code>cd scanner
+npm run load:mcp -- --drill</code></pre>
+        <p>On a PostgreSQL of your own computer it makes a database the size of the real one, plants one of two faults and shows what the admin page would. The fault stays until you have removed it.</p>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li><strong>Costly questions.</strong> A flood needs no great number if each question is expensive. That was so until 2027-01-02 (below).</li>
+          <li><strong>Floods.</strong> The limit for each address and the line of 20 protect the website, which shares the server and the database. Many addresses together can still make the tools answer “busy”.</li>
+          <li><strong>Words in a posting aimed at the AI that asked.</strong> The server tells every client to treat titles, descriptions and news as data. It cannot make them.</li>
+          <li>A flaw in the protocol’s handling would reach public data only.</li>
+          <li><strong>What the totals cannot show:</strong> whether an answer was useful, who uses the server, how many people that is, and the time on the network.</li>
+        </ul>
+
+        <h3 id="mcp-server-evidence">Engineering evidence</h3>
+        <p>Load test of 2027-01-02, on one computer with 4 cores that held callers, server and database: 2,792 companies, 68,275 open roles (made up, as many as the live site had). Each caller asks again as soon as it has its answer. <code>npm run load:mcp</code> repeats it.</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>Callers at once</th><th>Answers a second, before</th><th>after</th><th>95% answered within, before</th><th>after</th></tr>
+          <tr><td>1</td><td>7</td><td>127</td><td>567 ms</td><td>16 ms</td></tr>
+          <tr><td>5</td><td>9</td><td>219</td><td>1,236 ms</td><td>46 ms</td></tr>
+          <tr><td>23 (every place taken)</td><td>9</td><td>239</td><td>5,026 ms</td><td>187 ms</td></tr>
+          <tr><td>40</td><td>12, 30% told “busy”</td><td>435, 46% told “busy”</td><td>6,612 ms</td><td>280 ms</td></tr>
+        </table></div>
+        <ul>
+          <li><strong>Problem the test found.</strong> Every search for roles worked out again, for all 68,275, where each can be done from and what kind of job it is. That took 0.3 to 0.6 seconds, in which the server did nothing else, the website included. One address within its limit of 60 a minute could have kept it busy about half of the time. <strong>Fix:</strong> it is worked out once per scan, a thousand roles at a time.</li>
+          <li><strong>Decision: the limits stay</strong> at 60 a minute, three at once and 20 waiting. With the fix, a caller at the end of a full line has its answer in 0.2 seconds, and 60 questions take well under a second of work.</li>
+          <li><strong>Decision: totals in the database we have.</strong> A monitoring service would be one more thing to run for one server.</li>
+          <li><strong>What counting costs:</strong> 0.3 to 0.4 millionths of a second for each call. In the load test with and without it, no difference could be seen.</li>
+          <li><strong>Decision: no sessions.</strong> Nothing to keep, nothing to expire, and a restart during a deploy loses nothing.</li>
+          <li><strong>Earlier problem: AI apps could take all ten database connections</strong> and slow down the website. Solved with the line of three and 20 (<a href="https://github.com/ba5eem/borderless/issues/340">#340</a>).</li>
+        </ul>
+        <p>Two incidents, <strong>staged</strong> on the same computer:</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>Fault</th><th>What the numbers showed</th></tr>
+          <tr><td>Another query locks the postings for 1.5 seconds, again and again</td><td><code>get_company_intelligence</code> from 8 to 1,050 ms (half of the answers), 95% from 25 to 2,355 ms. The two tools without the database stayed at 3 ms. Marked as slow.</td></tr>
+          <tr><td>The table with the news is missing</td><td>163 of 170 calls of <code>get_company_intelligence</code> failed, none of the other 721. Marked as failing.</td></tr>
+        </table></div>
+        <p class="note">Real use is not known yet: counting begins with the version that brought it. Calls of the load test are in a database of their own and never shown as use. Not measured: the live server under load. The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/mcp-server.md">the evidence log</a>.</p>
+      </div>
+    </details>
+  </section>

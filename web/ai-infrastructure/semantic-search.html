@@ -1,0 +1,49 @@
+  <section class="loop" id="semantic-search">
+    <div class="loop-h"><p class="kicker">Retrieval</p><em class="tag lv">Running</em></div>
+    <h2>Search by meaning</h2>
+    <p>Orders open roles by how close they are to you, in your browser. No server and no AI service is asked. It is off until you turn it on, because it downloads 4 MB the first time.</p>
+    <details class="how">
+      <summary>How it works: search by meaning</summary>
+      <div>
+        <h3 id="semantic-search-technical">Technical explanation</h3>
+        <ol>
+          <li>A worker turns each job title, your profile and the lines of your main résumé into lists of 128 numbers. Texts with a similar meaning get similar numbers.</li>
+          <li>It makes two lists: titles by the words they share with you, and titles by closeness in meaning.</li>
+          <li>It joins them by place, not by score (reciprocal rank fusion, constant 60). The two scores are on different scales; places are not.</li>
+        </ol>
+        <p>The model, <a href="https://huggingface.co/minishlab/potion-base-4M">potion-base-4M</a>, keeps one fixed list of numbers for each piece of a word and adds them up. So it needs no neural-network runtime, only arithmetic. The filters you set run first, and closeness never brings back a role they hide. Code: <code>web/semantic/</code>.</p>
+
+        <h3 id="semantic-search-transfer">Knowledge transfer</h3>
+        <h4>Troubleshooting</h4>
+        <ul>
+          <li><strong>The order does not change.</strong> There may be nothing to compare with: add a profile or a main résumé. If the model’s file did not load, the browser’s network tab shows it under <code>/semantic/model/</code>.</li>
+          <li><strong>A role seems to be placed wrongly.</strong> Its <em>Why</em> names the shared words and the nearest line of yours. Only the title is read, so a vague title is placed badly even when the description fits.</li>
+          <li><strong>It is slow.</strong> Everything is worked out again on each visit. A full list takes about a second on a server and longer on a phone.</li>
+        </ul>
+        <h4>Recovery</h4>
+        <p>Turn it off in Matches and the order is by date again. Nothing is stored but the switch, so nothing needs to be repaired.</p>
+        <h4>Attack vectors and limits</h4>
+        <ul>
+          <li>An employer can fill a title with popular words to come higher. The filters limit that, and nothing detects it.</li>
+          <li>Your profile and résumé stay in the browser.</li>
+          <li>The model knows words, not sentences: “not remote” and “remote” are close to each other.</li>
+        </ul>
+
+        <h3 id="semantic-search-evidence">Engineering evidence</h3>
+        <p>2,679 real open roles with a description, picked at random on 2026-12-31, and seven made-up seekers (<a href="https://github.com/ba5eem/borderless/blob/main/docs/SEMANTIC-SEARCH.md">method and script</a>):</p>
+        <div class="scroll" tabindex="0"><table>
+          <tr><th>Order</th><th>Right, in the first 60</th><th>Found in the first 200</th><th>AI cost to find half</th></tr>
+          <tr><td>Newest first (before)</td><td>3.0</td><td>14%</td><td>$4.62</td></tr>
+          <tr><td>Shared words</td><td>9.3</td><td>26%</td><td>$3.32</td></tr>
+          <tr><td>Meaning</td><td>13.1</td><td>28%</td><td>$2.36</td></tr>
+          <tr><td>Both (used)</td><td>10.9</td><td>33%</td><td>$2.27</td></tr>
+        </table></div>
+        <ul>
+          <li><strong>Three limits.</strong> “Right” is a rule about skills in the text, not a person’s judgment. For one of the seven seekers, half of the right roles came later than before. And meaning alone is better in the first 60; both was kept because a run looks at 200.</li>
+          <li><strong>Decision: no larger model.</strong> One that reads whole sentences needs WebAssembly, which the page’s security policy refuses, and a download of 20 MB or more.</li>
+          <li><strong>Decision: no vector database yet.</strong> It could read whole descriptions. It would also add an extension to the database, and nobody had measured what titles alone can do.</li>
+        </ul>
+        <p class="note">Not measured: speed on a real phone, and whether people find it better. The notes are in <a href="https://github.com/ba5eem/borderless/blob/main/docs/ai-infrastructure/semantic-search.md">the evidence log</a>.</p>
+      </div>
+    </details>
+  </section>

@@ -12,6 +12,7 @@
 import { activeConfig, isClaude, modelFor, PROVIDERS, ANTHROPIC, NO_KEY } from './llm/providers.ts';
 import { cost, estimate, HAIKU, SONNET, WW_VERSION } from './llm/price.ts';
 import { compatClient, ProviderError } from './llm/openai-compat.ts';
+import { GAVE_UP, limited } from './llm/limits.ts';
 import { redact } from './redact.ts';
 import { sure } from './sure.ts';
 import type { BulletRecord } from './bullets.ts';
@@ -110,11 +111,28 @@ const used = new Set<string>();
 /** A client for the service in use, or for Claude whatever is in use when `only` is 'anthropic'. */
 export async function makeClient(apiKey: string, only = ''): Promise<AiClient> {
   if (apiKey && apiKey !== NO_KEY) used.add(apiKey);
-  if (!isClaude() && only !== ANTHROPIC) return compatClient(apiKey, activeConfig());
+  if (!isClaude() && only !== ANTHROPIC) {
+    const config = activeConfig(), { name, local } = PROVIDERS[config.provider];
+    return limited(({ gone, asking, refused }) => compatClient(apiKey, config, { gone, gaveUp: GAVE_UP, asking, refused }), { name, local });
+  }
   const A = await sdk();
   // dangerouslyAllowBrowser: this is the visitor's own key, typed into their own browser, sent
   // only to Anthropic. It is not a key shared with other people.
-  return new A({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 4 }) as AiClient; // its `stream` is generic, which the checker cannot match by itself
+  // The library would send a lost request again by itself, up to four times, each of them paid: `gone` ends it instead (limits.ts).
+  // Its own time limit does not cover an answer that stops half-way, so it is only there in case ours were to fail.
+  return limited(({ gone, asking, refused, ms }) => new A({
+    apiKey, dangerouslyAllowBrowser: true, maxRetries: 4, timeout: ms + 60_000,
+    fetch: async (url, init) => {
+      asking();
+      try {
+        const res = await fetch(url, init);
+        if (GAVE_UP.has(res.status) && /^post$/i.test(init?.method ?? '')) gone(res.status); else if (!res.ok) refused(res.status);
+        return res;
+      } catch (err) { if (!init?.signal?.aborted) gone(); throw err; }
+    },
+  }) as AiClient, { // its `stream` is generic, which the checker cannot match by itself
+    name: 'Claude', unreadable: (err) => err instanceof A.APIConnectionError || (err instanceof A.AnthropicError && !(err instanceof A.APIError)),
+  });
 }
 
 /** Checks a key without spending anything: listing models is free. → a note about the chosen models, or ''. */
@@ -142,10 +160,11 @@ async function reasonFor(err: unknown): Promise<{ stop: boolean; text: string }>
   if (err instanceof A.RateLimitError) return { stop: true, text: 'Rate limited by the API; try again in a few minutes.' };
   if (err instanceof A.BadRequestError && /credit balance/i.test(err.message)) return { stop: true, text: 'Your API credit balance is too low.' };
   if (err instanceof A.APIConnectionError) return { stop: true, text: 'Could not reach api.anthropic.com.' };
-  if (err instanceof A.APIError) return { stop: false, text: `API error ${err.status ?? ''}: ${err.message}` };
+  if (err instanceof A.APIError) return { stop: false, text: err.message.startsWith('Claude answered') ? err.message : `API error ${err.status ?? ''}: ${err.message}` };
   return { stop: false, text: String((err as Error | undefined)?.message ?? err) };
 }
 
+export { LostAnswer } from './llm/limits.ts';
 export class Refused extends Error {}
 export class TooLong extends Error {}
 
