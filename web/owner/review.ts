@@ -194,7 +194,7 @@ export function reviewSection(R: ReviewQueue, ctx: ReviewContext) {
       ` · last 90 days: ${num(m.resolved90)} of ${num(m.opened90)} resolved (${pct(m.resolved90, m.opened90)}%), ${num(m.recovered90)} recovered by themselves`),
     h('div', { class: 'row' },
       press('culture', cj ? `Checking culture links… ${cj.done}/${cj.total}` : 'Check culture links', () => post('culture', '/api/admin/review/culture-check', {}, { wait: 'Starting…', reload: false,
-        follow: () => () => { const c = ctx.queue()?.culture; return !c || c.job ? { state: 'busy', text: 'Opening every culture link…' } : c.last?.error ? { state: 'failed', text: c.last.error } : { state: 'done', text: 'Done.' }; } }), cj ? { 'aria-disabled': 'true' } : {}), says('culture'),
+        follow: () => () => { const c = ctx.queue()?.culture; return !c || c.job ? { state: 'busy', text: 'Opening every culture link…' } : !c.last ? { state: 'failed', text: 'It is not known how this went: the server was started again meanwhile. Press it again.' } : c.last.error ? { state: 'failed', text: c.last.error } : { state: 'done', text: 'Done.' }; } }), cj ? { 'aria-disabled': 'true' } : {}), says('culture'),
       cl ? h('span', { class: 'mut hint' }, `Last check: ${cl.broken} of ${cl.total} failed${cl.error ? ` (${cl.error})` : ''}.`) : null),
     R.groups.length ? kinds.map((k) => R.groups.filter((g) => g.kind === k).map(group)) : h('p', { class: 'mut' }, 'Nothing waiting.'),
     R.deferred.length ? h('details', null, h('summary', null, `Deferred · ${R.deferred.length}`),

@@ -62,7 +62,7 @@ export interface CompanyChange {
 /** /api/admin/overview (scanner/src/admin.ts). */
 export interface Overview {
   job: ScanJob | null;
-  lastJob: (ScanJob & { finishedAt: IsoTime; error?: string }) | null;
+  lastJob: (ScanJob & { finishedAt: IsoTime; error?: string; stats?: { seen?: number; board_errors?: number; page_errors?: number } | null }) | null;
   checks: Record<string, BoardCheck>;
   runs: ScanRunRow[];
   attention: BoardProblem[];
@@ -107,6 +107,17 @@ export function checkOutcome(name: string, c: BoardCheck | null | undefined): Ou
   const read = !any || !s ? '' : s.state === 'waiting' ? ' Another scan is running, so its roles are read by the next hourly one.' : s.state === 'failed' ? ` Reading its roles failed: ${s.error}`
     : s.errors ? ' Reading it failed again; the reason is with the board.' : ` ${num(s.seen)} role${s.seen === 1 ? '' : 's'} read.`;
   return { state: bad ? 'failed' : 'done', text: found + read };
+}
+
+/** What became of a scan the owner asked for: of one company, or of all (null). Another's scan says nothing about it. Pure. */
+export function scanOutcome(o: Pick<Overview, 'job' | 'lastJob'> | null, company: string | null): Outcome {
+  if (!o || o.job?.company === company) return { state: 'busy', text: 'Started. A full scan takes about 3 minutes.' };
+  const l = o.lastJob;
+  if (!l || l.company !== company) return { state: 'failed', text: 'It is not known how this went: the server was started again or went on with another scan. Look at “Scans” in Admin, or press it again.' };
+  if (l.error) return { state: 'failed', text: l.error };
+  const seen = l.stats?.seen, bad = (l.stats?.board_errors ?? 0) + (l.stats?.page_errors ?? 0), read = seen === undefined ? 'Done.' : `Done: ${num(seen)} role${seen === 1 ? '' : 's'} read.`;
+  if (!bad) return { state: 'done', text: read };
+  return company === null ? { state: 'done', text: `${read} ${num(bad)} job board${bad === 1 ? '' : 's'} or page${bad === 1 ? '' : 's'} could not be read.` } : { state: 'failed', text: 'Its job board could not be read.' };
 }
 
 export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLabels, onChange, openResearch = null }: OwnerContext, { session, renderButton, check }: SignIn) {
@@ -182,7 +193,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
     const c = O.overview?.checks, x = checkOutcome(name, c && Object.hasOwn(c, id) ? c[id] : null); // an id can be "constructor" (#471)
     return { ...x, text: before + x.text };
   };
-  const scanned = (): Outcome => (O.overview?.job ? { state: 'busy', text: 'Started. A full scan takes about 3 minutes.' } : O.overview?.lastJob?.error ? { state: 'failed', text: O.overview.lastJob.error } : { state: 'done', text: 'Done.' });
+  const scanned = (company: string | null = null): Outcome => scanOutcome(O.overview, company);
 
   // ---------- sign-in ----------
   function signInForm() {
@@ -272,7 +283,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
       h('h3', { class: 'h' }, 'Scans'),
       job ? h('p', null, h('span', { class: 'beat', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), ` Scanning ${job.company ? companyName(job.company) : 'everything'} since ${new Date(job.startedAt).toLocaleTimeString()}…`)
         : last ? h('p', { class: 'mut' }, `Last scan you started: ${last.company ? companyName(last.company) : 'everything'}, ${last.error ? 'failed: ' + last.error : 'done'}.`) : null,
-      h('div', { class: 'row' }, press('rescan', 'Rescan everything', () => act('rescan', () => api('POST', '/api/admin/rescan', {}), { wait: 'Starting…', reload: false, follow: () => scanned }), { class: 'sg on', ...(job ? { 'aria-disabled': 'true' } : {}) }), says('rescan'),
+      h('div', { class: 'row' }, press('rescan', 'Rescan everything', () => act('rescan', () => api('POST', '/api/admin/rescan', {}), { wait: 'Starting…', reload: false, follow: () => () => scanned() }), { class: 'sg on', ...(job ? { 'aria-disabled': 'true' } : {}) }), says('rescan'),
         h('span', { class: 'mut hint' }, 'The hourly scan runs anyway; this is for checking a fix now.')),
       h('div', { class: 'alist' }, o.runs.slice(0, 8).map(runText)));
   }
@@ -474,7 +485,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
     return h('section', { class: 'owner' },
       h('div', { class: 'ph' }, h('h2', { class: 'h' }, 'Owner'), c.ownerCheck ? h('span', { class: 'tag real' }, `Checked ${fmtDay(c.ownerCheck.on)}`) : null),
       h('div', { class: 'row' },
-        press(`co:rescan:${c.id}`, 'Rescan', () => { showDialog(); return act(`co:rescan:${c.id}`, () => api('POST', '/api/admin/rescan', { company: c.id }), { wait: `Rescanning ${c.name}…`, reload: false, follow: () => () => { const x = scanned(); return { ...x, text: x.state === 'busy' ? `Rescanning ${c.name}…` : `${c.name}: ${x.text}` }; } }); }),
+        press(`co:rescan:${c.id}`, 'Rescan', () => { showDialog(); return act(`co:rescan:${c.id}`, () => api('POST', '/api/admin/rescan', { company: c.id }), { wait: `Rescanning ${c.name}…`, reload: false, follow: () => () => { const x = scanned(c.id); return { ...x, text: x.state === 'busy' ? `Rescanning ${c.name}…` : `${c.name}: ${x.text}` }; } }); }),
         press(`co:recheck:${c.id}`, 'Re-check job board', () => { showDialog(); return act(`co:recheck:${c.id}`, () => api('POST', `/api/admin/companies/${id}/recheck`, {}), { wait: `Looking for ${c.name}’s job board again…`, reload: false, follow: () => board(c.id, c.name, `${c.name}: `) }); }),
         press(`co:remove:${c.id}`, 'Remove', async () => { const why = await promptInput(`Remove ${c.name} from Borderless?`, { detail: 'Its history is kept and you can restore it from Admin.', label: 'Reason (optional)', yes: 'Remove' }); if (why === null) return; open(); await act(`co:remove:${c.id}`, () => api('POST', `/api/admin/companies/${id}/remove`, { reason: why }), { wait: `Removing ${c.name}…`, done: `Removed ${c.name}. Restore it below under “Your changes”.` }); })),
       ['rescan', 'recheck', 'remove', 'check'].map((k) => says(`co:${k}:${c.id}`)),

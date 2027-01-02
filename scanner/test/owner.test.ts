@@ -22,7 +22,7 @@ import { createAdmin, newCompanyRecord, slug, cleanLabel, BadInput } from '../sr
 import type { Admin } from '../src/admin.ts';
 import type { BoardEntry, Pool, SeedCompany, JobBoards } from '../src/types.ts';
 import { idle, part, until, wrong } from './make.ts';
-import { checkOutcome } from '../../web/admin.ts';
+import { checkOutcome, scanOutcome } from '../../web/admin.ts';
 import type { BoardCheck } from '../../web/admin.ts';
 import type { Pulse } from '../../web/types.ts';
 
@@ -684,4 +684,18 @@ test('what a re-check has come to, in words (#570)', () => {
   assert.match(say({ boards: [], page: {} }).text, /^No job board found; its careers page is read instead\./);
   assert.deepEqual(say({ state: 'failed', error: 'boom' }), { state: 'failed', text: 'The check failed: boom' });
   assert.equal(checkOutcome('Acme', null).state, 'failed');
+});
+
+test('a scan the owner asked for says it is done only when the server knows that it is (#570)', () => {
+  const at = '2026-12-16T10:00:00Z', job = (company: string | null) => ({ kind: 'scan', company, startedAt: at }), last = (company: string | null, more = {}) => ({ job: null, lastJob: { ...job(company), finishedAt: at, ...more } });
+  assert.equal(scanOutcome({ job: job('acme'), lastJob: null }, 'acme').state, 'busy');
+  assert.deepEqual(scanOutcome(last('acme', { stats: { seen: 3, board_errors: 0 } }), 'acme'), { state: 'done', text: 'Done: 3 roles read.' });
+  for (const o of [{ job: null, lastJob: null }, last('globex', { error: 'its own fault' }), { job: job('globex'), lastJob: null }]) for (const c of ['acme', null]) {
+    const x = scanOutcome(o, c);
+    assert.equal(x.state, 'failed');
+    assert.match(x.text, /not known/);
+  }
+  assert.deepEqual(scanOutcome(last('acme', { stats: { seen: 0, board_errors: 1 } }), 'acme'), { state: 'failed', text: 'Its job board could not be read.' });
+  assert.deepEqual(scanOutcome(last(null, { stats: { seen: 900, board_errors: 2 } }), null), { state: 'done', text: 'Done: 900 roles read. 2 job boards or pages could not be read.' });
+  assert.equal(scanOutcome(last(null, { error: 'no database' }), null).text, 'no database');
 });
