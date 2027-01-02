@@ -2495,9 +2495,10 @@ journey('the first company is chosen from your own stack; a store that never ans
     d.companies.find((c: { id: string }) => c.id === 'firworks').tech = ['cobol'];
     return route.fulfill({ response: r, json: d });
   });
+  const first = page.locator('button.rn').first();
+  await first.waitFor(); // while it starts, the page writes its own filters over what is put there
   await page.evaluate(() => { localStorage.setItem('borderless.search', JSON.stringify({ filters: { sort: 'fit' }, active: null })); });
   await page.goto(`${fx.base}/?a`);
-  const first = page.locator('button.rn').first();
   await until(async () => /Fir Works/.test(await first.innerText()), 'the list from the server, after the copy this browser kept (#405)');
   await aside(page).getByRole('heading', { name: 'Fir Works' }).waitFor();
   assert.match(page.url(), /#firworks$/);
