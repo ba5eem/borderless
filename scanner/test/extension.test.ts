@@ -1,6 +1,6 @@
 // The browser extension's own parts (extension/src/, docs/QUICK-APPLY.md) without a browser: the matching
 // behind filling a form, and the background part, the bridge and the filler on a stand-in for `chrome` and
-// for the page (#548). What a form on a page does is in the journeys (browser/journeys.ts).
+// for the page (#548). What a form on a page does is in the journeys (browser/journeys/quick-apply.ts).
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHANNEL, KEEP_MS, type FillReport, type Packet, type PacketField } from '../../web/apply/packet.ts';

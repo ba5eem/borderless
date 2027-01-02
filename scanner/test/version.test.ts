@@ -36,7 +36,7 @@ test('version check: an app change needs exactly one step; docs and tests need n
   assert.match(problem(['web/app.js'], base, file('1.2.0', '2026-12-18'))!, /one step is 1\.0\.1 \(patch\), 1\.1\.0 \(minor\), 2\.0\.0 \(major\)/);
   assert.match(problem(['web/app.js'], base, file('1.0.1', '2026-12-01'))!, /RELEASED/);
   for (const f of ['web/index.html', 'scanner/src/api.js', 'scanner/db/migrations/009.sql', 'data/job_boards.json']) assert.ok(APP.test(f), f);
-  for (const f of ['docs/RELEASE.md', 'scanner/test/x.test.ts', 'scanner/browser/journeys.ts']) assert.ok(!APP.test(f), f);
+  for (const f of ['docs/RELEASE.md', 'scanner/test/x.test.ts', 'scanner/browser/journeys/data.ts']) assert.ok(!APP.test(f), f);
 });
 
 test('version check: a tool that only development uses is no change of the app; what servers install is (#547)', () => {

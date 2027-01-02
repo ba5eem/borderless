@@ -236,7 +236,7 @@ Its version is the app's. Nothing built is kept in the repository.
 
 `scanner/test/apply-forms.test.ts` (the readers and the cache), `quick-apply.test.ts` (filling, the right-to-work rule,
 readiness, approval, duplicates), `quick-apply-store.test.ts` (preparing, keeping, backup), `api.test.ts` (the route),
-and two journeys in `scanner/browser/journeys.ts` (desktop and phone).
+and two journeys in `scanner/browser/journeys/quick-apply.ts` (desktop and phone).
 
 The extension: `scanner/test/apply-packet.test.ts` (the packet, which form an address is, what the extension accepts,
 and the built code), `extension.test.ts` (which choice is meant, and the background part, the bridge and the filler on a

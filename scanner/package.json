@@ -16,7 +16,7 @@
     "weekly": "node src/cli.js weekly",
     "status": "node src/cli.js status",
     "test": "node --test",
-    "test:browser": "node --test --test-concurrency=1 browser/journeys.ts",
+    "test:browser": "node browser/run.ts",
     "seed:fixture": "node browser/seed.ts",
     "eval": "node evals/run.ts",
     "lint": "cd .. && oxlint --deny-warnings",

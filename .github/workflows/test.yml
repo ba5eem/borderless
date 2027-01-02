@@ -130,7 +130,7 @@ jobs:
         env:
           REQUIRE_DB: '1'
           JOURNEY_ARTIFACTS: ${{ runner.temp }}/journeys
-        run: node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/browser.tap" browser/journeys.ts
+        run: node browser/run.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/browser.tap"
       - name: Counts (fails if any journey was skipped)
         if: ${{ !cancelled() }}
         run: node .github/scripts/test-summary.ts "Browser journeys" "$RUNNER_TEMP/browser.tap"

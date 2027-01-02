@@ -91,6 +91,6 @@ only looked at, so they stay on the page in a layer of their own.
 
 ## What is tested, and what is not
 
-`scanner/test/voice.test.ts` holds the phrases, and the journeys named #447 and #500 in `scanner/browser/journeys.ts` use the page with
+`scanner/test/voice.test.ts` holds the phrases, and the journeys named #447 and #500 in `scanner/browser/journeys/baby-mode.ts` use the page with
 text put in as a dictation app does it. Listening is tested with a stand-in for the browser's own. Not tested yet: a real
 microphone, and Handy itself.

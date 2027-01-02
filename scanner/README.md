@@ -232,11 +232,14 @@ The browser (`web/admin.ts`) shows **Sign in** at the right of the bar under the
 ```bash
 DATABASE_URL=postgres://user:pw@localhost/postgres npm test           # unit and PostgreSQL tests
 DATABASE_URL=postgres://user:pw@localhost/postgres npm run test:browser  # browser journeys
+DATABASE_URL=postgres://user:pw@localhost/postgres npm run test:browser -- chat data  # those of browser/journeys/chat.ts and data.ts
 ```
 
 Both need a Postgres user that may create databases: every run makes its own throwaway databases and drops them. Without `DATABASE_URL` the database tests and journeys are skipped, which CI treats as a failure.
 
-**Browser journeys** (`browser/journeys.ts`) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.ts`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
+**Browser journeys** (`browser/journeys/`, one file for each part of the app) drive the app in Chromium through Playwright, against this server started in-process on a synthetic fixture (`browser/fixture.ts`): eleven made-up employers on made-up boards, read on two nights, so a browser that last looked after the first night has a 292-role New jobs backlog. They cover first launch and setup, changing location, paging the backlog, Watch, Apply vs Mark applied, reporting (as a visitor, and as the owner with GitHub stubbed), backup and restore, Reset everything across two tabs, a failing API, the 390, 820 and 1100 px layouts, keyboard use and themes. Nothing leaves the machine: any request a page makes to anywhere but this server is refused and fails the journey, the owner's sign-in code comes from a stub mailer, and the browser's clock is fixed at the fixture's morning.
+
+`browser/run.ts` builds the web app once and runs three files at a time; `JOURNEY_JOBS` is another number. Each file has its own database, server and browser, so they do not see each other. What they share is in `browser/journey.ts`. A journey waits for what it expects (`until`, `waitFor`), never for a time; where it shows that nothing happens, `lull` waits a moment and says why.
 
 Playwright comes with `npm install`, at the version in `package.json` (a development package: servers install without it). Its Chromium is fetched once, and again after a new version:
 

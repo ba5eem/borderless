@@ -87,7 +87,7 @@ export interface Download { suggestedFilename(): string; path(): Promise<string>
 interface CDPSession { send(method: string, params?: Record<string, unknown>): Promise<any>; detach(): Promise<void> }
 type RouteHandler = (route: Route) => unknown;
 export interface Page extends Finders {
-  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void>; insertText(text: string): Promise<void> };
+  keyboard: { press(key: string): Promise<void>; type(text: string, options?: { delay?: number }): Promise<void>; insertText(text: string): Promise<void> };
   mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, options?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
   context(): Context;
   goto(url: string, options?: { waitUntil?: 'commit' | 'load' }): Promise<Response | null>;
@@ -102,7 +102,7 @@ export interface Page extends Finders {
   screenshot(options?: { path?: string; fullPage?: boolean }): Promise<Buffer>;
   setDefaultTimeout(ms: number): void;
   setViewportSize(size: { width: number; height: number }): Promise<void>;
-  waitForTimeout(ms: number): Promise<void>;
+  bringToFront(): Promise<void>;
   addInitScript(script: () => void): Promise<void>;
   waitForURL(url: string | RegExp | ((url: URL) => boolean)): Promise<void>;
   waitForEvent(event: 'download'): Promise<Download>;
@@ -116,6 +116,9 @@ export interface Cookie { name: string; value: string; url: string }
 export interface Context {
   clock: { setFixedTime(time: Date): Promise<void> };
   addCookies(cookies: Cookie[]): Promise<void>;
+  addInitScript(script: () => void): Promise<void>;
+  /** The background workers of its extensions. */
+  serviceWorkers(): { url(): string }[];
   grantPermissions(permissions: string[]): Promise<void>;
   newPage(): Promise<Page>;
   newCDPSession(page: Page): Promise<CDPSession>;
@@ -193,8 +196,9 @@ export async function startFixture(url = process.env.DATABASE_URL) {
   await migrate(db);
   const { markBefore } = await seedFixture(db);
   // What the server serves, in a place of its own, so that two runs can go on at once.
-  const webDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-')), 'web');
-  await buildWeb({ to: webDir });
+  // run.ts has built it already, once for all files of journeys, which only read it.
+  const ready = process.env.JOURNEY_WEB, webDir = ready ?? path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-web-')), 'web');
+  if (!ready) await buildWeb({ to: webDir });
 
   const codes: string[] = [], filed: FiledIssue[] = [];
   const auth = createAuth(db, { ownerEmail: OWNER, mailer: async ({ code }) => { codes.push(code); }, log: () => {} });
@@ -227,7 +231,7 @@ export async function startFixture(url = process.env.DATABASE_URL) {
     await db.end();
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
     await admin.end();
-    fs.rmSync(path.dirname(webDir), { recursive: true, force: true });
+    if (!ready) fs.rmSync(path.dirname(webDir), { recursive: true, force: true });
     if (built) fs.rmSync(path.dirname(await built), { recursive: true, force: true });
   }
   /** The browser extension (extension/), built for this server's address. Built once, when a journey first asks. */
@@ -271,7 +275,7 @@ export async function openApp(browser: Browser, base: string, { width = 1400, he
  * It can reach this computer only: everything else is sent to a proxy that is not there. A tab that
  * the extension opens begins to load before a route can stand in for its address, so without this
  * the first load of such a tab would go to the real site. With it that load fails; see formTab in
- * journeys.ts. (A rule for looking up hosts would not do: behind a proxy the browser looks up none.)
+ * journeys/quick-apply.ts. (A rule for looking up hosts would not do: behind a proxy the browser looks up none.)
  */
 export function browserWithExtension(pw: Playwright, dir: string): Browser {
   return {
@@ -302,9 +306,8 @@ export async function hiringSystems(context: Context) {
 export async function prime(page: Page, base: string, kv: Record<string, unknown>) {
   await page.goto(base + '/about.html');
   await page.evaluate(async (entries) => {
-    // @ts-expect-error the page's own module, by its address there
     const store = await import('/store.js');
-    for (const [k, v] of Object.entries(entries)) await store.put('kv', k, v);
+    for (const [k, v] of Object.entries(entries)) await store.put('kv', k as 'mine', v as object);
   }, kv);
 }
 

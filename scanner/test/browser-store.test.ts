@@ -13,6 +13,7 @@ import { mergeKv } from '../../web/backup.ts';
 import { createKeeper, keep, merge3, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
 import { page } from './fake-dom.ts';
 import { part, until, wrong } from './make.ts';
+import type { KvSchema } from '../../web/store.ts';
 import type { Tracker } from '../../web/tracker.ts';
 import type { JobRecord } from '../../web/types.ts';
 
@@ -141,7 +142,7 @@ test('two tabs with one watchlist: each keeps what the other did, at once and af
   type M = { watch: Record<string, boolean>; notes: Record<string, string> };
   const tab = () => {
     const t = { m: { watch: {}, notes: {} } as M, told: 0, k: null as unknown as ReturnType<typeof createKeeper> };
-    t.k = createKeeper('mine', { take: (x) => { t.m = { watch: { ...x?.watch }, notes: { ...x?.notes } }; }, value: () => t.m as any, waits: [5], sync: { depth: 2, adopt: (x) => { t.told++; t.m = { watch: { ...x.watch }, notes: { ...x.notes } }; } } });
+    t.k = createKeeper('mine', { take: (x) => { t.m = { watch: { ...x?.watch }, notes: { ...x?.notes } }; }, value: () => t.m as KvSchema['mine'], waits: [5], sync: { depth: 2, adopt: (x) => { t.told++; t.m = { watch: { ...x.watch }, notes: { ...x.notes } }; } } });
     return t;
   };
   await store.put('kv', 'mine', { watch: { acme: true, globex: true }, notes: { acme: 'call Ann' } });
