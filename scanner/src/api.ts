@@ -16,7 +16,9 @@ import { deptOf, DEPTS } from './depts.ts';
 import { CATEGORIES, categoriesOf } from '../../web/categories.ts';
 import { evidenceFacts } from './evidence.ts';
 import { reachKind } from '../../web/filters.ts';
-import { FACT_COLS, readFacts, type FactRow } from './facts.ts';
+import { FACT_COLS, readFacts, readSkillPlaces, SKILL_KEY_COLS, type FactRow } from './facts.ts';
+import { packAsks } from '../../web/asks.ts';
+import { SKILLS } from '../../web/skillwords.ts';
 import type { FormRef } from './ats/forms.ts';
 import type {
   Article, CareersPage, CareersPageText, CompanyDetail, CompanyFacts, Counts, Coverage, Day, DetailPosting, IsoTime, JobFacts, LabelList, LabelRow, NewPosting, NewPostings, NewsItem,
@@ -615,18 +617,19 @@ export const pulseCache = (watch = dataWatch(0)): PayloadCache => perScan(async 
 /**
  * Every open posting in a compact form, for the browser's free code filters (milestone 5) and
  * the Opportunities search (issue #150). Rows: [id, boardId, title, location, workplace,
- * firstSeen, contentHash]; `boards` maps a board id to the companies that use it, `platforms` a
+ * firstSeen, contentHash, the place it is limited to, what it asks (web/asks.ts)]; `boards` maps a board id to the companies that use it, `platforms` a
  * board id to its job system, and `pages` a company to the roles read off its careers page
  * without AI ([title, link or null]). Links and descriptions are fetched on demand.
  */
 async function loadOpen(db: Queryable): Promise<OpenList> {
-  const { rows } = await db.query<FactRow & { board_id: number; first_seen: Day; hash: string }>(
-    `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash, ${FACT_COLS}
+  const { rows } = await db.query<FactRow & { board_id: number; first_seen: Day; hash: string; baseline: boolean; skill_keys: string[] | null; skill_text?: string | null }>(
+    `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash, p.baseline, ${FACT_COLS}, ${SKILL_KEY_COLS}
        FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL ORDER BY p.id`,
   );
   // The place a role's text limits remote work to (facts.ts), so the Where filter can hide
   // "France only" roles before their details are loaded.
   await readFacts(rows);
+  const skills = await readSkillPlaces(rows);
   const { rows: links } = await db.query<{ board_id: number; platform: string; companies: string[] }>(
     `SELECT bc.board_id, b.platform, array_agg(bc.company_id ORDER BY bc.company_id) AS companies
        FROM board_companies bc JOIN boards b ON b.id = bc.board_id WHERE b.active GROUP BY bc.board_id, b.platform`,
@@ -639,11 +642,12 @@ async function loadOpen(db: Queryable): Promise<OpenList> {
       ORDER BY cp.company_id`,
   );
   return {
-    fields: ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash', 'limit'],
+    fields: ['id', 'board', 'title', 'location', 'workplace', 'firstSeen', 'hash', 'limit', 'asks'],
+    skills: SKILLS.map(([key]) => key),
     boards: Object.fromEntries(links.map((l) => [l.board_id, l.companies])),
     platforms: Object.fromEntries(links.map((l) => [l.board_id, l.platform])),
     pages: Object.fromEntries(pages.map((p) => [p.company_id, p.roles.filter((r) => r?.title).map((r): [string, string | null] => [String(r.title), r.url || null])])),
-    rows: rows.map((p): OpenRow => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash, p.facts?.limit?.where ?? null]),
+    rows: rows.map((p, i): OpenRow => [Number(p.id), p.board_id, p.title, p.location || null, p.workplace, p.first_seen, p.hash, p.facts?.limit?.where ?? null, packAsks(p.facts, { baseline: p.baseline, skills: skills[i] })]),
   };
 }
 

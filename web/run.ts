@@ -4,6 +4,7 @@
 
 import { usd } from './dom.ts';
 import * as store from './store.ts';
+import { unpackAsks } from './asks.ts';
 import { redact } from './redact.ts';
 import { modelFor } from './llm/providers.ts';
 import { passesCodeFilter, worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
@@ -36,6 +37,7 @@ export async function loadOpen(): Promise<OpenRoles> {
   const out = d.rows.map((r: any[]) => ({ // read by the names in `fields`, not by place
     id: r[at.id], title: r[at.title], location: r[at.location], workplace: r[at.workplace],
     firstSeen: r[at.firstSeen], hash: r[at.hash], limit: at.limit === undefined || !r[at.limit] ? null : { where: r[at.limit] }, companies: d.boards[r[at.board]] ?? [], platform: d.platforms?.[r[at.board]] ?? null,
+    asks: at.asks === undefined ? null : unpackAsks(r[at.asks], d.skills ?? []),
   })) as OpenRoles;
   out.pages = d.pages ?? {};
   return out;

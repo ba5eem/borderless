@@ -27,6 +27,9 @@ import { prepareBlock } from './prepare.ts';
 import { citizenOf, countryLabel } from './seeker.ts';
 import { activeEl, holdFocus, keepFocus, putChildren } from './keepfocus.ts';
 import { hiringShows, SORTS as LIST_SORTS } from './listing.ts';
+import { EFFORT_FILTERS, EFFORT_SORTS, filtersOn, METRICS } from './effort.ts';
+import type { EffortSelect } from './effort.ts';
+import type { EffortUI } from './effort-ui.ts';
 import type { Kid } from './dom.ts';
 import type { createOwner } from './admin.ts';
 import type { AI, BackTo } from './ai-ui.ts';
@@ -77,6 +80,9 @@ export interface MobileContext {
   openResearch?: () => void;
   ahead?: () => Kid;
   handoff?: Handoff | null;
+  /** What applying asks of you (#501). */
+  effort: EffortUI;
+  effortWait: () => HTMLElement | null;
 }
 export type Mobile = Awaited<ReturnType<typeof startMobile>>;
 
@@ -173,7 +179,7 @@ export async function startMobile(ctx: MobileContext) {
   const prefs = loadPrefs();
   // Start page (#181): learn the tab opened first, offer to open there.
   const landing = createLanding({ kind: 'phone', label: (k: string) => TABS.find(([t]) => t === k)?.[1] ?? k, valid: (k: string) => TABS.some(([t]) => t === k) });
-  const U: { tab: Area; filtersOpen: boolean; lim: number; charts: boolean; opp: string; intel: string; ahead?: boolean } = { tab: 'discover', filtersOpen: false, lim: 80, charts: false, opp: viewFor('opportunities', prefs), intel: viewFor('intelligence', prefs) };
+  const U: { tab: Area; filtersOpen: boolean; lim: number; charts: boolean; opp: string; intel: string; ahead?: boolean; askOpen?: boolean } = { tab: 'discover', filtersOpen: false, lim: 80, charts: false, opp: viewFor('opportunities', prefs), intel: viewFor('intelligence', prefs) };
   const pick = (view: string) => { U[areaOf(view) === 'opportunities' ? 'opp' : 'intel'] = view; prefs.pick[areaOf(view)] = view; savePrefs(prefs); update(); };
   const M = { sort: 'best', scored: false, newOnly: false, hideApplied: false, showHidden: false, lim: 40 };
   const PS = { remoteOnly: true, roleCat: 'all', lim: 25, showClosed: false, showReported: false };
@@ -186,7 +192,7 @@ export async function startMobile(ctx: MobileContext) {
   const byId = () => { const C = companies(); if (idx.C !== C) idx = { C, byId: new Map(C.map((c) => [c.id, c])) }; return idx.byId; };
   let memo: { key: string; C: Company[] | null; list: Company[] } = { key: '', C: null, list: [] };
   function list() {
-    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fHiring, S.fListed, S.fAbroad, S.fStartup, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
+    const key = JSON.stringify([S.q, S.fStatus, S.fCat, S.fTech, S.fSize, S.fRemote, S.fAts, S.fWatch, S.fHiring, S.fListed, S.fAbroad, S.fStartup, S.fDirect, EFFORT_FILTERS.map(([k]) => S[k]), filtersOn(S).length || EFFORT_SORTS[S.sort] ? ctx.effort.version() : 0, S.sort, S.fWatch ? Object.keys(mine.watch) : 0]);
     // Which are grey follows your Where choice and the roles loaded since, so that list is made anew; the same companies stay the same list (#421).
     if (S.fListed) {
       const now = ctx.filtered();
@@ -230,7 +236,7 @@ export async function startMobile(ctx: MobileContext) {
   const pips = (on: number, n: number) => h('span', { class: 'pips' }, Array.from({ length: n }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
   // data-sec names the chart for the explain mode (helpmode.ts), as in the desktop page.
   const SEC_KEY = [['Hiring · 12', 'demand'], ['Watchlist · open', 'watch'], ['Daily changes', 'days'], ['Worldwide hiring evidence', 'evidence'], ['Company profile', 'profile'],
-    ['Recent activity', 'activity'], ['Open roles by department', 'dept'], ['Open roles', 'roles'], ['A project to', 'project'], ['Private note', 'note'], ['Research evidence', 'evidence'], ['News and', 'news'], ['When they hire', 'prepare']];
+    ['Recent activity', 'activity'], ['Open roles by department', 'dept'], ['Open roles', 'roles'], ['Is it worth', 'effort'], ['A project to', 'project'], ['Private note', 'note'], ['Research evidence', 'evidence'], ['News and', 'news'], ['When they hire', 'prepare']];
   const sec = (label: string, right: Kid, ...kids: Kid[]) => h('section', { class: 'sec', 'data-sec': SEC_KEY.find(([t]) => label.startsWith(t))?.[1] ?? null }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
   const trackMonth = () => (P().trackingSince ? P().trackingSince!.slice(0, 7) : P().months.at(-1)!);
   const coName = (p: { companies: string[] }) => p.companies.map((id) => byId().get(id)?.name ?? id).join(' / ');
@@ -250,12 +256,12 @@ export async function startMobile(ctx: MobileContext) {
     const fbtn = h('button', { class: 'fbtn', type: 'button', 'aria-expanded': String(U.filtersOpen), 'aria-controls': 'fp', onclick: () => { U.filtersOpen = !U.filtersOpen; draw(); } });
     const panel = h('div', { class: 'fpanel' + (U.filtersOpen ? ' open' : ''), id: 'fp' }, h('div'));
     const chipRow = h('div', { class: 'chips', role: 'group', 'aria-label': 'Worldwide evidence' });
-    const sel = (label: string, key: 'fCat' | 'fTech' | 'fSize' | 'fRemote' | 'fAts', opts: string[][]) => h('label', null, h('span', null, label), h('select', { class: 'se', onchange: (e: Event & { target: HTMLSelectElement }) => { S[key] = e.target.value; U.lim = 80; update(); } },
+    const sel = (label: string, key: 'fCat' | 'fTech' | 'fSize' | 'fRemote' | 'fAts' | EffortSelect, opts: string[][]) => h('label', null, h('span', null, label), h('select', { class: 'se', onchange: (e: Event & { target: HTMLSelectElement }) => { S[key] = e.target.value; U.lim = 80; update(); } },
       opts.map(([v, t]) => h('option', { value: v, selected: S[key] === v }, t))));
     const techCount: Record<string, number> = {}; C.forEach((c) => c.tech.forEach((t) => { techCount[t] = (techCount[t] || 0) + 1; }));
     const catCount: Record<string, number> = {}; C.forEach((c) => Object.keys(c.cats ?? {}).forEach((k) => { catCount[k] = (catCount[k] || 0) + 1; }));
     const atsCount: Record<string, number> = {}; C.forEach((c) => (c.ats ?? []).forEach((k) => { atsCount[k] = (atsCount[k] || 0) + 1; }));
-    const tog = (key: 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'fWatch', label: string) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; U.lim = 80; update(); } }, label);
+    const tog = (key: 'fHiring' | 'fListed' | 'fAbroad' | 'fStartup' | 'fWatch' | 'fDirect', label: string) => h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S[key]), onclick: () => { S[key] = !S[key]; U.lim = 80; update(); } }, label);
     function draw() {
       const act = activeFilters().filter((k) => k !== 'q' && k !== 'fStatus');
       fbtn.setAttribute('aria-expanded', String(U.filtersOpen));
@@ -270,7 +276,10 @@ export async function startMobile(ctx: MobileContext) {
           sel('Remote model', 'fRemote', REMOTE_FILTER),
           // The job system filter set on the desktop comes along when you rotate (#149).
           sel('Job system', 'fAts', [['all', 'Any job system'], ...Object.keys(atsCount).sort((a, b) => atsCount[b] - atsCount[a]).map((k) => [k, `${(JOB_SYSTEMS as Record<string, string>)[k] ?? k} · ${atsCount[k]}`]), ['none', 'Careers page only']])),
-        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fListed', FOR_ME_LABEL), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fWatch', '★ Watchlist'),
+        h('details', { class: 'fmore', open: U.askOpen || filtersOn(S).length > 0, ontoggle: (e: Event & { currentTarget: HTMLDetailsElement }) => { U.askOpen = e.currentTarget.open; } },
+          h('summary', null, 'Has a role with: difficulty, time, match…'),
+          h('div', { class: 'fgrid' }, EFFORT_FILTERS.map(([key, name, opts]) => sel(name, key, opts)))),
+        h('div', { class: 'frow' }, tog('fHiring', 'Hiring now'), tog('fListed', FOR_ME_LABEL), tog('fAbroad', ABROAD_LABEL), tog('fStartup', STARTUP_LABEL), tog('fDirect', 'Applies direct'), tog('fWatch', '★ Watchlist'),
           h('button', { class: 'clear', type: 'button', disabled: !activeFilters().length, onclick: clearFilters }, 'Clear all'), ctx.searches?.menu));
       const pool = C.filter((c) => hiringShows(c, S) && listedShows(ctx.nothing(c), S));
       const n = (k: string) => pool.filter((c) => c.status === k).length;
@@ -293,8 +302,9 @@ export async function startMobile(ctx: MobileContext) {
     if (!act.length) return h('div', { class: 'fnote', role: 'status' }, h('span', { class: 'mut' }, `${list().length} companies with open roles`),
       list().length < companies().length ? h('button', { type: 'button', onclick: () => { S.fHiring = false; U.lim = 80; update(); } }, `+ ${companies().length - list().length} with none`) : null, hide);
     const name: Partial<Record<keyof Filters, string>> = { q: `“${S.q.trim()}”`, fStatus: STATUS[S.fStatus]?.tiny, fCat: CAT_LABEL[S.fCat], fTech: S.fTech, fSize: `${S.fSize} staff`, fRemote: REMOTE_FILTER.find(([k]) => k === S.fRemote)?.[1],
-      fAts: S.fAts === 'none' ? 'Careers page only' : (JOB_SYSTEMS as Record<string, string>)[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fHiring: 'also with nothing open', fListed: FOR_ME_LABEL, fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL };
-    return h('div', { class: 'fnote', role: 'status' }, h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')), hide,
+      fAts: S.fAts === 'none' ? 'Careers page only' : (JOB_SYSTEMS as Record<string, string>)[S.fAts] ?? S.fAts, fWatch: 'Watchlist', fHiring: 'also with nothing open', fListed: FOR_ME_LABEL, fAbroad: ABROAD_LABEL, fStartup: STARTUP_LABEL, fDirect: 'Applies direct',
+      ...Object.fromEntries(EFFORT_FILTERS.map(([k, n, opts]) => [k, `${n}: ${opts.find(([v]) => v === S[k])?.[1] ?? S[k]}`])) };
+    return h('div', { class: 'fnote', role: 'status' }, ctx.effortWait(), h('span', null, h('b', null, `${list().length} of ${companies().length}`), ' · ', act.map((k) => name[k]).filter(Boolean).join(' · ')), hide,
       h('button', { type: 'button', onclick: clearFilters }, 'Clear'));
   }
 
@@ -410,15 +420,17 @@ export async function startMobile(ctx: MobileContext) {
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Settings and profile', onclick: () => openSettings() }, icon('gear'))),
       filterBlock(), h('div', { class: 'mxctl' }, sort, chartsBtn, ctx.ahead ? h('button', { class: 'fbtn charts' + (U.ahead ? ' on' : ''), type: 'button', 'aria-pressed': String(!!U.ahead), title: 'Pick a month to come: who posted the most then', onclick: () => { U.ahead = !U.ahead; update(); } }, U.ahead ? 'Back to list' : 'Look ahead') : null));
     if (U.ahead && ctx.ahead) return h('div', { class: 'view' }, bar, ctx.ahead(), foot());
+    // Sorted by an estimate (#501), the last column shows it in place of the open roles.
+    const scored = !!EFFORT_SORTS[S.sort];
     const tm = trackMonth();
     const head = h('div', { class: 'mxh', 'aria-hidden': 'true' }, h('span', { class: 'co' }, 'COMPANY'),
-      p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op' }, 'OPEN'));
+      p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, MON[+ym.slice(5, 7) - 1][0])), h('span', { class: 'op', title: scored ? METRICS[ctx.effort.shown(S.sort)].name : undefined }, scored ? { difficulty: 'DIFF', competition: 'COMP', review: 'HUMAN', match: 'MATCH', time: 'MIN', worth: 'SCORE' }[ctx.effort.shown(S.sort)] : 'OPEN'));
     const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
-    const row = (c: Company) => { const none = ctx.nothing(c); return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
-      'aria-label': `${c.name}, ${STATUS[c.status!]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${none ? `. ${none}` : ''}` },
+    const row = (c: Company) => { const none = ctx.nothing(c), x = scored ? ctx.effort.cell(c, S.sort) : null; return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, onclick: () => openCompany(c.id),
+      'aria-label': `${c.name}, ${STATUS[c.status!]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${x ? `. ${x.tip}` : ''}${none ? `. ${none}` : ''}` },
       h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
       p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals![i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
-      h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?')); };
+      x ? h('span', { class: 'open' + (x.value === null ? ' q' : ''), title: x.tip }, x.value === null ? null : h('i', { class: `ef-dot g${x.good}` }), x.text) : h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?')); };
     let shown = 0;
     const moreBtn = h('button', { class: 'more', type: 'button', onclick: () => grow() });
     function grow() {
@@ -823,7 +835,8 @@ export async function startMobile(ctx: MobileContext) {
     if (tools) { tools.setAttribute('slot', 'ctools'); hostEl.append(tools); }
     const failed = !d && ctx.detailFailed?.(c.id);
     const retry = failed ? h('p', { class: 'callout', role: 'alert' }, 'This company’s details could not be loaded. ', h('button', { class: 'more', type: 'button', onclick: () => { loadDetail(c.id, { retry: true }); renderProfile(); } }, 'Retry')) : null;
-    put(profEl, pbar, head, retry, rolesSec, kpi, project, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), prepare, evidence, news, note,
+    const worth = foldSection(sec('Is it worth applying?', null, ctx.effort.section(c)), ctx.effort.keyLine(c));
+    put(profEl, pbar, head, retry, rolesSec, worth, kpi, project, h('div', { class: 'pcols' }, eligSec, prof, heat, activity, depts), prepare, evidence, news, note,
       tools ? h('div', { class: 'otools' }, h('slot', { name: 'ctools' })) : null);
     if (!d && !failed) loadDetail(c.id);
   }
@@ -836,6 +849,7 @@ export async function startMobile(ctx: MobileContext) {
       h('div', { class: 'rm' }, h('span', null, j.location || 'Location not given'), ctx.intel?.reach(j, c),
         j.posted || j.url ? (() => { const pl = postedLabel(j); return h('span', { class: 'm', title: pl.tip }, '· ' + pl.text); })() : null,
         j.state && j.state !== 'open' ? h('span', { class: 'st ' + j.state }, j.state === 'closed' ? 'closed ' + fmtDay(j.closedOn) : j.state) : null),
+      j.state === 'closed' ? null : ctx.effort.roleLine(j.id, c),
       h('div', { class: 'rb' }, eligBadges(e, true),
         j.state === 'closed' ? null : h('span', { class: 'ra' },
           j.id ? h('button', { class: 'ab sm', type: 'button', title: 'Read the full posting', 'aria-label': 'Read', onclick: () => ai.openPosting(j.id) }, icon('doc')) : null,

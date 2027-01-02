@@ -96,6 +96,7 @@ export function summarize(d: StoreDump | null | undefined): [key: string, label:
     ['layout', 'Layout', isObj(kv.layout) ? 1 : 0],
     ['views', 'Saved views', n(kv.layoutViews)],
     ['savedSearches', 'Saved searches', n(kv.savedSearches)],
+    ['effortWeights', 'What counts in Overall opportunity', isObj(kv.effortWeights) ? 1 : 0],
     ['setup', 'First-visit setup', isObj(kv.setup) ? 1 : 0],
     ['searches', 'Research searches (owner)', isObj(kv.research) ? 1 : 0],
     ['focus', 'Focus settings', isObj(kv.focus) ? 1 : 0],
@@ -122,7 +123,7 @@ export function validateBackup(data: unknown): BackupCheck {
   else if (version > VERSION) errors.push('This backup was made by a newer Borderless. Reload the page to get the latest version, then try again.');
   for (const s of STORES) if (data[s] !== undefined && !isObj(data[s])) errors.push(`The “${s}” part of the file is damaged.`);
   const kv = isObj(data.kv) ? data.kv : {};
-  const shape: Record<string, (v: unknown) => boolean> = { chats: isObj, quickApply: isObj, mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, setup: isObj, focus: isObj, habits: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, insights: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj, snapshots: isObj, experiments: isObj };
+  const shape: Record<string, (v: unknown) => boolean> = { chats: isObj, quickApply: isObj, mine: isObj, tracker: isObj, settings: isObj, profile: isObj, layout: isObj, layoutViews: isObj, savedSearches: isObj, effortWeights: isObj, setup: isObj, focus: isObj, habits: isObj, spend: isObj, newJobsRecent: Array.isArray, applications: isObj, documents: isObj, workspace: isObj, career: isObj, disc: isObj, insights: isObj, watchlist: isObj, interviewPrep: isObj, llm: isObj, snapshots: isObj, experiments: isObj };
   for (const [k, ok] of Object.entries(shape)) if (kv[k] !== undefined && kv[k] !== null && !ok(kv[k])) errors.push(`The saved “${k}” in the file is damaged.`);
   const T = isObj(kv.tracker) ? kv.tracker : null;
   if (T) {

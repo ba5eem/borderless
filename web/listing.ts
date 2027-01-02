@@ -12,6 +12,9 @@ export const hasOpenings = (c: Pick<Company, 'open'> | null | undefined) => (c?.
  */
 export const hiringShows = (c: Pick<Company, 'open'>, S: Pick<Filters, 'fHiring' | 'q' | 'fWatch'>) => !S.fHiring || hasOpenings(c) || !!String(S.q ?? '').trim() || !!S.fWatch;
 
+/** You apply on the employer's own board or careers page, not through somebody else's platform (#501). */
+export const appliesDirect = (c: Pick<Company, 'tracked' | 'atsWarning' | 'flags'>) => c.tracked !== 'none' && !c.atsWarning && !c.flags.includes('no_direct_careers_page_jobs_url_is_third_party_platform');
+
 const UNKNOWN_SIZE = 7;
 /** Size order for sort(): biggest first, or smallest first; employers of unknown size come last both ways. */
 export function bySize(a: Pick<Company, 'sizeIdx'>, b: Pick<Company, 'sizeIdx'>, { smallest = false } = {}) {
@@ -24,4 +27,6 @@ export function bySize(a: Pick<Company, 'sizeIdx'>, b: Pick<Company, 'sizeIdx'>,
 export const SORTS: [key: string, name: string][] = [
   ['open', 'open roles'], ['new', 'new, 30 days'], ['recent', 'posted, 3 months'], ['fit', 'stack fit'], ['updated', 'evidence date'],
   ['size', 'size, biggest first'], ['sizeUp', 'size, smallest first'], ['name', 'name'],
+  // What applying asks of you (effort.ts, #501).
+  ['worth', 'best opportunity'], ['easy', 'easiest to apply'], ['hardest', 'hardest to apply'], ['quick', 'shortest application'], ['match', 'match with you'], ['calm', 'least competitive'], ['human', 'human review'],
 ];

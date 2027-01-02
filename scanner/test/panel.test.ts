@@ -74,8 +74,8 @@ test('the role it is for is of a kind you look for, and the newest of those', ()
 
 test('a layout saved before the roles came first gets the new order, and one you made yourself stays', () => {
   const old = ['profile', 'activity', 'roles', 'news', 'signals', 'prepare', 'evidence'];
-  assert.deepEqual(cleanLayout({ order: { aside: old } }).order.aside.slice(0, 2), ['roles', 'project']);
+  assert.deepEqual(cleanLayout({ order: { aside: old } }).order.aside.slice(0, 3), ['roles', 'effort', 'project']);
   const own = ['news', ...old.filter((x) => x !== 'news')];
-  assert.deepEqual(cleanLayout({ order: { aside: own } }).order.aside, [...own, 'project', 'note']);
+  assert.deepEqual(cleanLayout({ order: { aside: own } }).order.aside, [...own, 'effort', 'project', 'note']);
   assert.equal(cleanLayout({ order: { aside: own }, hidden: { evidence: true } }).hidden.note, true, 'the note was part of Evidence');
 });

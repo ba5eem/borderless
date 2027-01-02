@@ -24,6 +24,34 @@ export interface JobFacts {
   salary: Salary | null;
   type: Employment | null;
   limit: RemoteLimit | null;
+  /** What it says about applying (asks.ts, #501). Null without a text; missing in facts read by older rules. */
+  asks?: PostingAsks | null;
+}
+export interface AskedDegree { level: 'none' | 'bachelor' | 'master' | 'phd'; need: 'required' | 'equivalent' | 'preferred' }
+export type ExtraAsk = 'video' | 'questions' | 'portfolio';
+/** What the text of a posting says about applying, each with the words that say so. Null: it does not mention it. */
+export interface PostingAsks {
+  degree: AskedDegree & { quote: string } | null;
+  cover: { need: 'asked' | 'optional' | 'no'; quote: string } | null;
+  test: { kind: 'takehome' | 'test'; quote: string } | null;
+  stages: { n: number; quote: string } | null;
+  extra: { kind: ExtraAsk; quote: string }[];
+  /** Who reads applications, as the employer says: a person, AI tools, or someone at an e-mail address. */
+  reader: { who: 'person' | 'ai' | 'email'; quote: string } | null;
+}
+/** The same for a row of the list of open roles: no quotes, and the years and skills with it. */
+export interface RoleAsks {
+  years: number | null;
+  degree: AskedDegree | null;
+  cover: 'asked' | 'optional' | 'no' | null;
+  test: 'takehome' | 'test' | null;
+  stages: number | null;
+  extra: ExtraAsk[];
+  reader: 'person' | 'ai' | 'email' | null;
+  /** It was open when its board was first read, so how long it has been open is not known. */
+  baseline: boolean;
+  /** Keys of skillwords.ts. */
+  skills: string[];
 }
 
 // ---------- where a role can be done from ----------
@@ -253,14 +281,16 @@ export interface CompanyDetail {
 export type Details = Map<string, CompanyDetail | null>;
 
 // ---------- lists of postings ----------
-/** A row of /api/open: id, board, title, location, workplace, first seen, text hash, limit. */
-export type OpenRow = [id: number, board: number, title: string, location: string | null, workplace: Workplace | null, firstSeen: Day, hash: string, limit: string | null];
+/** A row of /api/open: id, board, title, location, workplace, first seen, text hash, limit, what it asks (asks.ts packAsks). */
+export type OpenRow = [id: number, board: number, title: string, location: string | null, workplace: Workplace | null, firstSeen: Day, hash: string, limit: string | null, asks: string | null];
 export interface OpenList {
   fields: string[];
   boards: Record<string, string[]>;
   platforms: Record<string, string>;
   /** Roles read off careers pages: company id to [title, link]. */
   pages: Record<string, [title: string, url: string | null][]>;
+  /** The skill keys that the numbers in `asks` stand for. */
+  skills?: string[];
   rows: OpenRow[];
 }
 export type LabelRow = [id: number, hash: string, source: string, promptVersion: string | null, model: string | null, result: WorldwideLabel];
@@ -450,6 +480,8 @@ export interface OpenRole {
   limit: { where: string } | null;
   companies: string[];
   platform: string | null;
+  /** What it asks of you, or null when its text could not be read. */
+  asks?: RoleAsks | null;
 }
 export type OpenRoles = OpenRole[] & { pages: OpenList['pages'] };
 
@@ -620,6 +652,17 @@ export interface Filters {
   fListed: boolean;
   fAbroad: boolean;
   fStartup: boolean;
+  /** Roles by what applying to them asks (effort.ts, #501): an employer shows when one of its roles passes all that are on. */
+  fDiff: string;
+  fDegree: string;
+  fYears: string;
+  fLetter: string;
+  fTest: string;
+  fTime: string;
+  fMatch: string;
+  fPlace: string;
+  /** Applications go to the employer's own board or careers page. */
+  fDirect: boolean;
   sort: string;
 }
 /** What the page shows right now. */

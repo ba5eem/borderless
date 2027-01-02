@@ -3789,7 +3789,7 @@ journey('the company panel: the roles come first with their number, the Where ch
   await pick(page, 'Northwind');
   await aside(page).getByText(/^54 of 162 open roles$/).waitFor();
   const secs = await aside(page).locator(':scope > section').evaluateAll((els) => els.map((e) => e.dataset.sec));
-  assert.deepEqual(secs, ['roles', 'project', 'profile', 'activity', 'news', 'signals', 'prepare', 'evidence', 'note']);
+  assert.deepEqual(secs, ['roles', 'effort', 'project', 'profile', 'activity', 'news', 'signals', 'prepare', 'evidence', 'note']);
   const top = async (l: Locator) => (await until(() => l.boundingBox(), 'on the page')).y;
   assert.ok(await top(aside(page).locator('[data-sec="roles"]')) < 500, 'the roles are on the first screen');
   assert.ok(await top(whereCtl(page)) < await top(aside(page).locator('.job').first()), 'the Where choice is above the roles');
@@ -3972,5 +3972,83 @@ journey('phone: roles first and the rest folded, and hands-free works there (#43
   const n = () => page.locator('.hf-marks b').count();
   await until(async () => (await n()) > 5, 'its own numbers');
   if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: path.join(shots, 'phone-hands.png') }); }
+  clean(problems);
+});
+
+// ---------- is it worth applying? (#501) ----------
+const SENIOR = { ...RETURNING, profile: { about: '', stack: ['React'], level: 'mid', categories: [], where: { mode: 'anywhere' } } };
+journey('is it worth applying: the matrix sorts and filters by what applying asks, and the company says why (#501)', async () => {
+  const { page, problems } = await app({ width: 1920, height: 1080, kv: SENIOR });
+  const row = (name: string) => page.locator('table.mx tbody tr', { hasText: name });
+  await until(async () => /\d+ \w+/.test(await row('Cedar Works').locator('.ef-td').innerText()), 'a difficulty and its word');
+  assert.match(await row('Cedar Works').locator('.ef-td').getAttribute('title') ?? '', /The middle of 4 roles, which go from \d+ to \d+/);
+  // Sorted by the best opportunity, the column shows it, and employers without a score come last.
+  await page.getByLabel('Sort rows').selectOption('worth');
+  await page.getByRole('columnheader', { name: 'Overall' }).waitFor();
+  const figures = async () => (await page.locator('.ef-td').allInnerTexts()).map((t) => parseInt(t, 10));
+  const now = await figures(), known = now.filter((n) => !Number.isNaN(n));
+  assert.ok(known.length > 0);
+  assert.deepEqual(now.slice(0, known.length), [...known].sort((a, b) => b - a), 'best first, not known last');
+  // Only Cedar Works has a role that asks for a cover letter.
+  await page.locator('.morefilt > summary').click();
+  await page.getByRole('combobox', { name: 'Cover letter' }).selectOption('yes');
+  await until(async () => (await page.locator('table.mx tbody tr').count()) === 1, 'one employer');
+  await page.locator('.fnote').getByText('Cover letter: Asks for a cover letter').waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, 'effort-filters.png') });
+  await accessible(page, 'the filters about applying');
+  await page.keyboard.press('Escape');
+  // Why: each estimate opens to its factors, with the employer's own words.
+  const sec = aside(page).locator('[data-sec="effort"]');
+  await sec.locator('summary').first().click();
+  await sec.getByText('From its 4 remote roles.').waitFor();
+  await sec.locator('.ef-m > summary', { hasText: 'Application difficulty' }).click();
+  await sec.getByText(/Not known, so not counted: /).first().waitFor();
+  const role = aside(page).locator('.job', { hasText: 'Backend Engineer' }).locator('.ef-role');
+  assert.match(await role.locator('summary').first().innerText(), /^(?:▸ )?(?:Hard|Very hard) to apply · \d+ · 40\+ min/);
+  await role.locator('summary').first().click();
+  await role.locator('.ef-m > summary', { hasText: 'Application difficulty' }).click();
+  await role.locator('q', { hasText: 'include a cover letter' }).waitFor();
+  // What you weigh changes the overall score, and is kept.
+  const overall = () => sec.locator('.ef-m > summary', { hasText: 'Overall opportunity' }).locator('.ef-s').innerText();
+  const before = await overall();
+  await sec.locator('.ef-w > summary').click();
+  for (const k of ['match', 'effort', 'competition', 'fresh', 'place']) await sec.locator(`input[data-w="${k}"]`).fill('0');
+  await until(async () => (await overall()) !== before, 'another score');
+  await until(async () => (await kvOf(page, 'effortWeights'))?.match === 0, 'the weights kept');
+  await aside(page).evaluate((el) => { el.scrollTop = 0; }); // not half under the heading that stays in sight
+  await accessible(page, 'why it is worth applying');
+  await sec.evaluate((el) => el.scrollIntoView());
+  if (shots) await page.screenshot({ path: path.join(shots, 'effort-why.png') });
+  // The sort, the filter and the weights are there after a reload.
+  await page.reload();
+  await until(async () => (await page.locator('table.mx tbody tr').count()) === 1, 'the filter kept');
+  assert.equal(await page.getByLabel('Sort rows').inputValue(), 'worth');
+  await aside(page).getByRole('heading', { name: 'Cedar Works' }).waitFor();
+  await sec.locator('summary').first().click();
+  await sec.locator('.ef-w > summary').click();
+  await until(async () => (await sec.locator('input[data-w="match"]').inputValue()) === '0', 'the weights read again');
+  clean(problems);
+});
+
+journey('phone: the same estimates, sorts and filters (#501)', async () => {
+  const { page, problems } = await app({ width: 390, height: 844, kv: SENIOR });
+  await page.getByLabel('Sort companies').selectOption('hardest');
+  await page.locator('.mxh .op', { hasText: 'DIFF' }).waitFor();
+  await until(async () => /Application difficulty: \d+ of 100/.test(await page.locator('.mxr').first().getAttribute('aria-label') ?? ''), 'a score on the first row');
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  await page.getByText('Has a role with: difficulty, time, match…').click();
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-effort-filters.png') });
+  await page.getByRole('combobox', { name: /^Tests/ }).selectOption('yes');
+  await until(async () => (await page.locator('.mxr').count()) === 1, 'one employer');
+  await usable(page, problems, 'phone filters about applying');
+  await page.locator('.mxr').first().click();
+  const at = page.getByRole('dialog', { name: 'Company profile: Cedar Works' });
+  const sec = at.locator('[data-sec="effort"]');
+  await sec.locator('summary').first().click();
+  await sec.locator('.ef-m > summary', { hasText: 'Time to apply' }).click();
+  await sec.getByText('The form and your résumé').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing wider than the screen');
+  if (shots) await sec.screenshot({ path: path.join(shots, 'phone-effort.png') });
+  await usable(page, problems, 'phone estimates');
   clean(problems);
 });

@@ -22,6 +22,7 @@ export const HELP: [key: string, selectors: string, title: string, body: string[
     'Each square counts the roles the company posted that month on its own job board (Greenhouse, Lever, Ashby and the like). A role’s month is the date the employer gives; if the board only says “3 days ago” it is counted back from the day it was seen; otherwise it is the day Borderless first saw it. A role that closed and came back counts once.',
     'Colour is a step scale, brighter = more: 0, 1, 2, 3–4, 5–8, 9–16, 17–32, 33–64, 65+. Before the month tracking began only roles still open on the first scan are known, so older months look quieter than they were. Hatched squares mean no readable job board: the months are unknown, not zero.',
     'Open = roles open on the board at the last hourly scan (dimmer when read off a careers page instead). Evidence = how recent the public proof that the company hires worldwide is. Size = employee band. Your stack = how many of your skills (Preferences) appear in the company’s tech tags, up to 4.',
+    'Difficulty = how much applying asks of you, from 1 (easy) to 100 (hard), the middle of the company’s roles listed for you. Sort by another estimate and the column shows that one.',
     'Sort “by stack fit” uses 30 + 25 per shared skill + 15 if fully remote, capped at 100.',
   ]],
   ['demand', '[data-sec="demand"]', 'Roles posted per month · by department', [
@@ -38,6 +39,11 @@ export const HELP: [key: string, selectors: string, title: string, body: string[
   ['activity', '[data-sec="activity"]', 'Last 30 days · new vs closed', [
     'Each bar is a day: green up = roles that opened or reopened that day, red down = roles taken down. Heights are relative to the busiest day.',
     'The department mix splits the roles open right now by department (title first, then the board’s own department).',
+  ]],
+  ['effort', '[data-sec="effort"]', 'Is it worth applying?', [
+    'Six estimates from 0 to 100 (time in minutes), made with fixed rules in this browser. Each is the weighted mean of what is known about a role: what its posting asks, its title, where it is open, its dates, the company’s size and your Preferences. Open one to see each factor, its points and where it comes from.',
+    'What a posting does not mention is left out. It moves the score neither up nor down, and lowers the confidence. The points and weights are Borderless’s own judgement, not measured chances of being hired or read.',
+    'For the company it is the middle of the roles listed for you; for the match and the overall opportunity it is the best role. A role you cannot be hired for gets no overall score. Choose what counts more under “What counts in Overall opportunity”.',
   ]],
   ['project', '[data-sec="project"]', 'A project to show them', [
     'One thing to build for the newest open role that is of a kind you look for. What to build comes from fixed rules: the kind of role, the tools its title names and the ones you share with the company’s stack.',

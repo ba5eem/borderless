@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.19.0', date: '2027-01-02', title: 'Is it worth applying?', items: [
+    ['new', 'The matrix shows how hard it is to apply to each company, from 1 (easy) to 100 (very hard). It is read from what the postings ask: years, degree, skills, cover letter, tests and interview stages. Company size counts only a little.'],
+    ['new', 'Six estimates for each company and each open role: application difficulty, time to apply, match with you, hiring competitiveness, how likely a person reads it, and the overall opportunity. Open one to see every factor, the posting’s own words, and what is not known.'],
+    ['new', 'Sort by best opportunity, easiest or hardest to apply, shortest application, match, least competitive or human review.'],
+    ['new', 'Filters for a role’s difficulty, degree, years of experience, cover letter, tests, time to apply, match and where you can work from, and for employers you apply to directly.'],
+    ['new', 'You choose what counts more in the overall opportunity. Your choice, and the scores, stay in your browser.'],
+    ['better', 'These are estimates by fixed rules, not measured chances. What a posting does not say is left out of the score, and lowers its confidence.'],
+  ] },
   { version: '1.18.1', date: '2027-01-01', title: 'Fifty fixes', items: [
     ['fixed', 'Where you can work: US states, Canadian provinces and cities count as their country everywhere, so a job in Austin is no longer “Not open to you” when you live in the US. A place Borderless does not know is a maybe, not a no.'],
     ['fixed', 'Quick apply: a question that only mentions LinkedIn, GitHub, a website, salary or a start date is no longer answered with your link, pay or notice. A wrong link saved that way is shown for you to correct.'],

@@ -252,3 +252,25 @@ aside > section > .fold > .fold-body { padding: 10px 0 18px; }
 .about-co > :first-child { margin-top: 0; }
 .pj p { margin: 0 0 8px; line-height: 1.5; } .pj-t { margin: 10px 0 4px; font-size: 15px; } .pj-steps, .pj-show { margin: 6px 0 10px; padding-left: 20px; line-height: 1.5; } .pj-steps li { margin: 4px 0; } .row-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .ats-tips ul { margin: 4px 0 6px; padding-left: 18px; } .ats-tips li { margin: 4px 0; } .ats-tips .sg { margin-bottom: 4px; }
+
+/* Is it worth applying? (effort-ui.ts, #501): on the desktop and the phone. */
+.ef-from { margin: 0 0 6px; font-size: 12.5px; }
+.ef-m { border-top: 1px solid var(--line2); }
+.ef-m > summary, .ef-role > summary, .ef-w > summary { cursor: pointer; list-style: none; }
+.ef-m > summary::-webkit-details-marker, .ef-role > summary::-webkit-details-marker, .ef-w > summary::-webkit-details-marker { display: none; }
+.ef-m > summary { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 94px) 50px; gap: 8px; align-items: center; min-height: 32px; font-size: 12.5px; }
+.ef-m > summary:hover { background: var(--panel2); }
+.ef-n::before, .ef-role > summary::before, .ef-w > summary::before { content: '▸ '; color: var(--mut); font-size: 10px; }
+.ef-m[open] > summary .ef-n::before, .ef-role[open] > summary::before, .ef-w[open] > summary::before { content: '▾ '; }
+.ef-c { font-size: 11.5px; text-align: right; } .ef-hd { display: flex; justify-content: space-between; font-size: 11.5px; margin: 0 0 3px; }
+.ef-in > .lk { min-height: 24px; }
+.ef-bar { height: 6px; background: var(--line2); display: block; } .ef-bar i { display: block; height: 100%; }
+.g3 { background: var(--green); } .g2 { background: var(--blue); } .g1 { background: var(--gold); } .g0 { background: var(--orange); }
+.ef-in { padding: 2px 0 12px 12px; font-size: 12.5px; } .ef-in p { margin: 4px 0; }
+.ef-why { list-style: none; margin: 6px 0; padding: 0; }
+.ef-why li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 5px 0; border-top: 1px solid var(--line3); }
+.ef-says { grid-column: 1 / -1; color: var(--fg2); } .ef-says q { display: block; color: var(--mut); overflow-wrap: anywhere; }
+.ef-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; } .ef-line > .ef-role[open] { flex: 1 0 100%; } .ef-role > summary { font-size: 12px; color: var(--fg2); min-height: 24px; line-height: 24px; } .ef-role > .ef-in { padding-left: 0; }
+.ef-w { border-top: 1px solid var(--line2); } .ef-w > summary { min-height: 32px; line-height: 32px; font-size: 12.5px; }
+.ef-rng { display: grid; grid-template-columns: minmax(0, 1fr) 120px 16px; gap: 8px; align-items: center; min-height: 30px; } .ef-rng input { width: 100%; accent-color: var(--blue); }
+.ef-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }

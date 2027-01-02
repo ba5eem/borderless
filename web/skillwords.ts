@@ -100,6 +100,12 @@ export const SKILLS: [key: string, label: string, kind: SkillKind, re: RegExp][]
   ['cipp', 'CIPP', 'cert', /\bCIPP(?:\/[A-Z]+)?\b/],
 ];
 export const SKILL_BY_KEY = new Map(SKILLS.map(([k, label, kind]): [string, { key: string; label: string; kind: SkillKind }] => [k, { key: k, label, kind }]));
+const NAMED = new Map(SKILLS.flatMap(([k, label]): [string, string][] => [[k, k], [label.toLowerCase(), k]]));
+/** The skill somebody means by a word of their own ("Postgres", "node", "Go"), or null. */
+export function skillKeyOf(word: string): string | null {
+  const w = word.trim().toLowerCase();
+  return !w ? null : NAMED.get(w) ?? SKILLS.find(([, , , re]) => re.exec(w)?.[0].trim().length === w.length)?.[0] ?? null;
+}
 export const KIND_LABEL: Record<SkillKind, string> = { tool: 'Tools', skill: 'Skills', language: 'Languages', cert: 'Certifications' };
 
 /** Goes up when the sentence kept with a skill is cut another way; the server then reads its stored ones again (the words themselves need no step). */

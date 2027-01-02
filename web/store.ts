@@ -8,6 +8,7 @@
 
 import { FORMAT, VERSION, STORES, NOT_IN_BACKUP, validateBackup, mergeKv, withoutKeys, withKeysOf, looseFiles } from './backup.ts';
 import { pruneExpiredJobs } from './sources.ts';
+import type { Weights } from './effort.ts';
 import type { Chats } from './chat/talks.ts';
 import type { BackupFile, Prefer, StoreName } from './backup.ts';
 import type { NewRole } from './newjobs.ts';
@@ -59,6 +60,8 @@ export interface KvSchema {
   layout: LayoutPrefs;
   layoutViews: Record<string, LayoutPrefs>;
   savedSearches: Record<string, SavedSearch>;
+  /** What counts how much in Overall opportunity (effort.ts, #501). */
+  effortWeights: Weights;
   setup: { at: IsoTime; how?: string; steps?: string[] };
   tourSeen: IsoTime;
   focus: Partial<FocusData>;
