@@ -16,7 +16,8 @@ import { cost } from '../../web/llm/price.ts';
 import { boardKey } from '../src/ownboards.ts';
 import { asked, replay } from './run.ts';
 import { itemAt } from '../src/sure.ts';
-import { MODEL } from './agent.ts';
+import { MODEL, VERDICTS as BOARD_VERDICTS } from './agent.ts';
+import { VERDICTS } from '../verify/agent.ts';
 import { fingerprint, readCase } from './log.ts';
 import { printTrace, tracer, usageOf } from './trace.ts';
 import { fingerprint as verifyFingerprint, runCompany } from '../verify/run.ts';
@@ -42,6 +43,13 @@ function verifySource(t: Trace): VerifySource {
   return { page: async (u) => give(pages.find((r) => r.args[0] === u), u), postings: async (id) => give(sample, `open roles of ${id}`) };
 }
 
+/** An answer of Claude's as the service gives it, from what a trace keeps of one. */
+const answer = ({ model, stop, tokens, text, lookups }: { model: string; stop: Anthropic.StopReason | null; tokens?: Split | undefined; text?: string | undefined; lookups: { name: string; input: unknown }[] }): Anthropic.Message => ({
+  id: 'recorded', type: 'message', role: 'assistant', model, stop_reason: stop, stop_sequence: null, stop_details: null, container: null, diagnostics: null,
+  usage: { ...usageOf(tokens ?? { fresh: 0, kept: 0, again: 0, out: 0 }), cache_creation: null, inference_geo: null, output_tokens_details: null, server_tool_use: null, service_tier: null, speed: null },
+  content: [...(text ? [{ type: 'text' as const, text, citations: null }] : []), ...lookups.map((l, i) => ({ type: 'tool_use' as const, id: `t${i}`, caller: { type: 'direct' as const }, name: l.name, input: l.input }))],
+});
+
 /** Claude as it answered then. What the run asks beyond that is not known, and ends it. */
 function sameAnswers(t: Trace): Client {
   let n = 0;
@@ -49,7 +57,7 @@ function sameAnswers(t: Trace): Client {
     const s = t.steps[n++];
     if (!s) throw new Error('the trace ends here: today’s code asks for more than the run did');
     if (s.error !== undefined) throw new Error(s.error);
-    return { model: s.by ?? s.model, stop_reason: s.stop, usage: s.tokens && usageOf(s.tokens), content: [...(s.text ? [{ type: 'text', text: s.text }] : []), ...(s.lookups ?? []).map((l, i) => ({ type: 'tool_use', id: `t${n}-${i}`, name: l.name, input: l.input }))] } as unknown as Anthropic.Message;
+    return answer({ model: s.by ?? s.model ?? MODEL, stop: s.stop ?? null, tokens: s.tokens, text: s.text, lookups: s.lookups ?? [] });
   } } };
 }
 
@@ -73,13 +81,18 @@ export function differs(t: Trace, now: Ended): string[] {
   return pairs.filter(([, a, b]) => a !== b).map(([k, a, b]) => `${k}: was ${a ?? 'none'}, is now ${b ?? 'none'}`);
 }
 
+/** What a case expects, as it is typed on the command line. */
+export interface Expected { verdicts?: string[]; never?: string[]; board?: string; proof?: boolean }
+/** A case with a word that is no verdict of its loop could never pass. */
+const verdictsOf = <V extends string>(known: readonly V[], list: readonly string[] = []): V[] => list.map((v) => known.find((x) => x === v) ?? (() => { throw new Error(`${v} is no verdict of this loop: ${known.join(', ')}`); })());
+
 /** An eval case out of a trace, with no request to the web. */
-export function caseFrom(t: Trace, id: string, expect: Partial<BoardCase['expect']>, note = ''): BoardCase | VerifyCase {
+export function caseFrom(t: Trace, id: string, expect: Expected, note = ''): BoardCase | VerifyCase {
   if (t.cut.length) throw new Error(`This trace was cut, so a case made from it would not show what the run saw: ${t.cut.join('; ')}`);
   const { id: cid, name, website, aliases, additional_websites, careers } = t.company, recordedOn = t.startedAt.slice(0, 10);
-  if (t.loop === 'board') return { id, from: t.id, note, recordedOn, company: { id: cid, name, website, aliases, additional_websites, careers }, board: t.board, error: t.error, expect: { never: [], verdicts: [], ...expect }, recorded: recordingOf(t) };
+  if (t.loop === 'board') return { id, from: t.id, note, recordedOn, company: { id: cid, name, website, aliases, additional_websites, careers }, board: t.board, error: t.error, expect: { never: [], ...expect, verdicts: verdictsOf(BOARD_VERDICTS, expect.verdicts) }, recorded: recordingOf(t) };
   const source = last<Page>(t.reads, 'page').flatMap((r) => (r.answer ? [r.answer] : [])), postings = last<Postings>(t.reads, 'postings')[0]?.answer;
-  return { id, from: t.id, about: note, company: t.company, ...(t.boards?.length ? { boards: t.boards } : {}), expect: { verdicts: [], ...expect } as unknown as VerifyCase['expect'], recorded: { pages: source, ...(postings ? { postings } : {}) } };
+  return { id, from: t.id, about: note, company: t.company, ...(t.boards?.length ? { boards: t.boards } : {}), expect: { verdicts: verdictsOf(VERDICTS, expect.verdicts), ...(expect.never ? { never: verdictsOf(VERDICTS, expect.never) } : {}) }, recorded: { pages: source, ...(postings ? { postings } : {}) } };
 }
 
 /** Text from outside, for a terminal: no control characters, which could move the cursor or hide a line. */
@@ -117,7 +130,7 @@ export async function drill(): Promise<Trace> {
     ['It lists nothing. There is a board with the same name that has roles.', 'report', { verdict: 'moved', platform: 'greenhouse', token: 'ghost', reason: 'The careers page lists no roles any more, and the Greenhouse board named Ghost has four open ones.' }]];
   let n = 0;
   const t: Trace[] = [];
-  const client: Client = { messages: { create: async () => { const [text, name, input] = script[n++]!; return { model: MODEL, stop_reason: 'tool_use', usage: { input_tokens: 40, cache_creation_input_tokens: n === 1 ? 7200 : 900, cache_read_input_tokens: n === 1 ? 0 : 7200, output_tokens: 210 }, content: [{ type: 'text', text }, { type: 'tool_use', id: 't', name, input }] } as unknown as Anthropic.Message; } } };
+  const client: Client = { messages: { create: async () => { const [text, name, input] = itemAt(script, n++); return answer({ model: MODEL, stop: 'tool_use', tokens: { fresh: 40, kept: n === 1 ? 7200 : 900, again: n === 1 ? 0 : 7200, out: 210 }, text, lookups: [{ name, input }] }); } } };
   await asked(tracer({ loop: 'board', company: c.company, board: { platform: 'lever', token: 'ghost' }, error: 'HTTP 404', cap: 3 }, replay(c.recorded), client, (x) => { t.push({ ...x, id: 'staged-1', fingerprint: fingerprint() }); }), { company: c.company, board: { platform: 'lever', token: 'ghost' }, error: 'HTTP 404', cap: 3 });
   return itemAt(t, 0);
 }

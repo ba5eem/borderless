@@ -25,7 +25,7 @@ export interface Step {
   /** The model that was asked, whose price counts; and who answered, when it says another name. */
   model?: string;
   by?: string;
-  stop?: string | null;
+  stop?: Anthropic.StopReason | null;
   text?: string;
   lookups?: Lookup[];
   tokens?: Split;

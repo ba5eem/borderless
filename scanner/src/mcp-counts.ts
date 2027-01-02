@@ -13,6 +13,7 @@ export type Counted = typeof COUNTED[number];
 export type Outcome = typeof OUTCOMES[number];
 /** The steps of time, in ms: each count is of answers up to that long, the last of all longer ones. */
 export const STEPS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10_000];
+const LAST = Math.max(...STEPS);
 /** Days the hours are kept (retention.ts). */
 export const KEEP_COUNT_DAYS = 90;
 
@@ -26,7 +27,7 @@ export function mcpCounts(db: Queryable, { everyMs = 60_000, now = () => Date.no
   const add = (t: Total) => {
     const key = `${t.hour} ${t.tool} ${t.outcome}`, was = held.get(key);
     if (!was) { held.set(key, t); return; }
-    was.n += t.n; was.bytes += t.bytes; t.ms.forEach((n, i) => { was.ms[i]! += n; });
+    was.n += t.n; was.bytes += t.bytes; t.ms.forEach((n, i) => { was.ms[i] = (was.ms[i] ?? 0) + n; });
   };
   // Nothing is asked of the database while nobody calls.
   const later = () => { timer ??= setTimeout(() => { timer = undefined; void flush(); }, everyMs).unref(); };
@@ -95,7 +96,7 @@ export function fromSteps(ms: number[], p: number): number | null {
     if (n && left <= n) { const from = STEPS[i - 1] ?? 0, to = STEPS[i]; return to === undefined ? from : Math.round(from + (to - from) * left / n); }
     left -= n;
   }
-  return STEPS.at(-1)!;
+  return LAST;
 }
 const sum = (rows: Row[]) => STEPS.concat(0).map((_, i) => rows.reduce((s, r) => s + (r.ms[i] ?? 0), 0));
 /** Calls a tool worked on: those that were turned away took no time and would make it look fast. */
@@ -109,7 +110,7 @@ export function totals(rows: Row[]): ToolTotals[] {
     const ms = sum(worked(of)), ok = of.filter((r) => r.outcome === 'ok'), p95Ms = fromSteps(ms, 0.95);
     return [{
       tool, calls, outcomes: Object.fromEntries(OUTCOMES.map((o) => [o, count(o)]).filter(([, n]) => n)) as Partial<Record<Outcome, number>>,
-      failedShare: count('failed') / calls, medianMs: fromSteps(ms, 0.5), p95Ms, over: p95Ms === STEPS.at(-1)!,
+      failedShare: count('failed') / calls, medianMs: fromSteps(ms, 0.5), p95Ms, over: p95Ms === LAST,
       meanBytes: ok.length ? Math.round(ok.reduce((s, r) => s + r.bytes, 0) / count('ok')) : null,
     }];
   });
@@ -137,5 +138,5 @@ export async function mcpOverview(db: Queryable, now = new Date()): Promise<McpO
   const lastDay = all.filter((r) => r.hour > now.getTime() - 24 * HOUR), byHour = Map.groupBy(lastDay, (r) => r.hour);
   const judged = [...byHour.values()].filter((h) => h.reduce((s, r) => s + r.n, 0) >= ENOUGH).slice(0, HOURS).map(misses);
   const always = judged.length === HOURS ? (judged[0] ?? []).filter((m) => judged.every((h) => h.includes(m))) : [];
-  return { day: totals(lastDay), month: totals(all), degraded: always.map((m) => SAYS[m]!), targets: TARGETS };
+  return { day: totals(lastDay), month: totals(all), degraded: always.map((m) => SAYS[m] ?? m), targets: TARGETS };
 }

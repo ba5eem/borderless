@@ -383,7 +383,7 @@ export function createAdmin({ companyName, selectCompany, reloadPulse, uploadLab
     const line = (t: McpTool) => h('p', null, h('b', null, TOOL[t.tool] ?? t.tool), ` ${num(t.calls)} call${t.calls === 1 ? '' : 's'}`,
       t.medianMs === null || t.p95Ms === null ? '' : ` · half within about ${num(t.medianMs)} ms, 95% within ${t.over ? 'more than' : 'about'} ${num(t.p95Ms)} ms`,
       t.meanBytes === null ? '' : ` · ${num(Math.max(1, Math.round(t.meanBytes / 1024)))} KB each`,
-      ENDED.filter(([k]) => t.outcomes[k]).map(([k, text]) => ` · ${num(t.outcomes[k]!)} ${text}`));
+      ENDED.filter(([k]) => t.outcomes[k]).map(([k, text]) => ` · ${num(t.outcomes[k] ?? 0)} ${text}`));
     const span = (title: string, list: McpTool[]) => [h('p', { class: 'mut' }, title), list.length ? list.map(line) : h('p', null, 'No calls.')];
     return h('section', null,
       h('h3', { class: 'h' }, `MCP server${degraded.length ? ' · degraded' : ''}`),

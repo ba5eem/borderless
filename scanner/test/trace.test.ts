@@ -75,7 +75,7 @@ test('the verification loop leaves one that plays again the same', async () => {
   assert.equal(row.proof, 'the quote is on the page');
   const t = JSON.parse(printTrace(kept[0]!)) as Trace;
   assert.deepEqual(differs(t, await replayTrace(t)), []);
-  const c = caseFrom(t, 'made', { verdicts: wrong(['worldwide_confirmed']) }) as VerifyCase;
+  const c = caseFrom(t, 'made', { verdicts: ['worldwide_confirmed'] }) as VerifyCase;
   assert.equal((await verifyCase(c, { cap: 2, trigger: 'test', print: 'x', client: claude(say('report_verification', { verdict: 'worldwide_confirmed', quote, url: where, signals: [], regions: [], reason: '' })) })).result, 'pass');
   assert.match(verifyJudge(c, { verdict: 'unclear' })!, /said unclear/);
 });
@@ -93,6 +93,7 @@ test('a wrong verdict (staged) becomes an eval case from its trace alone: the wr
   // All that was read is in it, also what was not there.
   assert.ok(c.recorded.pages.some((p) => p.error) && c.recorded.boards.length >= 3);
   assert.throws(() => caseFrom({ ...t, cut: ['the text of x'] }, 'x', {}), /was cut/);
+  assert.throws(() => caseFrom(t, 'x', { verdicts: ['movd'] }), /movd is no verdict of this loop: moved/);
 });
 
 test('no key gets into a trace: not one of this process, and nothing that looks like one', async () => {
