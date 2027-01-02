@@ -57,7 +57,7 @@ type ProfileRole = PlacedJob & Cached & Pick<DetailPosting, 'id' | 'title' | 'st
 /** A tab's page; cleanup() runs when it is replaced. */
 type View = HTMLElement & { cleanup?: () => void; /** Draws only what a search changes (#529). */ found?: () => void };
 
-const SORTS = LIST_SORTS.map(([k, t]) => [k, t[0].toUpperCase() + t.slice(1)]);
+const SORTS = LIST_SORTS.map(([k, t]): [string, string] => [k, t.slice(0, 1).toUpperCase() + t.slice(1)]);
 const TABS = AREAS.map(([k, t]): [Area, string] => [k, t]);
 const TAB_ICON: Record<Area, IconName> = { discover: 'matrix', watchlist: 'star', opportunities: 'matches', applications: 'apps', career: 'person', intelligence: 'pulse' };
 const put = (el: Element, ...kids: Kid[]) => putChildren(el, (kids as unknown[]).flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false) as (Node | string)[]);
@@ -110,14 +110,14 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   const postsOf = (id: string) => (ai.data.open ?? []).filter((p) => p.companies.includes(id));
 
   // ---------- shared pieces ----------
-  const glyph = (c: Company) => h('span', { class: 'cg ' + statusCls(c), title: STATUS[c.status!]?.label });
+  const glyph = (c: Company) => h('span', { class: 'cg ' + statusCls(c), title: STATUS[c.status ?? '']?.label });
   const track = (pct: number, cls = '') => h('span', { class: 'track ' + cls }, h('span', { style: { width: pct + '%' } }));
   const tagReal = () => h('span', { class: 'tag real', title: 'Counted from the companies’ own job boards, read every hour' }, 'Real');
   const tagSeed = () => h('span', { class: 'tag part', title: 'Not yet checked by hand' }, 'Unverified');
   const tagUnk = (t = 'Unknown') => h('span', { class: 'tag unk' }, t);
   const pips = (on: number, n: number) => h('span', { class: 'pips' }, Array.from({ length: n }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
   // data-sec names the chart for the explain mode (helpmode.ts), as in the desktop page.
-  const SEC_KEY = [['Hiring · 12', 'demand'], ['Watchlist · open', 'watch'], ['Daily changes', 'days'], ['Worldwide hiring evidence', 'evidence'], ['Company profile', 'profile'],
+  const SEC_KEY: [starts: string, key: string][] = [['Hiring · 12', 'demand'], ['Watchlist · open', 'watch'], ['Daily changes', 'days'], ['Worldwide hiring evidence', 'evidence'], ['Company profile', 'profile'],
     ['Recent activity', 'activity'], ['Open roles by department', 'dept'], ['Open roles', 'roles'], ['Is it worth', 'effort'], ['A project to', 'project'], ['Private note', 'note'], ['Research evidence', 'evidence'], ['News and', 'news'], ['When they hire', 'prepare']];
   const sec = (label: string, right: Kid, ...kids: Kid[]) => h('section', { class: 'sec', 'data-sec': SEC_KEY.find(([t]) => label.startsWith(t))?.[1] ?? null }, h('div', { class: 'sh' }, h('h2', { class: 'lbl' }, label), right ? h('div', { class: 'r' }, right) : null), ...kids);
   const loadingNote = () => (ai.data.error
@@ -193,7 +193,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     const p = P;
     const status = h('div', { class: 'fnote', style: { background: 'var(--bg)' } },
       h('span', { class: 'lbl sm', style: { color: 'var(--fg2)' } }, h('i', { class: 'live' }), 'Market overview'),
-      h('span', { class: 'asof', title: p.lastScan ? `Last scan finished ${new Date(p.lastScan.finishedAt!).toLocaleString()}` : '' }, `${fmtDay(p.asOf).toUpperCase()} ${p.asOf.slice(0, 4)} · HOURLY`));
+      h('span', { class: 'asof', title: p.lastScan?.finishedAt ? `Last scan finished ${new Date(p.lastScan.finishedAt).toLocaleString()}` : '' }, `${fmtDay(p.asOf).toUpperCase()} ${p.asOf.slice(0, 4)} · HOURLY`));
 
     // Radar: roles at the companies shown that pass your title filters.
     const cand = candidates(L);
@@ -234,9 +234,9 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
       h('button', { class: 'chip sm', type: 'button', 'aria-pressed': String(S.dem === k), onclick: () => { S.dem = k; update(); } }, t)));
     return sec('Hiring · 12 months', [seg, tagReal()],
       h('div', { class: 'dem', role: 'img', 'aria-label': `Roles posted per month: ${p.months.map((ym, i) => `${monLabel(ym)} ${totals[i]}`).join(', ')}` },
-        p.months.map((ym, i) => h('div', { class: 'col' + (ym < tm ? ' partial' : '') + (ym === tm ? ' cur' : '') },
-          h('span', { class: 't' }, totals[i] ? (totals[i] >= 1000 ? (totals[i] / 1000).toFixed(1) + 'k' : totals[i]) : ''),
-          h('div', { class: 'stack', style: { height: Math.round(totals[i] / max * 86) + '%' } }, p.depts.map((d, k) => h('span', { class: d.key, style: { height: totals[i] ? (by[i][k] / totals[i] * 100).toFixed(1) + '%' : '0' } })))))),
+        p.months.map((ym, i) => { const n = totals[i] ?? 0; return h('div', { class: 'col' + (ym < tm ? ' partial' : '') + (ym === tm ? ' cur' : '') },
+          h('span', { class: 't' }, n ? (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : n) : ''),
+          h('div', { class: 'stack', style: { height: Math.round(n / max * 86) + '%' } }, p.depts.map((d, k) => h('span', { class: d.key, style: { height: n ? ((by[i]?.[k] ?? 0) / n * 100).toFixed(1) + '%' : '0' } })))); })),
       h('div', { class: 'axis' }, p.months.map((ym) => h('span', { style: ym === tm ? { color: 'var(--gold)' } : null }, monLetter(ym)))),
       h('div', { class: 'legend' }, p.depts.map((d) => h('span', null, h('span', { class: 'sw ' + d.key }), d.label))),
       h('p', { class: 'hint' }, `${boards} job boards. Faded months count only roles still open when tracking began (${p.trackingSince ? fmtDay(p.trackingSince) : 'first scan'}); gold marks tracking start.`));
@@ -256,12 +256,12 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   function daysSec(L: Company[]) {
     const p = P;
     const { by: D, max, opened: nw, closed: rm } = dailyOf(p, L);
-    const fresh = p.trackingSince && p.trackingSince >= p.days.at(-2)!;
-    return sec('Daily changes · 14 days', p.trackingSince! > p.days[0] ? h('span', { class: 'tag unk' }, `Since ${fmtDay(p.trackingSince)}`) : tagReal(),
-      h('div', { class: 'days', role: 'img', 'aria-label': `${nw} new and ${rm} closed in 14 days` }, p.days.map((d, i) => h('div', { class: 'd' + (p.trackingSince && d < p.trackingSince ? ' before' : '') },
-        h('div', { class: 'up' }, h('i', { style: { height: Math.round(D[i][0] / max * 100) + '%' } })), h('div', { class: 'z' }),
-        h('div', { class: 'dn' }, h('i', { style: { height: Math.round(D[i][1] / max * 100) + '%' } }))))),
-      h('div', { class: 'ends' }, h('span', null, fmtDay(p.days[0])), h('span', null, 'today')),
+    const [first] = p.days, before = p.days.at(-2), fresh = p.trackingSince && before && p.trackingSince >= before;
+    return sec('Daily changes · 14 days', p.trackingSince && first && p.trackingSince > first ? h('span', { class: 'tag unk' }, `Since ${fmtDay(p.trackingSince)}`) : tagReal(),
+      h('div', { class: 'days', role: 'img', 'aria-label': `${nw} new and ${rm} closed in 14 days` }, p.days.map((d, i) => { const [up = 0, down = 0] = D[i] ?? []; return h('div', { class: 'd' + (p.trackingSince && d < p.trackingSince ? ' before' : '') },
+        h('div', { class: 'up' }, h('i', { style: { height: Math.round(up / max * 100) + '%' } })), h('div', { class: 'z' }),
+        h('div', { class: 'dn' }, h('i', { style: { height: Math.round(down / max * 100) + '%' } }))); })),
+      h('div', { class: 'ends' }, h('span', null, fmtDay(first)), h('span', null, 'today')),
       h('div', { class: 'dsum' }, h('span', { class: 'u' }, `▲ ${nw} new`), h('span', { class: 'x' }, `▼ ${rm} closed`)),
       fresh ? h('p', { class: 'callout' }, `Tracking began ${fmtDay(p.trackingSince)}. Roles open on the first scan are not counted as new, so changes appear from the next scan.`) : null);
   }
@@ -307,9 +307,9 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
         p.months.map((ym) => h('span', { class: ym === tm ? 'cur' : '' }, monLetter(ym))), h('span', { class: 'op', title: scored ? METRICS[effort.shown(S.sort)].name : undefined }, scored ? { difficulty: 'DIFF', competition: 'COMP', review: 'HUMAN', match: 'MATCH', time: 'MIN', worth: 'SCORE' }[effort.shown(S.sort)] : 'OPEN'));
       const body = h('div', { role: 'group', 'aria-label': 'Company hiring matrix' });
       const row = (c: Company) => { const none = nothing(c), x = scored ? effort.cell(c, S.sort) : null; return h('button', { class: 'mxr ' + (none ? 'none ' : '') + statusCls(c), type: 'button', 'data-co': c.id, 'data-co-open': '', onclick: () => openCompany(c.id),
-        'aria-label': `${c.name}, ${STATUS[c.status!]?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${x ? `. ${x.tip}` : ''}${none ? `. ${none}` : ''}` },
+        'aria-label': `${c.name}, ${STATUS[c.status ?? '']?.label}, ${c.startup ? 'startup, ' : ''}${c.open === null ? 'open roles unknown' : c.open + ' open'}${x ? `. ${x.tip}` : ''}${none ? `. ${none}` : ''}` },
         h('span', { class: 'nm' }, h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), mine.watch[c.id] ? h('span', { class: 'st' }, '★') : null, c.atsWarning ? h('span', { class: 'warnmk', title: 'ATS warning' }, '▲') : null),
-        p.months.map((ym, i) => (c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals![i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }))),
+        p.months.map((ym, i) => { const n = c.monthTotals?.[i]; return n === undefined ? h('span', { class: 'hc unk' }) : h('span', { class: 'hc r' + bucket(n) + (ym < tm ? ' partial' : '') }); }),
         x ? h('span', { class: 'open' + (x.value === null ? ' q' : ''), title: x.tip }, x.value === null ? null : h('i', { class: `ef-dot g${x.good}` }), x.text) : h('span', { class: 'open' + (c.open === null ? ' q' : c.tracked === 'page' ? ' pg' : '') }, c.open ?? '?')); };
       let shown = 0;
       const moreBtn = h('button', { class: 'more', type: 'button', onclick: () => grow() });
@@ -416,7 +416,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     profEl.setAttribute('aria-label', `Company profile: ${c.name}`);
     const p = P;
     const d = details.get(c.id);
-    const watched = !!mine.watch[c.id], st = STATUS[c.status!];
+    const watched = !!mine.watch[c.id], st = STATUS[c.status ?? ''];
     const pbar = profBar = h('div', { class: 'pbar' + (profEl.scrollTop > 60 ? ' scrolled' : '') },
       h('button', { class: 'back', type: 'button', onclick: closeCompany }, icon('back'), tabName()),
       h('span', { class: 'nm' }, c.name),
@@ -463,16 +463,16 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     const prof = sec('Company profile', tagSeed(),
       h('div', { class: 'pgrid' },
         h('div', null, h('div', { class: 'lbl sm' }, 'Size'), h('div', { class: 'val m' }, c.size), pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
-        h('div', null, h('div', { class: 'lbl sm' }, 'Remote model'), h('div', { class: 'val' }, REMOTE[c.remote!] ?? 'Not collected')),
+        h('div', null, h('div', { class: 'lbl sm' }, 'Remote model'), h('div', { class: 'val' }, REMOTE[c.remote ?? ''] ?? 'Not collected')),
         h('div', null, h('div', { class: 'lbl sm' }, 'Your overlap'), h('div', { class: 'val m' }, !stack.length ? 'set stack' : c.tech.length ? `${c.overlap.length} of ${stack.length}` : 'unknown'), pips(c.overlap.length, 4))),
       h('div', { class: 'lbl sm', style: { marginTop: '14px' } }, 'Technology'),
       c.tech.length ? h('div', { class: 'tech' }, c.tech.map((t) => h('span', { class: stack.includes(t) ? 'mine' : '', title: stack.includes(t) ? 'In your stack' : null }, t))) : h('p', { class: 'hint' }, 'Not collected for this company.'));
 
     const tm = trackMonth(p);
     const heat = sec('Hiring · 12 months', c.months ? tagReal() : tagUnk('No history'),
-      h('div', { class: 'hm' }, p.months.map((ym, i) => h('div', null,
-        c.months ? h('span', { class: 'hc r' + bucket(c.monthTotals![i]) + (ym < tm ? ' partial' : '') }) : h('span', { class: 'hc unk' }),
-        h('div', { class: 'n' }, c.months ? c.monthTotals![i] : '·'), h('div', { class: 'l', style: ym === tm ? { color: 'var(--gold)' } : null }, monLetter(ym))))),
+      h('div', { class: 'hm' }, p.months.map((ym, i) => { const n = c.monthTotals?.[i]; return h('div', null,
+        n === undefined ? h('span', { class: 'hc unk' }) : h('span', { class: 'hc r' + bucket(n) + (ym < tm ? ' partial' : '') }),
+        h('div', { class: 'n' }, n ?? '·'), h('div', { class: 'l', style: ym === tm ? { color: 'var(--gold)' } : null }, monLetter(ym))); })),
       h('p', { class: 'hint' }, c.months ? `Roles posted each month. Before ${monLabel(tm)}: only roles still open when tracking began.` : 'No readable job board, so months are unknown.'));
 
     let activity;
@@ -482,7 +482,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
           h('div', { class: 'up', style: { display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' } }, h('i', { style: { display: 'block', background: 'var(--green)', height: Math.round(x.opened / dm * 100) + '%' } })),
           h('div', { style: { background: 'var(--line2)' } }),
           h('div', null, h('i', { style: { display: 'block', background: 'var(--red)', height: Math.round(x.closed / dm * 100) + '%' } }))))),
-        h('div', { class: 'ends' }, h('span', null, fmtDay(daily[0].day)), h('span', null, 'today')),
+        h('div', { class: 'ends' }, h('span', null, fmtDay(daily[0]?.day)), h('span', null, 'today')),
         daily.every((x) => !x.opened && !x.closed) ? h('p', { class: 'callout' }, `No roles opened or closed since tracking began ${fmtDay(p.trackingSince)}.`) : null]
           : h('div', { class: 'loading' }, d ? 'No daily history yet.' : 'Loading…'));
     } else {
@@ -513,7 +513,8 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
         d?.closed?.length ? h('button', { class: 'more', type: 'button', style: { marginTop: '8px' }, onclick: () => { PS.showClosed = !PS.showClosed; renderProfile(); } }, `${PS.showClosed ? 'Hide' : 'Show'} closed in 30 days (${d.closed.length})`) : null,
         PS.showClosed && d ? d.closed.map((j) => roleRow(j, c)) : null,
         !d ? h('div', { class: 'loading' }, 'Loading posted dates and links…') : null);
-      rolesSec.querySelector('h2')!.textContent = rolesTitle(shownRoles.length, d ? all.length : all.length || c.open);
+      const name = rolesSec.querySelector('h2');
+      if (name) name.textContent = rolesTitle(shownRoles.length, d ? all.length : all.length || c.open);
     } else if (c.tracked === 'page') {
       // One list here: what Claude read where it found roles, else what the hourly scan reads (the desktop shows both).
       const claude = ai.pageRoles(c), page = pageRoles(c, d, tracker, { showReported: PS.showReported });
@@ -542,8 +543,8 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     const project = d || !hasBoard ? foldSection(sec('A project to show them', null, projectBlock(c, d, brief, { profile: profile(), getKey: () => (ai?.hasKey() ? ai.apiKey : ''), addSpend: (usd: number) => ai?.addSpend(usd) })), projectKey(brief, c)) : null;
     // The roles come first, and every other section is one line until it is opened (#436 to #439).
     foldSection(eligSec, gTot ? `${geo.yes} of ${gTot} role${gTot === 1 ? '' : 's'} open to you` : 'Where it hires');
-    foldSection(prof, profileKey(c, REMOTE[c.remote!], stack.length > 0));
-    foldSection(heat, c.months ? `${sum(c.monthTotals!)} roles posted` : 'No history');
+    foldSection(prof, profileKey(c, REMOTE[c.remote ?? ''], stack.length > 0));
+    foldSection(heat, c.monthTotals ? `${sum(c.monthTotals)} roles posted` : 'No history');
     foldSection(activity, hasBoard ? activityKey(c) : 'No job board, so no history');
     if (depts) foldSection(depts, [...dept].sort((a, b) => b.n - a.n).slice(0, 2).map((x) => `${x.label} ${x.n}`).join(' · '));
     foldSection(prepare, hiringKey(c, C, p));
@@ -666,7 +667,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   }
 
   // ---------- shell + routing ----------
-  const tabName = () => TABS.find(([k]) => k === U.tab)![1];
+  const tabName = () => TABS.find(([k]) => k === U.tab)?.[1] ?? 'Back';
   const shell = h('div', { class: 'shell' });
   const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Sections' });
   const scrollY: Partial<Record<Area, number>> = {};
@@ -699,7 +700,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     clearTimeout(typed); typed = undefined;
     if (!cur?.found) { update(); return; }
     const y = window.scrollY, keep = [...shell.querySelectorAll('.chips')].map((x) => x.scrollLeft);
-    keepFocus([shell], () => cur!.found!());
+    keepFocus([shell], () => cur?.found?.());
     window.scrollTo(0, y);
     shell.querySelectorAll('.chips').forEach((x, i) => { x.scrollLeft = keep[i] ?? 0; });
   }
@@ -715,9 +716,10 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     let hash = '';
     try { hash = currentId(decodeURIComponent(location.hash.slice(1))); } catch { hash = ''; }
     // Links and the iOS app may still use the tabs from before the areas.
-    if (LEGACY_TABS[hash]) {
+    const now = LEGACY_TABS[hash];
+    if (now) {
       if (hash === 'matches') U.opp = 'matches';
-      hash = LEGACY_TABS[hash];
+      hash = now;
       history.replaceState(history.state, '', '#' + hash);
     }
     if (!TABS.some(([k]) => k === hash) && companyOf(hash)) {
@@ -773,15 +775,17 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   await Promise.all([cssReady, parts.ready(first), first === 'matches' ? inTime(matches.load()) : null]);
   root.append(shell, tabbar, profEl, scrim, sheet);
   // The browser's own bar has the colour of the theme too (#528).
-  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = getComputedStyle(hostEl).getPropertyValue('--status').trim() || getComputedStyle(hostEl).getPropertyValue('--bg').trim();
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) meta.content = getComputedStyle(hostEl).getPropertyValue('--status').trim() || getComputedStyle(hostEl).getPropertyValue('--bg').trim();
   // hostEl stays in the document: taken out and put back it loads its stylesheets a second time, and is drawn without them (#539).
   for (const el of [...app.children]) if (el !== hostEl) el.remove();
   // Coming from the desktop layout (a rotation or a resize, #149): the same area and view, the
   // company you had opened, the same rows in view and the same focus.
   if (hand) {
     if (TABS.some(([k]) => k === hand.area)) U.tab = hand.area as Area;
-    if (areaOf(hand.view!) === 'opportunities') U.opp = hand.view!;
-    if (areaOf(hand.view!) === 'intelligence') U.intel = hand.view!;
+    const { view } = hand;
+    if (view && areaOf(view) === 'opportunities') U.opp = view;
+    if (view && areaOf(view) === 'intelligence') U.intel = view;
     history.replaceState(null, '', '#' + encodeURIComponent(companyOf(hand.sel)?.id ?? U.tab));
   } else if (!location.hash.slice(1) && landing.start()) history.replaceState(null, '', '#' + landing.start());
   route();

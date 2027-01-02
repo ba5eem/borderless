@@ -7,6 +7,7 @@ import { CATEGORIES, categoriesOf } from './categories.ts';
 import { STALE_WHY, STATES } from './explain.ts';
 import { icon } from './mobile-parts.ts';
 import { openReport, reportsAllowed } from './report-button.ts';
+import { itemAt } from './sure.ts';
 import { durText } from './tracker.ts';
 import { whereControl, whereNote } from './where.ts';
 import type { AI } from './ai-ui.ts';
@@ -34,7 +35,7 @@ type View = HTMLElement & { cleanup?: () => void };
 const PAGE = 40;
 
 /** → a function that draws the view: `top` goes into its bar, `run` is the line about the AI's runs. */
-export function phoneMatches({ ai, matches, tracker, companyOf, openCompany, openSettings, update, glyph, loadingNote, eligOf, eligBadges }: PhoneMatchesContext) {
+export function phoneMatches({ ai, matches, tracker, companyOf, openCompany, update, glyph, loadingNote, eligOf, eligBadges }: PhoneMatchesContext) {
   const { picked: M, pick, results, isNew, isHid, isAway, toggleHidden } = matches;
   const coName = (p: { companies: string[] }) => p.companies.map((id) => companyOf(id)?.name ?? id).join(' / ');
 
@@ -87,11 +88,11 @@ export function phoneMatches({ ai, matches, tracker, companyOf, openCompany, ope
   function jobCard(row: Row, fresh: boolean) {
     const { fit } = row, p: Candidate = row.p;
     const ap = tracker.isApplied({ id: p.id }), hid = isHid(row.p), gone = p.companies.some(isAway);
-    const cats = (p._cats ??= categoriesOf(p.title)).slice(0, 2).map((i) => CATEGORIES[i].label);
+    const cats = (p._cats ??= categoriesOf(p.title)).slice(0, 2).map((i) => itemAt(CATEGORIES, i).label);
     const type = /\bcontract(or)?\b/i.test(p.title) ? 'Contract' : /\bpart[- ]time\b/i.test(p.title) ? 'Part-time' : /\bfreelanc/i.test(p.title) ? 'Freelance' : null;
-    const c = companyOf(p.companies[0]), job = jobFrom(p, { companyName: coName(p) });
+    const [employer = ''] = p.companies, c = companyOf(employer), job = jobFrom(p, { companyName: coName(p) });
     return h('article', { class: 'job' + (ap ? ' ap' : '') + (hid ? ' hid' : ''), 'data-job': String(p.id) },
-      h('button', { class: 'co', type: 'button', onclick: () => openCompany(p.companies[0]) }, c ? glyph(c) : null, h('span', { class: 't' }, coName(p))),
+      h('button', { class: 'co', type: 'button', onclick: () => openCompany(employer) }, c ? glyph(c) : null, h('span', { class: 't' }, coName(p))),
       score(row),
       h('button', { class: 'jt', 'data-job-title': p.title, type: 'button', onclick: () => ai.openPosting(p.id) }, p.title),
       h('div', { class: 'meta' }, fresh ? h('span', { class: 'new' }, 'new') : null, cats.map((t) => h('span', { class: 'pill' }, t)), h('span', { class: 'pill', title: type ? 'From the job title' : 'Employment type not stated on the board' }, type ?? 'Type n/s'),

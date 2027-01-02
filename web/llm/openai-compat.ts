@@ -5,6 +5,7 @@
 
 import { redact } from '../redact.ts';
 import { PROVIDERS, modelFor, priceOf } from './providers.ts';
+import { sure } from '../sure.ts';
 import type { AiBlock, AiClient, AiMessage, AiOptions, AiParams, AiTurn, AiUsage } from '../claude.ts';
 import type { ProviderConfig } from './providers.ts';
 
@@ -74,7 +75,7 @@ export function toChat(m: AiTurn): ChatMessage[] {
     // Sent back exactly as it came: some models check a signature inside their own tool calls.
     const raw = m.content.find((b) => b.type === 'raw_message');
     if (raw) return [raw.message as ChatMessage];
-    const calls = m.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id!, type: 'function', function: { name: b.name!, arguments: JSON.stringify(b.input ?? {}) } }));
+    const calls = m.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: sure(b.id, 'the id of a tool call'), type: 'function', function: { name: sure(b.name, 'the name of a tool'), arguments: JSON.stringify(b.input ?? {}) } }));
     return [{ role: 'assistant', content: textOf(m.content.filter((b) => b.type === 'text')) || null, ...(calls.length ? { tool_calls: calls } : {}) }];
   }
   const results = m.content.filter((b) => b.type === 'tool_result').map((b) => ({ role: 'tool', tool_call_id: b.tool_use_id, content: textOf(b.content as string | AiBlock[] | undefined) }));
@@ -88,7 +89,7 @@ export function toRequest(params: AiParams, config: ProviderConfig) {
   if ((params.tools ?? []).some((t) => t.type && t.type !== 'custom') || params.mcp_servers) throw new ProviderError('This needs Claude: it uses tools that run at Anthropic.', { stop: true });
   const system = params.system ? textOf(params.system) : '', format = params.output_config?.format, effort = params.output_config?.effort;
   return {
-    model, [pr.maxTokens!]: params.max_tokens,
+    model, [pr.maxTokens ?? 'max_tokens']: params.max_tokens,
     messages: [...(system ? [{ role: 'system', content: system }] : []), ...params.messages.flatMap(toChat)],
     ...(format ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: strictSchema(format.schema) } } } : {}),
     ...(params.tools?.length ? { tools: params.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })), ...(params.tool_choice?.type === 'none' ? { tool_choice: 'none' } : {}) } : {}),
@@ -114,7 +115,7 @@ export function misfit(s: JsonSchema, v: unknown, at = 'answer'): string {
 
 export function fromResponse(d: ChatResponse, params: AiParams, config: ProviderConfig): AiMessage {
   const choice = d.choices?.[0], m = choice?.message;
-  if (!m) throw new ProviderError('The service answered without a message.');
+  if (!choice || !m) throw new ProviderError('The service answered without a message.');
   const model = modelFor(params.model, config), u = d.usage ?? {}, cached = u.prompt_tokens_details?.cached_tokens ?? 0;
   // Thinking is billed as output; some services count it only in the total.
   const out = Math.max(u.completion_tokens ?? 0, (u.total_tokens ?? 0) - (u.prompt_tokens ?? 0));
@@ -123,7 +124,7 @@ export function fromResponse(d: ChatResponse, params: AiParams, config: Provider
   usage.usd = typeof u.cost === 'number' ? u.cost : pr ? (usage.input_tokens * pr.in + cached * pr.read + out * pr.out) / 1e6 : 0;
   const calls = m.tool_calls ?? [];
   let text = typeof m.content === 'string' ? m.content : '';
-  let stop = choice!.finish_reason === 'length' ? 'max_tokens' : choice!.finish_reason === 'content_filter' || m.refusal ? 'refusal' : calls.length ? 'tool_use' : 'end_turn';
+  let stop = choice.finish_reason === 'length' ? 'max_tokens' : choice.finish_reason === 'content_filter' || m.refusal ? 'refusal' : calls.length ? 'tool_use' : 'end_turn';
   const schema = params.output_config?.format?.schema;
   if (schema && stop === 'end_turn') {
     text = text.replace(/^\s*(?:<think>[\s\S]*?<\/think>)?\s*(?:```(?:json)?\s*)?/, '').replace(/\s*```\s*$/, '');

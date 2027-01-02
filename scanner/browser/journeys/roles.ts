@@ -67,7 +67,12 @@ journey('New jobs never opens over what you type, and never starts on Done (#475
   await page.keyboard.press('Enter');
   assert.equal(await d.isVisible(), true);
   // Space scrolls the list. Measured from its top: a button half under the one in the bar that stays counts as too small.
-  await d.evaluate((e) => e.scrollTo({ top: 0, behavior: 'instant' }));
+  // That scroll is smooth and may begin only after this, so it is at the top once it has stayed there.
+  await d.evaluate((e) => new Promise<void>((done) => {
+    let still = 0;
+    const look = () => { if (e.scrollTop) { still = 0; e.scrollTo({ top: 0, behavior: 'instant' }); } else if (++still > 15) { done(); return; } requestAnimationFrame(look); };
+    look();
+  }));
   await accessible(page, 'New jobs');
   clean(problems);
 });

@@ -42,7 +42,7 @@ test('no test turns a type off, and no journey waits for a time instead of what 
 // or sure() and itemAt() of web/sure.ts instead. `node test/escapes.ts` prints this table as it is now: a number may go
 // down and not up. `bang` is `x!`; `double` is `as unknown as`.
 const AT_MOST: Record<Part, { bang: number; double: number }> = {
-  web: { bang: 491, double: 28 },
+  web: { bang: 6, double: 0 },
   server: { bang: 0, double: 0 },
   extension: { bang: 0, double: 0 },
   tools: { bang: 0, double: 0 },

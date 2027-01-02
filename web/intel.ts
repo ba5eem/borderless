@@ -5,6 +5,7 @@
 
 import { h } from './dom.ts';
 import { createHistory } from './history.ts';
+import { itemAt, sure } from './sure.ts';
 import { createWatchlist } from './watchlist.ts';
 import { createComparePick } from './compare-pick.ts';
 import { createTrends, consistency as steadiness, consistencySection } from './trends.ts';
@@ -69,7 +70,7 @@ export function createIntel(ctx: IntelContext) {
   const skills = later(() => import('./skills.ts').then((m) => m.createSkills({ ...base, watched, history })), rerender);
   const platforms = later(() => import('./platforms-ui.ts').then((m) => m.createPlatforms(base)), rerender);
   let career: CareerPage | null = null, section = '';
-  const profile = later(() => ctx.careerView!(rerender).then((v) => { if (section) v.focusSection(section); return (career = v); }), rerender);
+  const profile = later(() => sure(ctx.careerView, 'the Career view')(rerender).then((v) => { if (section) v.focusSection(section); return (career = v); }), rerender);
   const P: { cat: string; month: string | null; id: string | null } = { cat: 'all', month: null, id: null };
 
   return {
@@ -105,7 +106,7 @@ export function createIntel(ctx: IntelContext) {
      */
     mobile({ tabs: keys = ['watchlist', 'compare', 'trends', 'skills'], tab = M.tab, onTab = null }: { tabs?: IntelView[]; tab?: IntelView; onTab?: ((tab: IntelView) => void) | null } = {}) {
       const tabs = ([['watchlist', 'Changes'], ['compare', 'Compare'], ['trends', 'Trends'], ['skills', 'Skills'], ['platforms', 'Hiring systems'], ['profile', 'Career profile']] as [IntelView, string][]).filter(([k]) => keys.includes(k));
-      M.tab = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
+      [M.tab] = tabs.find(([k]) => k === tab) ?? itemAt(tabs, 0);
       return h('div', { class: 'intel-m' },
         tabs.length > 1 ? h('div', { class: 'segs isub', role: 'group', 'aria-label': 'Views' }, tabs.map(([k, t]) =>
           h('button', { class: 'sg sm' + (M.tab === k ? ' on' : ''), type: 'button', 'aria-pressed': String(M.tab === k), onclick: () => { M.tab = k; onTab?.(k); ctx.rerender(); } }, t))) : null,

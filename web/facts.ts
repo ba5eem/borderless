@@ -5,6 +5,7 @@
 
 import { asksOf } from './asks.ts';
 import { EXCLUDE_SPLIT, NAME_TO, openLine, placeOf, placesIn, REGIONS } from './places.ts';
+import { itemAt } from './sure.ts';
 export { PLACE_WORDS } from './places.ts';
 import type { Employment, JobFacts, RemoteLimit, Salary, Seniority, Workplace } from './types.ts';
 
@@ -29,6 +30,8 @@ const LIMIT_RULES = [
 ];
 // The rules above that say who can apply, rather than where some people are.
 const RULE_FOR_ALL = new Set([1, 3, 4, 6, 7, 8]);
+/** And those that hold beside a "worldwide" somewhere in the text. */
+const OVER_WORLDWIDE = new Set([0, 1, 3, 4, 8]);
 const LOOKS_LIKE_US_PRONOUN = /^us$/;
 
 function sentenceAround(text: string, i: number, len: number) {
@@ -53,18 +56,19 @@ function besideRemote(title: string): string {
 /** The one or more places named in a line, as a limit. */
 function limitIn(line: string, from: 'location' | 'title', quote: string): RemoteLimit | null {
   // "Remote, excluding US" is not limited to the US: only what comes before is a place to be.
-  const parts = line.split(EXCLUDE_SPLIT)[0].split(/[;|/]|\s+or\s+/i).map((s) => s.trim()).filter(Boolean);
+  const parts = itemAt(line.split(EXCLUDE_SPLIT), 0).split(/[;|/]|\s+or\s+/i).map((s) => s.trim()).filter(Boolean);
   const found = new Map<string, 'country' | 'region'>();
   for (const part of parts) for (const p of placesIn(part)) found.set(p.where, p.kind);
-  if (!found.size) return null;
-  return { scope: found.size > 1 ? 'region' : [...found.values()][0], where: [...found.keys()].join(', '), quote, from };
+  const [kind] = found.values();
+  if (!kind) return null;
+  return { scope: found.size > 1 ? 'region' : kind, where: [...found.keys()].join(', '), quote, from };
 }
 
 /**
  * Whether a remote role is limited to a place, and the words that say so:
  * { scope: 'country' | 'region', where, quote, from: 'location' | 'title' | 'description' } or null.
  */
-export function remoteLimit({ title = '', location = '', workplace = null, description = '' }: PostingWords = {}): RemoteLimit | null {
+export function remoteLimit({ title = '', location = '', description = '' }: PostingWords = {}): RemoteLimit | null {
   const loc = String(location || '').trim();
   const desc = String(description || '');
   const open = openLine(loc);
@@ -81,15 +85,15 @@ export function remoteLimit({ title = '', location = '', workplace = null, descr
   if (desc) {
     if (WORLDWIDE.test(desc) && !/\b(?:not|isn't|is not)\s+(?:open\s+)?(?:worldwide|globally)\b/i.test(desc)) {
       // Says worldwide somewhere; still trust an explicit "must be located in" over it.
-      if (![0, 1, 3, 4, 8].some((i) => LIMIT_RULES[i].test(desc))) return null;
+      if (!LIMIT_RULES.some((re, i) => OVER_WORLDWIDE.has(i) && re.test(desc))) return null;
     }
     for (const [i, re] of LIMIT_RULES.entries()) {
       // A location line that says worldwide is only overruled by words that set a rule, not by
       // "candidates based in the US are paid…" (#370).
       if (open && !RULE_FOR_ALL.has(i)) continue;
       const m = re.exec(desc);
-      if (!m) continue;
-      const word = m[1];
+      const word = m?.[1];
+      if (!m || !word) continue;
       if (LOOKS_LIKE_US_PRONOUN.test(word.toLowerCase()) && !/^(US|U\.S\.)$/.test(word)) continue;
       const p = placeOf(word);
       if (!p) continue;
@@ -125,7 +129,7 @@ export function yearsAsked(text: string | null | undefined): number | null {
       const after = t.slice(g.lastIndex, g.lastIndex + 30);
       if (NOT_EXPERIENCE_AFTER.test(after)) continue;
       if (/^(?:over|more than)/i.test(m[0]) && NOT_EXPERIENCE_BEFORE.test(t.slice(Math.max(0, m.index - 20), m.index)) && !/^\s*(?:of\s+)?(?:[a-z/,-]+\s+){0,5}?experience/i.test(after)) continue;
-      const n = toNum(m[1]);
+      const n = toNum(m[1] ?? '');
       if (n && n <= 20 && (best === null || n < best)) best = n;
     }
     if (best !== null) break;
@@ -181,7 +185,8 @@ const PAY = /\b(?:salar(?:y|ies)|pay|paid|compensation|remuneration|wages?|base|
 const EXTRA = /\b(?:bonus(?:es)?|stipend|allowance|equity|stock|rsus?|referral|reimbursement|commission)\b/i;
 const last = (re: RegExp, t: string) => [...t.matchAll(re)].at(-1)?.index ?? -1;
 
-function amount(s: string, k?: string) {
+function amount(s = '', k?: string) {
+  if (!s) return null;
   // 60.000,00 and 60,000.00: the cents go.
   let v = s.replace(/\s/g, '').replace(/^(\d{1,3}(?:[,.]\d{3})+)[.,]\d{2}$/, '$1');
   // 120,000 or 120.000 are thousands; 12.5 is a decimal.
@@ -197,9 +202,9 @@ export function salaryOf(text: string | null | undefined): Salary | null {
   // A long run of spaces after an amount would be tried from each of its places (#489).
   const t = String(text || '').replace(/\s+/g, (x) => (x.includes('\n') ? '\n' : ' '));
   for (const m of t.matchAll(SALARY_RE)) {
-    const g = m.groups!, end = m.index + m[0].length, after = t.slice(end, end + 60).split(/\n|[.!?](?:\s|$)/)[0];
-    const before = t.slice(Math.max(0, m.index - 120), m.index).split(/\n|[.!?;](?:\s|$)/).at(-1)!;
-    if (g.sep.toLowerCase() === 'and' && !/\bbetween\s*$/i.test(before)) continue;
+    const g = m.groups ?? {}, end = m.index + m[0].length, after = itemAt(t.slice(end, end + 60).split(/\n|[.!?](?:\s|$)/), 0);
+    const before = t.slice(Math.max(0, m.index - 120), m.index).split(/\n|[.!?;](?:\s|$)/).at(-1) ?? '';
+    if (g.sep?.toLowerCase() === 'and' && !/\bbetween\s*$/i.test(before)) continue;
     // "$10 - $20 million", "$50-100M".
     if (/^\s*\+?\s*(?:millions?|billions?|trillions?|mm?|mn|mio|bn?|crores?|lakhs?)\b/i.test(after)) continue;
     const pay = last(PAY, before), other = last(NOT_PAY, before);
@@ -244,7 +249,7 @@ export function jobFacts({ title = '', location = '', workplace = null, descript
     years: yearsAsked(text),
     seniority: seniorityOf(title),
     salary: salaryOf(text),
-    type: employmentOf(text, title!),
+    type: employmentOf(text, title ?? ''),
     limit: remoteLimit({ title, location, workplace, description: text }),
     asks: asksOf(text),
   };

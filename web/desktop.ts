@@ -131,7 +131,7 @@ function drawSearch() {
   keepFocus([headerEl, noteEl, topEl, mainEl, asideEl], () => {
     const list = filtered(), before = S.sel;
     openShown(list);
-    renderHeader(list);
+    renderHeader();
     renderNote(list);
     if (charted && !(list.length === charted.length && list.every((c, i) => c === charted?.[i]))) renderCharts(list);
     renderMain(list);
@@ -143,7 +143,7 @@ function drawSearch() {
 function drawPage() {
   const list = filtered();
   openShown(list);
-  renderHeader(list);
+  renderHeader();
   renderNote(list);
   renderCharts(list);
   need('nav').render();

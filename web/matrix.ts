@@ -47,14 +47,14 @@ export function matrix(list: Company[]) {
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
     const none = nothing(c), glow = none ? null : postedGlow(c);
     return h('tr', { 'data-co': c.id, class: (none ? 'none ' : '') + (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + (glow ? glow.cls + ' ' : '') + statusCls(c), title: none ?? glow?.tip, onclick: (e: MouseEvent & { target: Element }) => { if (!e.target.closest('button, a')) select(c.id); } },
-      h('th', { scope: 'row' }, h('button', { class: 'rn', 'data-co-open': '', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status!]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. ${none ? `${none} ` : ''}Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), flagEl(c.hq))),
+      h('th', { scope: 'row' }, h('button', { class: 'rn', 'data-co-open': '', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status ?? '']?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. ${none ? `${none} ` : ''}Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), flagEl(c.hq))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
       h('td', { class: 'c', title: !stack().length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
       effortCell(c),
       P.months.map((ym, i) => {
-        if (!c.months) return h('td', { class: 'mc', title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
-        const n = c.monthTotals![i];
+        const n = c.months ? c.monthTotals?.[i] : undefined;
+        if (n === undefined) return h('td', { class: 'mc', title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
         return h('td', { class: 'mc', title: `${monLabel(ym)}: ${n} role${n === 1 ? '' : 's'} posted (by the board's date; estimated from "posted N days ago" or the day first seen when it gives none)` + (ym < tm ? ` (only roles still open on ${P.trackingSince ? fmtDay(P.trackingSince) : 'the first scan'})` : '') },
           h('span', { class: 'hc r' + bucket(n) }));
       }),

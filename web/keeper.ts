@@ -28,6 +28,8 @@ function mark(key: string, t: Trouble | null) {
 }
 
 const WAITS = [2_000, 5_000, 15_000, 60_000];
+/** How long before the next try, after `tries` that failed. The last wait goes on. */
+const waitOf = (waits: number[], tries: number) => waits[tries] ?? waits.at(-1) ?? 0;
 /** A store that gives no answer for this long is trouble as well. What it answers later still counts. */
 const SLOW_MS = 10_000;
 /** A timer that does not keep a test running. */
@@ -125,14 +127,14 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
   }
   let ready = false, dirty = false, asked = 0, tries = 0, reading: Promise<void> | null = null, queued: Promise<unknown> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const again = () => { clearTimeout(timer!); timer = null; return ready ? (dirty ? save() : undefined) : load(); };
+  const again = () => { clearTimeout(timer ?? undefined); timer = null; return ready ? (dirty ? save() : undefined) : load(); };
   function failed(err: unknown, t: 'read' | 'write') {
     // Another tab erased or restored everything: this one is about to reload, and its copy must not go back.
     if (store.isReset(err)) return;
-    if (!timer) timer = later(again, waits[Math.min(tries++, waits.length - 1)]);
+    if (!timer) timer = later(again, waitOf(waits, tries++));
     mark(key, t);
   }
-  const worked = () => { clearTimeout(timer!); timer = null; tries = 0; mark(key, null); };
+  const worked = () => { clearTimeout(timer ?? undefined); timer = null; tries = 0; mark(key, null); };
   async function slow<T>(t: 'read' | 'write', p: Promise<T>): Promise<T> {
     const s = later(() => mark(key, t), SLOW_MS);
     try { return await p; } finally { clearTimeout(s); }
@@ -157,12 +159,13 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
   async function save(): Promise<unknown> {
     dirty = true;
     if (reading) return (queued ??= reading.then(() => { queued = null; return ready && dirty ? save() : undefined; }));
-    if (!ready) return; // the next read that works writes it
+    if (!ready) return undefined; // the next read that works writes it
     if (typeof indexedDB === 'undefined') return mark(key, 'none');
     const n = ++asked;
     try { await slow('write', mergeIn()); } catch (err) { return failed(err, 'write'); }
     if (n === asked) { dirty = false; worked(); }
     stored?.();
+    return undefined;
   }
   retries.add(again);
   return {
@@ -175,7 +178,8 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
 }
 
 /** What is still to be written for each key, oldest first, and when it is tried again. */
-const queues = new Map<string, { todo: (() => Promise<unknown>)[]; busy: Promise<void> | null; timer: ReturnType<typeof setTimeout> | null; tries: number }>();
+interface Queue { todo: (() => Promise<unknown>)[]; busy: Promise<void> | null; timer: ReturnType<typeof setTimeout> | null; tries: number }
+const queues = new Map<string, Queue>();
 /**
  * A write for what is kept outside a keeper (chats, habits, layout, Quick apply, ...): when it fails the page says so
  * and it is tried again, before later ones for the same key (#459). Settles after the first try and never rejects.
@@ -183,20 +187,18 @@ const queues = new Map<string, { todo: (() => Promise<unknown>)[]; busy: Promise
  * store.update to what is stored then, and each one counts.
  */
 export function keep(key: string, write: () => Promise<unknown>, { whole = false, waits = WAITS } = {}): Promise<void> {
-  let q = queues.get(key)!;
-  const first = !q;
-  if (first) queues.set(key, q = { todo: [], busy: null, timer: null, tries: 0 });
+  const had = queues.get(key), first = !had, q: Queue = had ?? { todo: [], busy: null, timer: null, tries: 0 };
+  if (first) queues.set(key, q);
   if (typeof indexedDB === 'undefined') { mark(key, 'none'); return Promise.resolve(); }
   const run = (): Promise<void> => (q.busy ??= (async () => {
-    clearTimeout(q.timer!); q.timer = null;
-    while (q.todo.length) {
-      const next = q.todo[0];
+    clearTimeout(q.timer ?? undefined); q.timer = null;
+    for (let next = q.todo[0]; next; next = q.todo[0]) {
       try { await next(); } catch (err) {
         // Erased or restored in another tab: this one is about to reload, and its changes must not go back.
         if (store.isReset(err)) { q.todo = []; return; }
         // The change itself is wrong, not the store: trying again would hold up the others for ever.
         if (store.isBadChange(err)) { console.error(err); q.todo.shift(); continue; }
-        q.timer = later(run, waits[Math.min(q.tries++, waits.length - 1)]);
+        q.timer = later(run, waitOf(waits, q.tries++));
         mark(key, 'write');
         return;
       }

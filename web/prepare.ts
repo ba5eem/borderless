@@ -39,12 +39,12 @@ export function prepIdeas(c: PrepCompany, d: CompanyDetail | null | undefined, p
   for (const j of open) for (const k of j.cats ?? []) count[k] = (count[k] ?? 0) + 1;
   for (const [k, n] of Object.entries<number>(open.length ? {} : c.cats ?? {})) count[k] = n;
   // What you look for first, else what it hires for most.
-  const cats = Object.keys(count).sort((a, b) => ((wanted.has(b) as unknown as number) - (wanted.has(a) as unknown as number)) || count[b] - count[a]);
+  const cats = Object.keys(count).sort((a, b) => Number(wanted.has(b)) - Number(wanted.has(a)) || (count[b] ?? 0) - (count[a] ?? 0));
   const top = cats[0] ?? [...wanted][0] ?? null;
 
   const stack = (profile?.stack ?? []).map((x) => String(x).toLowerCase());
   const asked = new Map<string, number>(); // skill label → roles naming it in the title
-  for (const j of open) for (const [k] of skillsIn(j.title)) { const l = SKILL_BY_KEY.get(k)!.label; asked.set(l, (asked.get(l) ?? 0) + 1); }
+  for (const j of open) for (const [k] of skillsIn(j.title)) { const l = SKILL_BY_KEY.get(k)?.label; if (l) asked.set(l, (asked.get(l) ?? 0) + 1); }
   for (const t of c.tech ?? []) if (![...asked.keys()].some((l) => l.toLowerCase() === t.toLowerCase())) asked.set(t, 0);
   const mineHas = (l: string) => stack.some((s) => s === l.toLowerCase() || l.toLowerCase().replace(/\.js$/, '') === s.replace(/\.?js$/, ''));
   const names = [...asked.keys()];
@@ -73,17 +73,18 @@ export function prepareBlock(c: PrepCompany, d: CompanyDetail | null | undefined
   const out = h('div', { class: 'prep-ai', 'aria-live': 'polite' });
   const list = (rows: Pick<Idea, 'title' | 'text' | 'url' | 'link'>[]) => h('ul', { class: 'prep' }, rows.map((x) => h('li', null, h('strong', null, x.title), h('span', null, ' ', x.text), x.url ? [' ', ext(x.url, `${x.link} ↗`)] : null)));
   const show = (r: EmployerIdeas) => out.replaceChildren(h('div', { class: 'lbl' }, `From ${aiName()}`), list(r.ideas), h('p', { class: 'mut note' }, `Written by ${aiName()} from this company’s open roles, news titles and your profile · $${r.usd.toFixed(4)}. Check any fact before you use it.`));
-  if (cache.has(c.id)) show(cache.get(c.id)!);
-  const btn = getKey() ? h('button', { class: 'sg sm', type: 'button', title: `Sends this company’s role titles, stack and news titles with your profile to ${sentTo()}, with your own key (about $0.01)`, onclick: async () => {
-    const key = getKey(); // read once: it can go while the answer is on its way (#315)
+  const have = cache.get(c.id);
+  if (have) show(have);
+  const btn = getKey() && profile ? h('button', { class: 'sg sm', type: 'button', title: `Sends this company’s role titles, stack and news titles with your profile to ${sentTo()}, with your own key (about $0.01)`, onclick: async (e: Event & { currentTarget: HTMLButtonElement }) => {
+    const it = e.currentTarget, key = getKey(); // read once: it can go while the answer is on its way (#315)
     if (!key) { out.replaceChildren(h('p', { class: 'mut' }, 'Add your AI key first: ☰ More → ✦ AI.')); return; }
-    btn!.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Thinking about it…'));
+    it.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Thinking about it…'));
     const claude = await import('./claude.ts');
     try {
-      const r = await claude.prepareIdeas(await claude.makeClient(key), profile!, { company: c.name, roles: (d?.open ?? []).slice(0, 40).map((j) => j.title), stack: c.tech ?? [], news: (d?.news ?? []).slice(0, 5).map((n) => n.title) });
+      const r = await claude.prepareIdeas(await claude.makeClient(key), profile, { company: c.name, roles: (d?.open ?? []).slice(0, 40).map((j) => j.title), stack: c.tech ?? [], news: (d?.news ?? []).slice(0, 5).map((n) => n.title) });
       addSpend(r.usd);
       cache.set(c.id, r); show(r);
-    } catch (err) { if ((err as PaidError | undefined)?.usd) addSpend((err as PaidError).usd!); out.replaceChildren(h('p', { class: 'mut' }, redact((await claude.describeError(err)).text, [key]))); } finally { btn!.disabled = false; }
+    } catch (err) { const usd = (err as PaidError | undefined)?.usd; if (usd) addSpend(usd); out.replaceChildren(h('p', { class: 'mut' }, redact((await claude.describeError(err)).text, [key]))); } finally { it.disabled = false; }
   } }, `✦ Ideas from ${aiName()}`) : null;
   return h('div', null, list(ideas), btn, out);
 }

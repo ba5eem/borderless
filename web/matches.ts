@@ -94,8 +94,8 @@ export function createMatches(ctx: MatchesContext) {
   }
   /** Everything the view shows, for your filters as they are, or null until the roles are here. */
   function results() {
-    const A = ctx.state();
-    if (!A.open) return null;
+    const A = ctx.state(), { open } = A;
+    if (!open) return null;
     // At the companies the filters show. An employer you hid is in no list of them, but Show hidden brings its roles back (#362).
     const at = new Set(ctx.shown().map((c) => c.id)), here = (id: string) => at.has(id) || isAway(id);
     const candidates = A.candidates.filter((p) => p.companies.some(here));
@@ -127,7 +127,7 @@ export function createMatches(ctx: MatchesContext) {
     // Roles Claude read from careers pages: no fit score (no description), shown if open to you.
     const pages: PageRow[] = [];
     for (const [key, v] of A.pages) {
-      const [company, hash] = key.split(':');
+      const [company = '', hash] = key.split(':');
       if (A.currentPageHash?.(company) !== hash || !here(company)) continue;
       for (const r of v.roles) {
         if (eligibility(r, A.profile) === 'no' || !where.keep({ label: r, location: r.location ?? '', workplace: null })) continue;
@@ -136,7 +136,7 @@ export function createMatches(ctx: MatchesContext) {
         pages.push({ r, company, url: v.url, model: v.model });
       }
     }
-    return { A, rows, tier, counts, hidden, where: where.hidden, order, candidates, checked, scored, pages };
+    return { A, open, rows, tier, counts, hidden, where: where.hidden, order, candidates, checked, scored, pages };
   }
   /** Changes what is shown: from the top of the list again, and a cost that was shown is for other roles now. */
   function pick(patch: Partial<MatchesPick>) { Object.assign(M, { lim: 60, preview: null }, patch); ctx.onChange(); }
@@ -152,7 +152,7 @@ export function createMatches(ctx: MatchesContext) {
   function stateChip({ state, fit, old }: Row) {
     const [name, tip] = STATES[state];
     if (fit) return h('span', { class: `score big s${state === 'good' ? 'hi' : state === 'ok' ? 'mid' : 'lo'}`, title: `${name}: ${fit.verdict} · scored by ${fit.model}${fit.at ? ' on ' + fmtDay(fit.at) : ''}` }, fit.score);
-    if (state === 'stale') return h('span', { class: 'score big st-stale', title: `${name}: ${old!.fit.score} was given before ${STALE_WHY[old!.why]}. ${tip}.` }, old!.fit.score);
+    if (state === 'stale' && old) return h('span', { class: 'score big st-stale', title: `${name}: ${old.fit.score} was given before ${STALE_WHY[old.why]}. ${tip}.` }, old.fit.score);
     return h('span', { class: `score big st-${state}`, title: `${name}. ${tip}.` }, state === 'ineligible' ? '✕' : state === 'unknown' ? '?' : '–');
   }
 
@@ -177,14 +177,14 @@ export function createMatches(ctx: MatchesContext) {
       line('Posting', 'Facts read from the posting itself, no AI', facts.known.length ? facts.known.join(' · ') : 'Nothing read yet.',
         facts.missing.length ? h('span', { class: 'mut' }, ` · Not stated: ${facts.missing.join(', ')}`) : null, !facts.loaded ? h('span', { class: 'mut' }, ' · loading…') : null),
       line('You asked', 'From your ⚙ Preferences: role types, title words, skills and stack', prefs.join(' · '), ' ',
-        ctx.openPrefs ? h('button', { class: 'lk sm', type: 'button', onclick: () => ctx.openPrefs!() }, 'Edit in Preferences') : null),
+        ctx.openPrefs ? h('button', { class: 'lk sm', type: 'button', onclick: () => ctx.openPrefs?.() }, 'Edit in Preferences') : null),
       order ? line('Close to you', 'Worked out in this browser from the title, your profile and your main résumé. No key, nothing sent.', ...[closeLine(order.get(p.id))].flat()) : null,
       line('AI', 'Model judgment: the AI’s reading of the posting against your profile. An opinion, not a fact.', ...[model].flat()));
   }
 
   function item(r: Row, A: MatchesState) {
     const { p, label, fit, state } = r;
-    const hid = isHid(p), gone = p.companies.some(isAway); // an employer you hid (#362)
+    const [employer] = p.companies, hid = isHid(p), gone = p.companies.some(isAway); // an employer you hid (#362)
     const fr = freshClass({ firstSeen: p.firstSeen });
     const job = jobFrom(p, { companyName: p.companies.map(ctx.companyName).join(' / ') });
     const ap = ctx.tracker.isApplied(job);
@@ -195,11 +195,11 @@ export function createMatches(ctx: MatchesContext) {
       stateChip(r),
       h('div', { class: 'mb' },
         h('div', { class: 'mt', 'data-job-title': p.title, title: fr.tip }, h('a', { href: `/api/postings/${p.id}`, class: 'jl fresh-t', onclick: (ev: MouseEvent) => { ev.preventDefault(); ctx.tracker.open(job, 'read'); ctx.openPosting(p.id); } }, p.title),
-          ' ', h('button', { class: 'co', onclick: () => ctx.selectCompany(p.companies[0]) }, p.companies.map(ctx.companyName).join(' / ')),
+          ' ', h('button', { class: 'co', onclick: () => { if (employer) ctx.selectCompany(employer); } }, p.companies.map(ctx.companyName).join(' / ')),
           ' ', h('span', { class: `stk k-${state}`, title: STATES[state][1] }, STATES[state][0]),
           isNew(p, A) ? h('span', { class: 'st new' }, 'new') : null),
         h('div', { class: 'meta mut' }, label ? ctx.whereBadge(label, p) : textBadge(p, A.profile), ' ', p.location ?? '',
-          h('span', { class: 'm', title: fr.tip }, ` · seen ${fmtDay(p.firstSeen)} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, p.companies[0], { exceptKey: String(p.id) })),
+          h('span', { class: 'm', title: fr.tip }, ` · seen ${fmtDay(p.firstSeen)} · ${ageText(fr.age)}`), ' ', appliedBefore(ctx.tracker, employer, { exceptKey: String(p.id) })),
         b ? factChips(b.facts, { profile: A.profile, platform: b.platform }) : null,
         fit ? [h('div', { class: 'sum' }, fit.summary), h('div', { class: 'pc' }, fit.strengths.map((s) => h('span', { class: 'pro' }, '+ ', s)), fit.gaps.map((s) => h('span', { class: 'con' }, '− ', s)))] : null,
         conflicts.map((c) => h('div', { class: 'conflict', role: 'note' }, '⚠ ', c.text, ' ', h('span', { class: 'mut' }, c.source), ' ',
@@ -214,7 +214,7 @@ export function createMatches(ctx: MatchesContext) {
   // The badge of a role no one has checked: read from the location line, drawn dashed.
   function textBadge(p: OpenRole, profile: Profile) {
     const l = textLabel(p), w = whereReason(null, profile, p);
-    const t = l.scope === 'worldwide' ? 'Worldwide' : l.scope === 'unclear' ? 'Location not stated' : l.scope === 'onsite_or_hybrid' ? 'Office' : l.regions!.join(', '); // textLabel names them for every other scope
+    const t = l.scope === 'worldwide' ? 'Worldwide' : l.scope === 'unclear' ? 'Location not stated' : l.scope === 'onsite_or_hybrid' ? 'Office' : l.regions?.join(', ') ?? l.scope.replace(/_/g, ' '); // textLabel names them for every other scope
     return h('span', { class: `where e-${w.e} txt`, title: `${w.text}\n${w.evidence}\n${w.srcText}` }, t.length > 48 ? t.slice(0, 46) + '…' : t);
   }
 
@@ -232,18 +232,18 @@ export function createMatches(ctx: MatchesContext) {
         pl.needLabel.length ? `${num(pl.needLabel.length)} location checks with ${pl.models.labels}, ` : '',
         `about ${num(pl.fitGuess)} fit scores with ${pl.models.fits} · `, h('strong', null, costText(pl)),
         h('span', { class: 'mut' }, `. Sent to ${sentTo()} with your key: each posting’s text and your profile. Nothing goes to Borderless.`)),
-      h('button', { class: 'sg sm on', type: 'button', onclick: () => { const p = M.preview; M.preview = null; ctx.runPlan(p!); } }, 'Score them'),
+      h('button', { class: 'sg sm on', type: 'button', onclick: () => { const p = M.preview; M.preview = null; if (p) ctx.runPlan(p); } }, 'Score them'),
       h('button', { class: 'sg sm', type: 'button', onclick: () => { M.preview = null; ctx.onChange(); } }, 'Cancel'));
   }
 
   function view() {
     const x = results();
     if (!x) return [h('p', { class: 'empty' }, 'Loading roles…')];
-    const { A, rows, tier, counts, hidden, order, candidates, checked } = x;
+    const { A, open, rows, tier, counts, hidden, order, candidates, checked } = x, { closeness } = ctx;
     const seg = (opts: [tier: Tier, text: string, tip?: string][]) => h('span', { class: 'segs' }, opts.map(([v, t, tip]) => h('button', { class: 'sg sm' + (!M.state && tier === v ? ' on' : ''), title: tip, 'aria-pressed': String(!M.state && tier === v), onclick: () => pick({ tier: v, state: null }) }, t)));
     const tog = (key: 'showInel' | 'newOnly' | 'hideApplied' | 'showHidden', t: string) => h('button', { class: 'sg sm' + (M[key] ? ' on' : ''), 'aria-pressed': String(M[key]), onclick: () => pick({ [key]: !M[key] }) }, t);
-    const legend = h('div', { class: 'mstates', role: 'group', 'aria-label': 'Show one state' }, (Object.entries(STATES) as [MatchState, string[]][]).map(([k, [name, tip]]) => counts[k]
-      ? h('button', { class: `stk k-${k}` + (M.state === k ? ' on' : ''), type: 'button', 'aria-pressed': String(M.state === k), title: `${tip}. Click to show only these.`, onclick: () => pick({ state: M.state === k ? null : k }) }, `${name} · ${num(counts[k]!)}`) : null));
+    const legend = h('div', { class: 'mstates', role: 'group', 'aria-label': 'Show one state' }, (Object.entries(STATES) as [MatchState, string[]][]).map(([k, [name, tip]]) => { const n = counts[k]; return n
+      ? h('button', { class: `stk k-${k}` + (M.state === k ? ' on' : ''), type: 'button', 'aria-pressed': String(M.state === k), title: `${tip}. Click to show only these.`, onclick: () => pick({ state: M.state === k ? null : k }) }, `${name} · ${num(n)}`) : null; }));
     // Links and facts for the rows on screen (links.ts).
     const ids = rows.slice(0, M.lim).map((r) => r.p.id).filter((id) => !briefOf(id));
     if (ids.length) loadBriefs(ids).catch(() => {});
@@ -256,12 +256,12 @@ export function createMatches(ctx: MatchesContext) {
 
     return [
       head = h('div', { class: 'mhead' },
-        h('div', null, h('strong', null, `${num(rows.length)} roles`), h('span', { class: 'mut' }, ` · ${num(A.open!.length)} open → ${num(A.candidates.length)} pass your title filters${few} → ${num(checked)} location-checked → ${ctx.summary()}`)),
+        h('div', null, h('strong', null, `${num(rows.length)} roles`), h('span', { class: 'mut' }, ` · ${num(open.length)} open → ${num(A.candidates.length)} pass your title filters${few} → ${num(checked)} location-checked → ${ctx.summary()}`)),
         h('div', { class: 'mctl' }, seg([['all', 'Everything', 'Every role that passes your title filters, scored or not'], ['scored', 'Scored', 'Only roles with a current score'], ['ok', '60+'], ['good', '80+']]),
           tog('showInel', 'Not open to you'), tog('newOnly', 'New since last visit'), tog('hideApplied', 'Hide applied'), tog('showHidden', 'Show hidden'), ageSelect(M.age, (v) => pick({ age: v })))),
       h('div', { class: 'mhead2 opp-where' }, whereControl(A.profile, (patch: Partial<Profile>) => ctx.updateProfile(patch), x.where), whereNote(A.profile, x.where) ? h('span', { class: 'mut' }, ' ', whereNote(A.profile, x.where)) : null),
-      ctx.closeness ? h('div', { class: 'mhead2 mclose' }, h('button', { class: 'sg sm' + (ctx.closeness.on ? ' on' : ''), type: 'button', 'aria-pressed': String(ctx.closeness.on), title: 'Compares each title with your profile and main résumé, by its words and by what it means. In this browser, no key. Downloads 4 MB the first time.', onclick: () => ctx.closeness!.set(!ctx.closeness!.on).then(() => ctx.updateProfile({})) }, '≈ Closest to you first'),
-        h('span', { class: 'mut', role: 'status' }, !ctx.closeness.on ? ' Orders roles by what they are about, not only their words. Runs in this browser.' : order ? ' By your profile and main résumé. A score, where there is one, still comes first.' : ctx.closeness.error ? ` ${ctx.closeness.error}` : ' Comparing…')) : null,
+      closeness ? h('div', { class: 'mhead2 mclose' }, h('button', { class: 'sg sm' + (closeness.on ? ' on' : ''), type: 'button', 'aria-pressed': String(closeness.on), title: 'Compares each title with your profile and main résumé, by its words and by what it means. In this browser, no key. Downloads 4 MB the first time.', onclick: () => closeness.set(!closeness.on).then(() => ctx.updateProfile({})) }, '≈ Closest to you first'),
+        h('span', { class: 'mut', role: 'status' }, !closeness.on ? ' Orders roles by what they are about, not only their words. Runs in this browser.' : order ? ' By your profile and main résumé. A score, where there is one, still comes first.' : closeness.error ? ` ${closeness.error}` : ' Comparing…')) : null,
       h('div', { class: 'mhead2' }, legend, scorePanel(rows, A)),
       rows.length ? rows.slice(0, M.lim).map((r) => item(r, A)) : h('p', { class: 'empty' }, candidates.length ? 'No roles match these filters. Try “Everything”.' : A.candidates.length ? 'No roles that pass your title filters at the companies shown. Your company filters leave them out.' : 'No open roles pass your title filters. Change them in ✦ Settings, or search every role in Opportunities.'),
       rows.length > M.lim ? h('button', { class: 'sg more', onclick: () => { M.lim += 60; ctx.onChange(); } }, `Show 60 more of ${num(rows.length - M.lim)}`) : null,

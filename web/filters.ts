@@ -6,6 +6,7 @@ import { categoriesOf, CATEGORIES } from './categories.ts';
 import { remoteLimit } from './facts.ts';
 import { EXCLUDE_SPLIT, openLine, placesNamed, regionKeys, regionsFor } from './places.ts';
 import { citizenOf, countryNames, isUSCitizen, unsuited } from './seeker.ts';
+import { itemAt } from './sure.ts';
 import type { Eligible, PlacedJob, Profile, Reach, SomeProfile, Where, WorldwideLabel } from './types.ts';
 
 export { regionsFor };
@@ -52,7 +53,7 @@ const clean = (list: string[]) => [...new Set(list)].filter((m) => m && !BROAD.h
 function basedIn(profile: P) {
   const lives = norm(profile?.livesIn).trim();
   // Under every name a posting may use: "excluding US" is about someone in the United States (#359).
-  const at = citizenOf({ citizenship: lives }), c = at.length === 1 ? at[0] : lives;
+  const at = citizenOf({ citizenship: lives }), c = (at.length === 1 && at[0]) || lives;
   return clean([lives, ...countryNames(c), ...regionsFor(c), ...(profile?.regions ?? []).map((r) => norm(r).trim())]);
 }
 /** Where you can be hired from: the countries you are a citizen of and where you are (#255). */
@@ -80,7 +81,7 @@ export function passesCodeFilter(p: PlacedJob & { title: string }, profile: Some
   const inc = words(profile.include ?? []), exc = words(profile.exclude ?? []);
   const cats = profile.categories ?? [];
   if (cats.length) {
-    const mine = categoriesOf(p.title).map((i) => CATEGORIES[i].key);
+    const mine = categoriesOf(p.title).map((i) => itemAt(CATEGORIES, i).key);
     if (!mine.some((k) => cats.includes(k))) return false;
   }
   if (inc.length && !inc.some((w) => has(title, w))) return false;
@@ -94,7 +95,7 @@ export function passesCodeFilter(p: PlacedJob & { title: string }, profile: Some
 
 const OPEN_WORDS = /\b(worldwide|anywhere|global(?:ly)?|international|all countries|any country)\b/i;
 /** An exclusion with no place before it ("Remote, excluding US") leaves every other place open (#359). */
-const openBefore = (inc: string | undefined) => !/[a-z]/i.test(inc ?? '') || OPEN_WORDS.test(inc!);
+const openBefore = (inc: string) => !/[a-z]/i.test(inc) || OPEN_WORDS.test(inc);
 const AMBIGUOUS_REV = new Set(['pacific', 'atlantic', 'north', 'south', 'east', 'west', 'central']);
 const OTHER_SCOPES = new Set<string>(['worldwide', 'unclear', 'onsite_or_hybrid']);
 
@@ -137,12 +138,13 @@ function placeJudge(profile: P) {
     const found = new Set<Judged>();
     for (const r of places) {
       if (!EXCLUDE_SPLIT.test(r)) { found.add(one(r)); continue; }
-      const [inc, exc] = r.split(EXCLUDE_SPLIT);
+      const [inc = '', exc] = r.split(EXCLUDE_SPLIT);
       // "US, except California" leaves the US in: only whole countries and regions rule you out.
       if (exc && within(norm(exc), out, placesNamed(capsUS(exc), { whole: true }))) return 'elsewhere';
       found.add(openBefore(inc) ? 'open' : one(inc));
     }
-    if (found.size === 1) return [...found][0];
+    const [first] = found;
+    if (first && found.size === 1) return first;
     return (['here', 'passport', 'us', 'unknown'] as const).find((k) => found.has(k)) ?? 'elsewhere';
   };
 }
@@ -178,6 +180,8 @@ function judge(l: WorldwideLabel, job: PlacedJob | null | undefined, profile: P)
  * Facts about the job come from the label and, where the role itself is given, the limit read from its
  * text (job.limit); the person's side comes from the profile. What is not known is a maybe.
  */
+export function eligibility(label: WorldwideLabel, profile: P, job?: PlacedJob | null): Eligible;
+export function eligibility(label: WorldwideLabel | null | undefined, profile: P, job?: PlacedJob | null): Eligible | null;
 export function eligibility(label: WorldwideLabel | null | undefined, profile: P, job: PlacedJob | null = null): Eligible | null {
   if (!label) return null;
   if (label.scope === 'onsite_or_hybrid') return 'no';

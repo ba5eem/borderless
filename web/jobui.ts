@@ -7,6 +7,7 @@ import { h, safeUrl, fmtDay } from './dom.ts';
 import { AGE_NAME, AGE_TIP, AGES } from './age.ts';
 import { limitOf, limitText } from './avoid.ts';
 import { SENIORITY_LABEL, EMPLOYMENT_LABEL, salaryText } from './facts.ts';
+import { sure } from './sure.ts';
 import { OUTCOMES, REJECT_WHY, durText, agoText, eventsOf, outcomePick, outcomeText } from './tracker.ts';
 import { reportButton } from './report-button.ts';
 import { eligibility, placesOf } from './filters.ts';
@@ -89,7 +90,7 @@ const fromFirstSeen = (j: Dated) => j.postedSource === 'first_seen' || !(j.poste
 export function freshClass(j: Dated, now?: number): Freshness {
   const a = ageDays(j, now);
   if (a === null) return { cls: 'f5', tip: 'No posted date', age: null };
-  const [, cls, tip] = FRESH_STEPS.find(([max]) => a < max)!;
+  const [, cls, tip] = sure(FRESH_STEPS.find(([max]) => a < max), 'how new a posting is');
   return { cls, tip: fromFirstSeen(j) ? tip.replace(/^Posted/, 'First seen') : tip, age: a };
 }
 
@@ -155,14 +156,13 @@ export function workplaceOf(j: Pick<Job, 'workplace' | 'location'> | null | unde
 export const isRemoteRole = (j: Pick<Job, 'workplace' | 'location'> | null | undefined) => { const w = workplaceOf(j); return w !== 'hybrid' && w !== 'onsite'; };
 
 // ---------- remote limits (issue #83) ----------
-const norm = (s: unknown) => String(s || '').toLowerCase().trim();
 /**
  * Whether a limit still lets you apply, from your ✦ profile: yes, maybe or no. Maybe is a country you are a citizen of
  * but do not live in, US work rights from abroad, or no country set yet: then nothing is ruled out by place (#129).
  */
 export function limitFits(limit: Pick<RemoteLimit, 'where'> | null | undefined, profile: SomeProfile | null | undefined): Eligible {
   // By the same rules as the Where filter and the "open to you" chip (#450, #458).
-  return limit ? eligibility({ scope: 'unclear' }, profile, { limit })! : 'yes';
+  return limit ? eligibility({ scope: 'unclear' }, profile, { limit }) : 'yes';
 }
 
 // ---------- tags (issue #82) ----------
@@ -257,7 +257,7 @@ export const customizeResume = (job: Job) => customizer?.(job);
 let quick: ((job: Job) => unknown) | null = null;
 export const setQuickApply = (fn: typeof quick) => { quick = fn; };
 /** ⚡ Quick apply for one job: walks through the résumé, what the form asks and sending it. */
-export const quickApplyBtn = (job: Job, cls = 'jb quick') => (quick ? h('button', { class: cls, type: 'button', title: 'Step by step: a résumé for this role, what its form asks with your details filled in, then the employer’s page to submit it. No need to save it first.', onclick: () => quick!(job) }, '⚡ Quick apply') : null);
+export const quickApplyBtn = (job: Job, cls = 'jb quick') => { const go = quick; return go ? h('button', { class: cls, type: 'button', title: 'Step by step: a résumé for this role, what its form asks with your details filled in, then the employer’s page to submit it. No need to save it first.', onclick: () => go(job) }, '⚡ Quick apply') : null; };
 /** Names the AI service in use (#377). */
 export const customizeTip = () => `${aiName()} writes a résumé for this posting from the ones you have saved${activeProvider().noKey ? '' : ', with your own key'}, and an ATS scanner scores it. First you see what is sent and about what it costs. You get it as Word or PDF, to check and send.`;
 
@@ -267,7 +267,6 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
   if (!safeUrl(job.url) && tracked(job) && linkOf(job.id)) job = { ...job, url: linkOf(job.id) };
   const r = tracker.get(job);
   const applied = !!r?.appliedAt;
-  const url = safeUrl(job.url);
   const out: (HTMLElement | null)[] = [];
   out.push(applyControl(job, { tracker, onChange }));
   if (!applied) out.push(quickApplyBtn(job));
@@ -284,12 +283,12 @@ export function jobActions(job: Job, ctx: JobActionsContext): HTMLElement[] {
       onclick: () => { tracker.prep(job); onChange?.(); } }, running ? `⏱ ${durText(ms)}` : ms ? `⏱ Prep ${durText(ms)}` : '⏱ Prep'));
   }
   out.push(h('button', { class: 'jb', type: 'button', title: customizeTip(), onclick: () => customizeResume(job) }, 'Customize résumé'));
-  out.push(h('button', { class: 'jb', 'data-act': 'applied', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r!.appliedAt)}${r!.prepMs ? ` after ${durText(r!.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
+  out.push(h('button', { class: 'jb', 'data-act': 'applied', type: 'button', 'aria-pressed': String(applied), title: applied ? `Applied ${agoText(r.appliedAt)}${r.prepMs ? ` after ${durText(r.prepMs)} of prep` : ''}. Click to undo.` : 'Remember that you applied (this browser only)',
     onclick: () => { tracker.setApplied(job, !applied); onChange?.(); } }, applied ? 'Applied ✓' : 'Mark applied'));
   out.push(reportButton(job, ctx.reportReason ? { ...ctx, reason: ctx.reportReason } : ctx));
   if (applied) {
-    out.push(h('select', { class: 'se sm outcome o-' + (r!.outcome || 'wait'), 'aria-label': 'What came back', title: 'What came back from this application. Feeds the response score in Stats.',
-      onchange: (e: Event & { target: HTMLSelectElement }) => { tracker.setOutcome(r!.key, e.target.value as OutcomePick); onChange?.(); } },
+    out.push(h('select', { class: 'se sm outcome o-' + (r.outcome || 'wait'), 'aria-label': 'What came back', title: 'What came back from this application. Feeds the response score in Stats.',
+      onchange: (e: Event & { target: HTMLSelectElement }) => { tracker.setOutcome(r.key, e.target.value as OutcomePick); onChange?.(); } },
     outcomeOptions(outcomePick(eventsOf(r)))));
   }
   // On a phone only Open posting, Quick apply, Save and the outcome show; the rest sit behind ⋯ (crowded rows).
@@ -307,17 +306,18 @@ export const outcomeOptions = (now: OutcomePick) => [
 /** The ⋯ button that shows a job's other actions on a narrow screen. Shown only there (CSS). */
 export function moreToggle() {
   return h('button', { class: 'jb jmore', type: 'button', 'aria-expanded': 'false', 'aria-label': 'More actions', title: 'More actions',
-    onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => { const b = e.currentTarget, open = b.parentElement!.classList.toggle('jopen'); b.setAttribute('aria-expanded', String(open)); b.textContent = open ? '✕' : '⋯'; } }, '⋯');
+    onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => { const b = e.currentTarget, open = !!b.parentElement?.classList.toggle('jopen'); b.setAttribute('aria-expanded', String(open)); b.textContent = open ? '✕' : '⋯'; } }, '⋯');
 }
 
 /** "You applied here 2 weeks ago" for a company, from the tracker (issue #76). */
-export function appliedBefore(tracker: Tracker, companyId: string, { exceptKey }: { exceptKey?: string } = {}) {
+export function appliedBefore(tracker: Tracker, companyId: string | undefined, { exceptKey }: { exceptKey?: string } = {}) {
+  if (!companyId) return null;
   const past = tracker.forCompany(companyId).filter((r) => r.key !== exceptKey);
   // A limit you noted (#296) shows wherever a role of that employer does.
   const limit = limitOf(tracker, companyId);
   if (limit?.full) return h('span', { class: 'prev full', title: limitText(limit) }, `⛔ Limit reached · again from ${fmtDay(limit.next)}`);
-  if (!past.length) return null;
   const [last] = past;
+  if (!last) return null;
   const tip = past.slice(0, 8).map((r) => `${r.title ?? 'A role'}: applied ${agoText(r.appliedAt)}${r.outcome ? ` · ${outcomeText(eventsOf(r))}` : ''}`).join('\n');
   return h('span', { class: 'prev', title: tip }, `↺ Applied here ${agoText(last.appliedAt)}`, past.length > 1 ? ` (+${past.length - 1})` : '');
 }

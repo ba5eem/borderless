@@ -126,7 +126,7 @@ export function createIssueForm(ctx: IssueContext) {
       for (const f of [...files]) { if (room() <= 0) { bad = `An issue holds ${MAX_PICTURES} pictures.`; break; } try { draft.pictures.push(await fromFile(f)); } catch (err) { bad = (err as Error).message; } }
       draw(bad);
     };
-    const file = h('input', { type: 'file', class: 'vh', id: 'is-file', accept: 'image/*', multiple: true, disabled: room() <= 0, onchange: (e: InputEventOf<HTMLInputElement>) => add(e.target.files!) });
+    const file = h('input', { type: 'file', class: 'vh', id: 'is-file', accept: 'image/*', multiple: true, disabled: room() <= 0, onchange: (e: InputEventOf<HTMLInputElement>) => add(e.target.files ?? []) });
     const picture = (url: string, alt: string, remove: () => void) => h('figure', { class: 'pic' }, h('img', { src: url, alt }), h('button', { class: 'jb', type: 'button', 'aria-label': `Remove: ${alt}`, onclick: remove }, 'Remove picture'));
     const picks = h('div', { class: 'picks' },
       h('div', { class: 'row' },

@@ -19,7 +19,7 @@ const UNKNOWN_SIZE = 7;
 /** Size order for sort(): biggest first, or smallest first; employers of unknown size come last both ways. */
 export function bySize(a: Pick<Company, 'sizeIdx'>, b: Pick<Company, 'sizeIdx'>, { smallest = false } = {}) {
   const ua = a.sizeIdx === UNKNOWN_SIZE, ub = b.sizeIdx === UNKNOWN_SIZE;
-  if (ua || ub) return (ua as unknown as number) - (ub as unknown as number);
+  if (ua || ub) return Number(ua) - Number(ub);
   return smallest ? a.sizeIdx - b.sizeIdx : b.sizeIdx - a.sizeIdx;
 }
 

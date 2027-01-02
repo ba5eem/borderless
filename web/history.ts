@@ -17,7 +17,7 @@ export function createHistory({ onLoad, keptOrNot }: { onLoad?: (id: string, day
     data.set(k, null);
     try {
       const r = await fetch(`/api/companies/${encodeURIComponent(id)}/history?days=${days}`, keptOrNot?.());
-      if (!r.ok) throw new Error(r.status as unknown as string);
+      if (!r.ok) throw new Error(String(r.status));
       data.set(k, await r.json());
     } catch {
       data.delete(k);
@@ -37,8 +37,8 @@ export function createHistory({ onLoad, keptOrNot }: { onLoad?: (id: string, day
   /** Loads many, a few at a time, so a long watchlist does not open dozens of requests at once. */
   async function loadMany(ids: string[], days = 180, at = 4) {
     const todo = ids.filter((id) => !data.has(key(id, days)) && !failed.has(key(id, days)));
-    let i = 0;
-    await Promise.all(Array.from({ length: Math.min(at, todo.length) }, async () => { while (i < todo.length) await load(todo[i++], days); }));
+    const left = todo.values(); // one list for all of them: each takes the next
+    await Promise.all(Array.from({ length: Math.min(at, todo.length) }, async () => { for (const id of left) await load(id, days); }));
   }
   function retry(id: string, days = 180) { failed.delete(key(id, days)); return load(id, days); }
   return { get, state, loadMany, retry, clear: () => { data.clear(); failed.clear(); } };

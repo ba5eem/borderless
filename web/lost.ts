@@ -4,6 +4,7 @@
 // With prefers-reduced-motion nothing moves except by the visitor's hand.
 
 import { fillRing, projectFrom } from './globe.ts';
+import { itemAt, sure } from './sure.ts';
 import type { LonLat, Position, Ring } from './globe.ts';
 
 export interface Spot extends LonLat { sea: string }
@@ -43,10 +44,10 @@ export const word = (deg: number) => (deg > 110 ? 'No pulse here' : deg > 70 ? '
 /** One heartbeat, for a phase from 0 to 1: flat, a spike, a dip, a small wave. */
 const beat = (p: number) => Math.exp(-(((p - 0.3) / 0.025) ** 2)) - 0.35 * Math.exp(-(((p - 0.37) / 0.025) ** 2)) + 0.16 * Math.exp(-(((p - 0.6) / 0.05) ** 2));
 
-function start() {
-  const $ = (id: string) => document.getElementById(id)!;
-  const globe = $('lost-globe') as HTMLCanvasElement, trace = $('lost-trace') as HTMLCanvasElement, status = $('lost-word'), show = $('lost-show');
-  const g = globe.getContext('2d')!, tg = trace.getContext('2d')!;
+/** g: the globe, tg: the line of its pulse. */
+function start(g: CanvasRenderingContext2D, tg: CanvasRenderingContext2D) {
+  const $ = (id: string) => sure(document.getElementById(id), `#${id} of 404.html`);
+  const globe = g.canvas, trace = tg.canvas, status = $('lost-word'), show = $('lost-show');
   const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let gone = location.pathname;
@@ -58,7 +59,8 @@ function start() {
 
   /** Hides the island somewhere new, on the far side of the globe. */
   function hide() {
-    spot = SPOTS.filter((s) => s !== spot)[Math.floor(Math.random() * (SPOTS.length - (spot ? 1 : 0)))];
+    const others = SPOTS.filter((s) => s !== spot);
+    spot = itemAt(others, Math.floor(Math.random() * others.length));
     island = islandAt(spot);
     view = { lon: spot.lon + 180 + (Math.random() - 0.5) * 80, lat: 12 };
     found = null; shown = false; began = null; glide = null; held = null; phase = 0; samples = [];
@@ -139,7 +141,7 @@ function start() {
       traceIsland(r, c);
       g.lineJoin = 'round';
       g.strokeStyle = C.gold;
-      for (const [w, a] of [[26, 0.1], [14, 0.16]]) { g.globalAlpha = a * seen; g.lineWidth = w * u; g.stroke(); }
+      for (const [w, a] of [[26, 0.1], [14, 0.16]] as const) { g.globalAlpha = a * seen; g.lineWidth = w * u; g.stroke(); }
       g.globalAlpha = seen; g.fillStyle = C.gold; g.fill('evenodd');
       g.globalAlpha = 1;
     }
@@ -162,7 +164,7 @@ function start() {
     if (found === null) {
       g.strokeStyle = C.fg; g.lineWidth = 1.5 * u;
       g.beginPath();
-      for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(c + x * 7 * u, c + y * 7 * u); g.lineTo(c + x * 16 * u, c + y * 16 * u); }
+      for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) { g.moveTo(c + x * 7 * u, c + y * 7 * u); g.lineTo(c + x * 16 * u, c + y * 16 * u); }
       g.stroke();
     }
   }
@@ -256,4 +258,8 @@ function start() {
   fetch('/data/land.json').then((r) => r.json()).then((d) => { land = d.rings; wake(); }).catch(() => { /* an ocean planet: the search still works */ });
 }
 
-if (typeof document !== 'undefined') start();
+if (typeof document !== 'undefined') {
+  const pen = (id: string) => (document.getElementById(id) as HTMLCanvasElement | null)?.getContext('2d');
+  const g = pen('lost-globe'), tg = pen('lost-trace');
+  if (g && tg) start(g, tg); // without them the page is the words it came with
+}

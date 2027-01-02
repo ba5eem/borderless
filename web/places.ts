@@ -247,12 +247,12 @@ function spotsIn(text: string): Spot[] {
     const w = m[0].toLowerCase();
     if (m[0] === 'us') continue;
     // "Georgia" alone is the US state; beside Tbilisi it is the country.
-    const x = w === 'georgia' && IN_GEORGIA.test(t) ? WORDS.get('tbilisi')! : WORDS.get(w)!;
-    out.push({ ...x, at: m.index, end: m.index + m[0].length });
+    const x = WORDS.get(w === 'georgia' && IN_GEORGIA.test(t) ? 'tbilisi' : w);
+    if (x) out.push({ ...x, at: m.index, end: m.index + m[0].length });
   }
   const codes = [...t.matchAll(CODE_RE)].map((m) => {
-    const at = m.index + m[1].length, before = m[1].trim() === ',' ? t.slice(0, m.index).split(/[,;|/()]|\s[-–—]\s/).at(-1)!.trim().toLowerCase() : '';
-    return { at, end: at + 2, code: m[2], country: codeCountry(m[2], before) };
+    const [, lead = '', code = ''] = m, at = m.index + lead.length, before = lead.trim() === ',' ? t.slice(0, m.index).split(/[,;|/()]|\s[-–—]\s/).at(-1)?.trim().toLowerCase() ?? '' : '';
+    return { at, end: at + 2, code, country: codeCountry(code, before) };
   });
   // "Remote, CA or NY" and "San Ramon, CA, US": what is sure in the line settles the rest.
   const sureUS = codes.some((c) => c.country === 'United States') || out.some((s) => s.key === 'united states' && !s.part);

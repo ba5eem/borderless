@@ -79,7 +79,7 @@ export function buildHeader() {
     hdr.count);
   return headerEl;
 }
-export function renderHeader(list: Company[]) {
+export function renderHeader() {
   const pool = poolOf();
   const n = (k: string) => pool.filter((c) => c.status === k).length;
   hdr.segs.replaceChildren(...([['all', 'All', pool.length], ...Object.entries(STATUS).map(([k, v]): [string, string, number] => [k, v.tiny, n(k)])] as [string, string, number][]).map(([k, t, cnt]) =>
