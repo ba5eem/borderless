@@ -3,28 +3,29 @@
 
 import type { createChatHost } from './chat/host.ts';
 import type { createAhead } from './season.ts';
-import type { createApplications } from './applications.ts';
-import type { createFocus } from './focus.ts';
 import type { createLayout } from './layout.ts';
 import type { createNewJobs } from './newjobs.ts';
-import type { createOpportunities } from './opportunities.ts';
 import type { createNav } from './nav.ts';
 import type { Prefs } from './prefs.ts';
 import type { createSearches } from './searches.ts';
 import type { createThemes } from './themes.ts';
 import type { AI } from './ai-ui.ts';
+import type { Later } from './later.ts';
+import type { Opportunities } from './opportunities.ts';
 import type { Owner } from './sign-in.ts';
 import type { Intel } from './intel.ts';
+import type { Job } from './types.ts';
 
 export interface Parts {
   ai: AI;
   owner: Owner;
   intel: Intel;
-  opps: ReturnType<typeof createOpportunities>;
-  apps: ReturnType<typeof createApplications>;
+  /** Search roles; loads when it is shown. */
+  opps: Later<Opportunities>;
+  /** Ways into Applications (apps-area.ts), which load it. */
+  apps: { /** One of its reminders is on screen. */ asking(): boolean; open(tab?: string): unknown; openQuick(job?: Job): unknown };
   /** ? Help, with the tour and the quick setup. */
   help: { open(): unknown };
-  focus: ReturnType<typeof createFocus>;
   newJobs: ReturnType<typeof createNewJobs>;
   prefs: Pick<Prefs, 'open'>;
   ahead: ReturnType<typeof createAhead>;

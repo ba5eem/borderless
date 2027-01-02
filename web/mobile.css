@@ -318,6 +318,7 @@ textarea.note { width: 100%; min-height: 64px; margin-top: 8px; background: var(
 .news li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line3); font-size: 13px; }
 .news li:last-child { border-bottom: 0; }
 .loading { color: var(--mut); font: 400 12px/1 var(--mono); padding: 6px 0; }
+.later { min-height: 70vh; } /* a view whose code is on its way (later.ts) */
 
 /* sheets (settings, posting) */
 /* They take the focus as a whole when they open (#474). */

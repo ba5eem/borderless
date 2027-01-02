@@ -18,51 +18,19 @@ import { CAT_LABEL } from './constants.ts';
 import { PLATFORM, coverageText } from './jobui.ts';
 import { consistency, consistencySentence } from './trends.ts';
 import { aggregate } from './skills.ts';
+import { MAX_COMPARE, shareUrl } from './compare-pick.ts';
+import type { ComparePick } from './compare-pick.ts';
 import type { Kid } from './dom.ts';
 import type { ReachKey } from './evidence.ts';
 import type { Company } from './types.ts';
 import type { IntelContext } from './intel.ts';
 import type { HistoryCache } from './history.ts';
 
-export const MAX_COMPARE = 3;
-const KEY = 'borderless.compare';
-const ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const UNKNOWN = (why: string) => h('span', { class: 'unkv', title: why }, 'Unknown', h('span', { class: 'mut' }, ` · ${why}`));
 
-/** Company ids for a share link: only ids that look like public ids and exist, at most three. */
-export function linkIds(raw: string | null | undefined, known: (id: string) => boolean): string[] {
-  return [...new Set(String(raw ?? '').split(',').map((s) => s.trim().toLowerCase()))].filter((s) => ID.test(s) && known(s)).slice(0, MAX_COMPARE);
-}
-/** The share link for a selection: the page address with ?compare= and nothing else. */
-export const shareUrl = (base: string, ids: string[]) => `${base}?compare=${ids.map(encodeURIComponent).join(',')}`;
-
 export type CompareContext = Omit<IntelContext, 'save'> & { history: HistoryCache };
-export type Compare = ReturnType<typeof createCompare>;
-export function createCompare({ companies, pulse, mine, details, loadDetail, history, tracker, profile, select, rerender }: CompareContext) {
-  let ids: string[] = [];
-  try { ids = JSON.parse(sessionStorage.getItem(KEY) ?? '[]'); } catch { ids = []; }
-  if (!Array.isArray(ids)) ids = [];
-  const keep = () => { try { sessionStorage.setItem(KEY, JSON.stringify(ids)); } catch { /* private mode */ } };
-  const byId = (id: string) => companies().find((c) => c.id === id);
-  let copied = false;
-
-  function add(id: string) { if (!ids.includes(id) && ids.length < MAX_COMPARE && byId(id)) { ids = [...ids, id]; keep(); copied = false; } rerender(); }
-  function remove(id: string) { ids = ids.filter((x) => x !== id); keep(); copied = false; rerender(); }
-  const has = (id: string) => ids.includes(id);
-  /** From a shared link: replaces the selection. Returns whether anything was taken. */
-  function fromLink(raw: string | null | undefined) {
-    const got = linkIds(raw, (id) => !!byId(id));
-    if (got.length) { ids = got; keep(); }
-    return got.length > 0;
-  }
-
-  /** "＋ Compare" for a company panel or list row. */
-  function toggleButton(id: string) {
-    const on = has(id), full = !on && ids.length >= MAX_COMPARE;
-    return h('button', { class: 'jb cmp', type: 'button', 'aria-pressed': String(on), disabled: full || null,
-      title: on ? 'Remove from the comparison' : full ? `You can compare up to ${MAX_COMPARE} employers` : `Add to the comparison (${ids.length}/${MAX_COMPARE})`,
-      onclick: () => (on ? remove(id) : add(id)) }, on ? `✓ Comparing (${ids.length})` : '＋ Compare');
-  }
+export function createCompareView({ companies, pulse, mine, details, loadDetail, history, tracker, profile, select, rerender }: CompareContext, { add, remove, has, ids, here }: ComparePick) {
+  let copied: string | null = null; // the link that was copied
 
   function facts(c: Company): [name: string, value: Kid, tip: string | null][] {
     const P = pulse(), d = details.get(c.id) ?? null, ev = companyEvidence(c, P.asOf, d?.company);
@@ -117,26 +85,25 @@ export function createCompare({ companies, pulse, mine, details, loadDetail, his
 
   function picker() {
     const all = companies();
-    const input = h('input', { class: 'search', type: 'search', list: 'cmp-list', 'aria-label': 'Add an employer to compare', placeholder: 'Add an employer…', disabled: ids.length >= MAX_COMPARE || null,
+    const input = h('input', { class: 'search', type: 'search', list: 'cmp-list', 'aria-label': 'Add an employer to compare', placeholder: 'Add an employer…', disabled: ids().length >= MAX_COMPARE || null,
       onkeydown: (e: KeyboardEvent & { target: HTMLInputElement }) => { if (e.key === 'Enter') pick(e.target.value); }, onchange: (e: Event & { target: HTMLInputElement }) => pick(e.target.value) });
     function pick(v: string) {
       const c = all.find((x) => x.name.toLowerCase() === String(v).trim().toLowerCase() || x.id === String(v).trim());
       if (c) add(c.id);
     }
     return h('span', { class: 'cpick' }, input, h('datalist', { id: 'cmp-list' }, all.filter((c) => !has(c.id)).map((c) => h('option', { value: c.name }))),
-      h('button', { class: 'sg sm', type: 'button', disabled: ids.length >= MAX_COMPARE || null, onclick: () => pick(input.value) }, 'Add'));
+      h('button', { class: 'sg sm', type: 'button', disabled: ids().length >= MAX_COMPARE || null, onclick: () => pick(input.value) }, 'Add'));
   }
 
   function view({ stacked = false }: { stacked?: boolean } = {}) {
-    ids = ids.filter((id) => byId(id));
-    const cs = ids.map(byId) as Company[]; // the unknown ones are gone
+    const cs = here(), link = shareUrl(location.origin + location.pathname, ids());
     cs.forEach((c) => { loadDetail(c.id); if (c.tracked === 'board') history.get(c.id, 90); });
     const watched = companies().filter((c) => mine.watch[c.id] && !has(c.id));
     const head = h('div', { class: 'vhead' }, h('strong', null, `Compare · ${cs.length} of ${MAX_COMPARE}`),
       h('span', { class: 'mut' }, ' · every claim with its source and date; “Unknown” is never zero'),
       h('span', { class: 'r' }, picker(),
         cs.length ? h('button', { class: 'lk sm', type: 'button', title: 'Copy a link with these company ids only. Your notes and location are not in it.',
-          onclick: async () => { const url = shareUrl(location.origin + location.pathname, ids); try { await navigator.clipboard.writeText(url); copied = true; } catch { await promptInput('Copy this link', { value: url, readOnly: true, yes: 'Done', no: 'Close' }); } rerender(); } }, copied ? 'Link copied' : 'Copy link') : null));
+          onclick: async () => { try { await navigator.clipboard.writeText(link); copied = link; } catch { await promptInput('Copy this link', { value: link, readOnly: true, yes: 'Done', no: 'Close' }); } rerender(); } }, copied === link ? 'Link copied' : 'Copy link') : null));
     const suggest = watched.length && cs.length < MAX_COMPARE ? h('p', { class: 'mut note' }, 'From your watchlist: ', watched.slice(0, 12).map((c, i) => [i ? ' · ' : '', h('button', { class: 'lk', type: 'button', onclick: () => add(c.id) }, c.name)])) : null;
     if (!cs.length) {
       return h('div', { class: 'intel compare' }, head, h('div', { class: 'wempty' },
@@ -156,5 +123,5 @@ export function createCompare({ companies, pulse, mine, details, loadDetail, his
       h('p', { class: 'mut note' }, 'Sources and dates come from the company detail; activity from each company’s own job board. A shared link holds only the company ids.'));
   }
 
-  return { view, add, remove, has, toggleButton, fromLink, ids: () => [...ids] };
+  return { view };
 }

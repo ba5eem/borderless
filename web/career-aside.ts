@@ -1,7 +1,7 @@
 // The side panel in the Career and Applications areas (#403, #434): what to do next, from your own applications, where
 // Discover shows the company you picked. Facts only: each line is counted from what this browser keeps.
 
-import { dayPlus, followUpDue } from './applications.ts';
+import { dayPlus, followUpDue } from './app-lists.ts';
 import { fmtDay, h } from './dom.ts';
 import { applications } from './stats.ts';
 import { eventsOf, localDay, outcomeText } from './tracker.ts';

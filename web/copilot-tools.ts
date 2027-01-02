@@ -4,7 +4,7 @@
 
 import { CATEGORIES } from './categories.ts';
 import { COMPANY_ARGS, ROLE_ARGS, badArgs, companyCard, queryCompanies, queryRoles, roleCard } from './query.ts';
-import { stageOf } from './applications.ts';
+import { stageOf } from './app-lists.ts';
 import { currentOutcome, eventsOf, isDay, localDay, outcomeText, rejectWhy } from './tracker.ts';
 import { Refused } from './claude.ts';
 import { SONNET, cost } from './llm/price.ts';

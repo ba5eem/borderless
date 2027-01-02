@@ -11,13 +11,14 @@ import { durText } from './tracker.ts';
 import { whereControl, whereNote } from './where.ts';
 import type { AI } from './ai-ui.ts';
 import type { Kid } from './dom.ts';
-import type { MatchesPick, Row, Tier } from './matches.ts';
+import type { Matches, MatchesPick, Row, Tier } from './matches.ts';
 import type { Candidate, Elig } from './mobile-parts.ts';
 import type { Tracker } from './tracker.ts';
 import type { Company, Job, Profile } from './types.ts';
 
 export interface PhoneMatchesContext {
   ai: AI;
+  matches: Matches;
   tracker: Tracker;
   companyOf: (id: string) => Company | null;
   openCompany: (id: string) => void;
@@ -33,8 +34,8 @@ type View = HTMLElement & { cleanup?: () => void };
 const PAGE = 40;
 
 /** → a function that draws the view: `top` goes into its bar, `run` is the line about the AI's runs. */
-export function phoneMatches({ ai, tracker, companyOf, openCompany, openSettings, update, glyph, loadingNote, eligOf, eligBadges }: PhoneMatchesContext) {
-  const { picked: M, pick, results, isNew, isHid, isAway, toggleHidden } = ai.matches;
+export function phoneMatches({ ai, matches, tracker, companyOf, openCompany, openSettings, update, glyph, loadingNote, eligOf, eligBadges }: PhoneMatchesContext) {
+  const { picked: M, pick, results, isNew, isHid, isAway, toggleHidden } = matches;
   const coName = (p: { companies: string[] }) => p.companies.map((id) => companyOf(id)?.name ?? id).join(' / ');
 
   function view(top: Kid[], run: HTMLElement): View {

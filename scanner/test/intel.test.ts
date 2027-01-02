@@ -17,7 +17,7 @@ import { skillsIn, titleKey } from '../../web/skillwords.ts';
 import { aggregate, MIN_SAMPLE } from '../../web/skills.ts';
 import { changesFor, unread, policySnap } from '../../web/watchlist.ts';
 import { consistency, monthText } from '../../web/trends.ts';
-import { linkIds, shareUrl } from '../../web/compare.ts';
+import { linkIds, shareUrl } from '../../web/compare-pick.ts';
 
 // ---------- evidence and reach (#143) ----------
 const worldwide = { id: 'acme', status: 'source_verified_worldwide', conf: 'low', updated: '2022-10-10', ev: 'https://example.test/acme', src: 'Remote In Tech', quote: 'Worldwide', flags: [] };

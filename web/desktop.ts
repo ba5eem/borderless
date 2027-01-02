@@ -71,10 +71,11 @@ export async function start(boot: Boot) {
   views.ahead = () => [made.ahead.view()];
   const themes = createThemes({ onChange: () => globe.redraw() });
   have({ themes });
+  await made.ready(S.view);
   const nav = createDesktopNav(made, layout, themes);
   have({ nav });
   onSearch(drawSearch);
-  boot.app.replaceChildren(buildHeader(), noteEl, nav.el, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), notices(made.apps.banner, made.focus.banner), footer());
+  boot.app.replaceChildren(buildHeader(), noteEl, nav.el, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), notices(), footer());
   mountDialog(...made.dialogs(), layout.dialog, themes.dialog);
   startDrawing();
   made.opened();
@@ -175,7 +176,7 @@ function renderCharts(list: Company[]) {
 function renderMain(list: Company[]) {
   mainEl.setAttribute('aria-label', S.view === 'matches' ? 'Roles matched to your profile' : S.view === 'opportunities' ? 'Open roles across employers' : S.view === 'applications' ? 'Your applications' : [...VIEWS, ...INTEL_VIEWS].find(([k]) => k === S.view)?.[2] ?? 'Company hiring matrix');
   const { ai, intel, opps } = made;
-  const body = S.view === 'matches' ? ai.matches.view() : S.view === 'opportunities' ? opps.view() : S.view === 'applications' ? appsView()
+  const body = S.view === 'matches' ? ai.matches.view((m) => m.view()) : S.view === 'opportunities' ? opps.view((o) => o.view()) : S.view === 'applications' ? appsView()
     : intel.views[S.view as IntelView] ? intel.views[S.view as IntelView](list) : views[S.view]?.(list) ?? matrix(list);
   // The Claude key prompt and run status sit with the roles they are about, not above every view.
   const runbar = areaOf(S.view) === 'opportunities' ? ai.bar : null;
@@ -184,11 +185,9 @@ function renderMain(list: Company[]) {
 
 /** The Applications area: the workspace (applications.ts) with Stats and Focus in the bar. */
 function appsView() {
-  const { apps } = made;
-  apps.render();
   return h('div', { class: 'apps-view' },
     h('div', { class: 'vhead' }, h('strong', null, 'Applications'), h('span', { class: 'mut' }, ' · kept in this browser only. Only roles you confirm count as applied; opening or saving one never does.')),
-    apps.el);
+    made.area.view(({ apps }) => { apps.render(); return apps.el; }));
 }
 
 /** The tour, loaded when it starts: from Help, or a /?tour link. */

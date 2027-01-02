@@ -23,7 +23,7 @@ document.addEventListener('scroll', (e) => {
   if (head) (e.target as HTMLElement).style.setProperty('--shead', `${head.offsetHeight}px`);
 }, { capture: true, passive: true });
 document.addEventListener('input', (e) => { if (!(e.target instanceof HTMLInputElement && /^(?:checkbox|radio|range)$/.test(e.target.type))) typedAt = Date.now(); }, true);
-export const underWay = () => !!document.querySelector('dialog[open]') || modeOn() || chatting() || !!layout?.editing || !!build?.stale || apps?.banner.hidden === false || typing();
+export const underWay = () => !!document.querySelector('dialog[open]') || modeOn() || chatting() || !!layout?.editing || !!build?.stale || !!apps?.asking() || typing();
 /** You are writing: nothing may open by itself now and take what you type (#475). */
 export const typing = () => Date.now() - typedAt < 20_000;
 /** A résumé or letter is open for work. */

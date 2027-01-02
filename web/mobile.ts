@@ -10,12 +10,13 @@ import { activityKey, foldSection, newsKey, profileKey, rolesTitle } from './fol
 import { ABROAD_LABEL, usLine } from './uscitizen.ts';
 import { AGE_NAME, AGES } from './age.ts';
 import { ageSelect, appliedBefore, customizeResume, customizeTip, PLATFORM as JOB_SYSTEMS, postedLabel, quickApplyBtn } from './jobui.ts';
+import { later } from './later.ts';
 import { areaOf, AREAS, keepView, LEGACY_TABS, loadPrefs, viewFor } from './nav.ts';
 import { askBtn, chat } from './talk.ts';
 import { away, effort, effortWait, filtered, filterOptions, FILTERS, nothing, poolOf, S } from './companies.ts';
 import { babyMode } from './baby-host.ts';
 import { bucket, CAT_LABEL, monLabel, monLetter, REMOTE, REMOTE_FILTER, STATUS, statusCls, sum, TYPING_MS } from './constants.ts';
-import { C, companyName, companyOf, detailFailed, details, loadDetail, P } from './data.ts';
+import { C, companyName, companyOf, detailFailed, details, inTime, loadDetail, P } from './data.ts';
 import { CATEGORIES, categoriesOf } from './categories.ts';
 import { companyChoices, hiddenList } from './avoid.ts';
 import { createFilters, createServices, openState, sharedHiring } from './services.ts';
@@ -33,7 +34,6 @@ import { holdFocus, keepFocus, putChildren } from './keepfocus.ts';
 import { mine, save, tracker } from './mine.ts';
 import { newsEmpty, noteKeeper, NO_SEASON, PAGE_TEXT, pageRoles, panelBrief, panelEvidence, panelJob, panelRoles, panelStats, remoteRoles, undatedText } from './company-view.ts';
 import { openResearch } from './research-host.ts';
-import { phoneMatches } from './mobile-matches.ts';
 import { prepareBlock } from './prepare.ts';
 import { projectBlock, projectKey } from './project.ts';
 import { RELEASED, VERSION } from './version.js';
@@ -67,7 +67,7 @@ const put = (el: Element, ...kids: Kid[]) => putChildren(el, (kids as unknown[])
  * where you were when the desktop layout was left for it (hand). Returns what the shell needs.
  */
 async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | null) {
-  const { ai, owner, intel, opps, apps, stats, focus, newJobs, searches, ahead } = parts;
+  const { ai, owner, intel, opps, area, stats, newJobs, searches, ahead } = parts;
   const profile = () => ai.profile;
   const { eligOf, eligBadges } = createPlaces(ai);
 
@@ -339,14 +339,15 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   }
 
   // ---------- MATCHES ----------
-  const matches = phoneMatches({ ai, tracker: tracker, companyOf: companyOf, openCompany, openSettings, update, glyph, loadingNote, eligOf, eligBadges });
+  const matches = later(() => Promise.all([import('./mobile-matches.ts'), ai.matches.load()]).then(([m, matches]) => m.phoneMatches({ ai, matches, tracker, companyOf, openCompany, openSettings, update, glyph, loadingNote, eligOf, eligBadges })), update);
   /** ✦ Matches (mobile-matches.ts) under this layout's own bar. */
   function matchesView(): View {
     const act = activeFilters().length;
     const top = h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }),
       act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'}`) : null,
       h('button', { class: 'ib', type: 'button', 'aria-label': 'Profile and title filters', onclick: () => openSettings() }, icon('gear')));
-    return matches([top, oppSwitch()], h('div', { class: 'runwrap' }, h('slot', { name: 'run' })));
+    const run = h('div', { class: 'runwrap' }, h('slot', { name: 'run' }));
+    return matches.now?.([top, oppSwitch()], run) ?? h('div', { class: 'view' }, h('header', { class: 'bar' }, top, oppSwitch(), run), matches.view((draw) => draw([], run)));
   }
 
   // ---------- WATCHLIST ----------
@@ -361,6 +362,7 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   // The desktop's own elements (opportunities.ts, applications.ts) are shown through slots, so
   // phones get the same search and workspace without a second implementation; app.css styles them.
   function slotted(name: string, el: HTMLElement) {
+    for (const old of hostEl.querySelectorAll(`:scope > [slot="${name}"]`)) if (old !== el) old.remove(); // said it was loading
     if (el.parentNode !== hostEl || el.getAttribute('slot') !== name) { el.setAttribute('slot', name); hostEl.append(el); }
     return h('slot', { name });
   }
@@ -376,17 +378,17 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
     return h('div', { class: 'view' }, h('header', { class: 'bar' },
       h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Opportunities'), h('span', { class: 'grow' }), oppSwitch()),
       act ? h('button', { class: 'lk', type: 'button', onclick: () => go('discover') }, `${act} company filter${act === 1 ? '' : 's'} on`) : null),
-    h('div', { class: 'lightwrap' }, slotted('opps', opps.view())));
+    h('div', { class: 'lightwrap' }, slotted('opps', opps.view((o) => o.view()))));
   }
   function appsView(): View {
-    apps.render();
+    const list = area.view(({ apps }) => { apps.render(); return apps.el; });
     return h('div', { class: 'view' }, h('header', { class: 'bar' },
       h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Applications'), h('span', { class: 'grow' }),
         h('button', { class: 'lk', type: 'button', onclick: () => stats.open() }, 'Analytics'),
         h('button', { class: 'lk', type: 'button', onclick: () => docs.open() }, 'Résumés'),
-        slotted('focus', focus.button)),
+        area.now && slotted('focus', area.now.focus.button)),
       h('p', { class: 'hint' }, 'Kept in this browser only. Only roles you confirm count as applied; opening or saving one never does.')),
-    h('div', { class: 'lightwrap' }, slotted('apps', apps.el)), foot());
+    h('div', { class: 'lightwrap' }, slotted('apps', list)), foot());
   }
   function intelView(): View {
     return h('div', { class: 'view' }, h('header', { class: 'bar' }, h('div', { class: 'row' }, h('h1', { class: 'ttl' }, 'Intelligence'), h('span', { class: 'grow' }),
@@ -766,7 +768,9 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   ai.bar.setAttribute('slot', 'run');
   hostEl.append(ai.bar);
   app.append(hostEl); // the stylesheet only loads once the shadow root is in the document
-  await cssReady;
+  // What the page opens on is here before it is drawn (#530).
+  const opensOn = hand?.view ?? hand?.area ?? (location.hash.slice(1) || landing.start() || 'discover'), first = opensOn === 'opportunities' && !hand ? U.opp : opensOn === 'intelligence' && !hand ? U.intel : opensOn;
+  await Promise.all([cssReady, parts.ready(first), first === 'matches' ? inTime(matches.load()) : null]);
   root.append(shell, tabbar, profEl, scrim, sheet);
   // The browser's own bar has the colour of the theme too (#528).
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = getComputedStyle(hostEl).getPropertyValue('--status').trim() || getComputedStyle(hostEl).getPropertyValue('--bg').trim();
@@ -848,7 +852,7 @@ export async function start(boot: Boot) {
   mobile = await startMobile(boot.app, made, handoff);
   askBtn.className = 'sg ask-float';
   floats.prepend(askBtn);
-  boot.app.append(notices(made.apps.banner, made.focus.banner));
+  boot.app.append(notices());
   mountDialog(...made.dialogs());
   startDrawing();
   made.opened();

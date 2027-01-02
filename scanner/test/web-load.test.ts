@@ -31,17 +31,19 @@ test('the outline’s colours are the themes’ colours', () => {
   }
 });
 
-test('the first download leaves out the other layout, the games, the tour and the job workspace', async () => {
+test('the first download leaves out the other layout, the games, the tour, the job workspace, and every view and popup that is opened later', async () => {
   const to = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-load-'));
   const { first, phone } = await buildWeb({ to });
   fs.rmSync(to, { recursive: true, force: true });
   for (const g of [first, phone]) {
     assert.ok(g.length > 40);
-    for (const m of ['arcade.js', 'tour.js', 'workspace.js', 'customize.js', 'ats-worker.js', 'vendor/ats/analyze.js']) assert.ok(!g.includes(m), m);
+    for (const m of ['arcade.js', 'tour.js', 'workspace.js', 'customize.js', 'ats-worker.js', 'vendor/ats/analyze.js',
+      'opportunities.js', 'matches.js', 'applications.js', 'focus.js', 'compare.js', 'skills.js', 'stats.js', 'prefs.js', 'setup.js', 'helpmode.js', 'issue.js', 'report.js', 'admin.js', 'ai-settings.js', 'claude.js']) // #530
+      assert.ok(!g.includes(m), m);
   }
   // Each gets its own layout and not the other's (#530).
   for (const m of ['desktop.js', 'matrix.js', 'company-panel.js', 'layout.js', 'themes.js']) assert.deepEqual([first.includes(m), phone.includes(m)], [true, false], m);
-  for (const m of ['mobile.js', 'mobile-matches.js']) assert.deepEqual([first.includes(m), phone.includes(m)], [false, true], m);
+  for (const m of ['mobile.js', 'mobile-parts.js']) assert.deepEqual([first.includes(m), phone.includes(m)], [false, true], m);
 });
 
 test('every plain page links to every other, the links work, and Loops says which loop is not built (#283)', () => {

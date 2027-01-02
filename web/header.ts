@@ -1,7 +1,7 @@
 // The desktop's header: search, filters and their numbers, and the line under it that says what they leave out.
 
 import { ABROAD_LABEL, ABROAD_TIP } from './uscitizen.ts';
-import { activeFilters, away, effortWait, FILTERS, filterOptions, GREY_TIP, jobsView, nothing, poolOf, S } from './companies.ts';
+import { activeFilters, away, effortWait, filtered, FILTERS, filterOptions, GREY_TIP, jobsView, nothing, poolOf, S } from './companies.ts';
 import { AGE_NAME, AGE_TIP, AGES } from './age.ts';
 import { C, P } from './data.ts';
 import { EFFORT_FILTERS } from './effort.ts';
@@ -118,10 +118,17 @@ export function renderNote(list: Company[]) {
     return;
   }
   // The search box finds companies; a role title finds its roles in Opportunities (#150).
-  const roles = S.q.trim() && S.view !== 'opportunities' ? need('opps').count(S.q) : null;
+  const roles = S.q.trim() && S.view !== 'opportunities' ? rolesNamed(S.q) : null;
   noteEl.replaceChildren(...[h('strong', null, `Showing ${list.length} of ${C.length} companies`), need('searches').chips(),
-    roles?.roles ? h('button', { class: 'lk', type: 'button', title: 'Search open roles by this title across every employer', onclick: () => { need('opps').search(S.q.trim()); set({ q: '', view: 'opportunities', lim: 60 }); } },
+    roles?.roles ? h('button', { class: 'lk', type: 'button', title: 'Search open roles by this title across every employer', onclick: () => { need('opps').now?.search(S.q.trim()); set({ q: '', view: 'opportunities', lim: 60 }); } },
       `${roles.roles} role${roles.roles === 1 ? '' : 's'} titled “${S.q.trim()}” at ${roles.employers} employer${roles.employers === 1 ? '' : 's'} →`) : null, effortWait(), hide].filter(Boolean) as Node[]);
+}
+
+/** The roles a title would find. Search roles may still have to load: the line is drawn again with them. */
+function rolesNamed(q: string) {
+  const opps = need('opps');
+  if (!opps.now) opps.load().then(() => renderNote(filtered()), () => {});
+  return opps.now?.count(q) ?? null;
 }
 
 // ---------- searching (#529) ----------

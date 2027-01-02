@@ -19,11 +19,13 @@ import type { Filters } from './types.ts';
 // filters, area, opened company, scroll and focus of this tab (nav.ts).
 // The notices at the bottom (app.css .bars, #539, #540): floats above, the banners under them. --bars is their height, for a page that scrolls behind them.
 export const floats = h('div', { class: 'floats' });
-export function notices(...banners: HTMLElement[]) {
-  const el = h('div', { class: 'bars' }, floats, ...banners);
-  new ResizeObserver(() => document.documentElement.style.setProperty('--bars', `${el.offsetHeight}px`)).observe(el);
-  return el;
+const bars = h('div', { class: 'bars' }, floats);
+export function notices() {
+  new ResizeObserver(() => document.documentElement.style.setProperty('--bars', `${bars.offsetHeight}px`)).observe(bars);
+  return bars;
 }
+/** Banners of a part that came later; they are empty until they have something to say. */
+export const addNotices = (...banners: HTMLElement[]) => { bars.append(...banners); };
 const KEEP = [...Object.keys(FILTERS), 'dem'] as (keyof Filters | 'dem')[];
 /** What the page left for this one: taken by the layout that starts. */
 export let handoff: Handoff | null = null;

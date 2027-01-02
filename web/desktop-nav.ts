@@ -15,12 +15,12 @@ import { render } from './shell.ts';
 import { S } from './companies.ts';
 import { tracker } from './mine.ts';
 import { VIEWS } from './views.ts';
-import { workspace } from './applications.ts';
+import { workspace } from './app-lists.ts';
 import type { createLayout } from './layout.ts';
 import type { createThemes } from './themes.ts';
 import type { Services } from './services.ts';
 
-export function createDesktopNav({ focus, helpMode, issueMenu, newJobs, owner, prefs, help, stats, ai, intel }: Services, layout: ReturnType<typeof createLayout>, themes: ReturnType<typeof createThemes>) {
+export function createDesktopNav({ area, helpMode, issueMenu, newJobs, owner, prefs, help, stats, ai, intel }: Services, layout: ReturnType<typeof createLayout>, themes: ReturnType<typeof createThemes>) {
   const dueNow = createLast<number>();
   const chartsBtn = h('button', { class: 'sg sm charts-btn', type: 'button', title: 'Show or fold the charts above the list. Folding them keeps your saved layout.', onclick: () => { n.setCharts(!n.prefs.charts); render(); } });
   const item = (label: string, title: string, onclick: () => void) => h('button', { class: 'sg sm', type: 'button', title, onclick }, label);
@@ -41,17 +41,17 @@ export function createDesktopNav({ focus, helpMode, issueMenu, newJobs, owner, p
       if (area === 'applications') { const due = dueNow([tracker.data, tracker.revision, localDay()], () => workspace(tracker.data).due.length); return due ? `${due} due` : null; }
       return null;
     },
-    tools: (area) => {
-      if (area === 'discover') {
+    tools: (on) => {
+      if (on === 'discover') {
         // With every chart removed from the layout there is nothing to fold (#204).
         if (!layout.hasTop()) return null;
         chartsBtn.textContent = `${n.prefs.charts ? '▾' : '▸'} Charts`;
         chartsBtn.setAttribute('aria-expanded', String(!!n.prefs.charts));
         return chartsBtn;
       }
-      if (area === 'applications') return [docs.button, statsBtn, focus.button];
-      if (area === 'career') return docs.button;
-      if (area === 'opportunities') return researchBtn;
+      if (on === 'applications') return [docs.button, statsBtn, area.now?.focus.button];
+      if (on === 'career') return docs.button;
+      if (on === 'opportunities') return researchBtn;
       return ai.data.status === 'running' ? ai.bar : null;
     },
     notify: [chatBtn, askBtn, helpBtn, newJobs.button],

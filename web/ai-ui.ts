@@ -12,9 +12,9 @@ import { tab } from './browser-safe.ts';
 import { redact } from './redact.ts';
 import { DEFAULT_PROFILE, eligibility, profileHash, passesCodeFilter, upgradeProfile } from './filters.ts';
 import { notOpen } from './links.ts';
-import { createMatches } from './matches.ts';
 import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, costText, mayAutoRun, recordSpend, labelKey, fitKey, loadServerLabels, uploadLabels as sendLabels } from './run.ts';
 import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, isClaude, setActive } from './llm/providers.ts';
+import { later } from './later.ts';
 import { fetched, onDemand } from './ondemand.ts';
 import type { Owner } from './sign-in.ts';
 import type { ProviderId } from './llm/providers.ts';
@@ -399,14 +399,14 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   const openSettings = settings.open;
 
   // ---------- Matches view (matches.ts, issue #168) ----------
-  const matches = createMatches({
+  const matches = later(async () => (await import('./matches.ts')).createMatches({
     closeness, shown, trackingSince,
     openPrefs: () => openPrefs?.(),
     updateProfile: (patch) => updateProfile(patch),
     state: () => A, whereBadge, companyName, selectCompany, openPosting, openSettings, tracker, mine: () => mine!, saveMine: () => saveMine(), onChange, onTracked, summary,
     preview: (list) => shortlistPlan({ list, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits }),
     runPlan: (p) => { if (!A.apiKey || A.status === 'running') return; A.plan = p; start(); },
-  });
+  }), onChange);
 
   // A posting's full text in a dialog, so you can read it before applying.
   const postingDialog = h('dialog', { class: 'settings posting', 'aria-label': 'Posting' });

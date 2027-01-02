@@ -953,3 +953,5 @@ dialog.brk.full, html.mb dialog.brk.full { width: 100vw; max-width: 100vw; heigh
 
 /* The estimate in the matrix (#501). */
 .mx thead th.w10 { width: 11%; } .mx td.ef-td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; padding: 0 4px; }
+/* A view whose code is on its way, or did not come (later.ts). */
+.later { min-height: 70vh; }
