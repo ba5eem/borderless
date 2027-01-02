@@ -504,7 +504,9 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     updateProfile, labelOf, worldwideAt, fitOf, addSpend,
     /** Read-only view of the roles and Claude results, for the mobile layout. */
     get data() {
-      return { revision, open: A.ready ? A.open : null, candidates: A.candidates, error: A.status === 'error' ? A.message : '', lastVisit: A.lastVisit, status: A.status, hasKey: !!A.apiKey, summary: A.open ? summary() : '' };
+      return { revision, open: A.ready ? A.open : null, candidates: A.candidates, error: A.status === 'error' ? A.message : '', lastVisit: A.lastVisit, status: A.status, hasKey: !!A.apiKey,
+        // Goes through every role, so only for who asks for it: sorting reads the rest of this thousands of times (#517).
+        get summary() { return A.open ? summary() : ''; } };
     },
     bar, dialog, postingDialog, init, refresh, matchesView, jobBadges, pageRoles, whereBadge, openSettings, openPosting, uploadLabels,
     /** Export, import and erase everything (data-ui.ts). */
