@@ -8,6 +8,7 @@
 // are blanked out, so a profile or a key cannot end up in a public issue.
 
 import { h } from './dom.ts';
+import { modes } from './modes.ts';
 
 export interface PickRect { x: number; y: number; w: number; h: number }
 /** One picked element or area. */
@@ -127,7 +128,7 @@ export function startPicker({ picks = [], done, cancel, camera = null, maxShots 
     h('button', { class: 'sg sm', type: 'button', onclick: () => { list.pop(); paint(); } }, 'Undo'),
     h('button', { class: 'sg sm', type: 'button', onclick: () => end(false) }, 'Cancel'),
     h('button', { class: 'sg sm on', type: 'button', onclick: () => end(true) }, 'Done'));
-  let start: { x: number; y: number } | null = null, hover: ReturnType<typeof elementAt> = null;
+  let ended = false, start: { x: number; y: number } | null = null, hover: ReturnType<typeof elementAt> = null;
 
   function paint() {
     count.textContent = `${list.length} picked${list.length >= MAX ? ' (the most)' : ''}`;
@@ -182,14 +183,15 @@ export function startPicker({ picks = [], done, cancel, camera = null, maxShots 
   // An open popup (Analytics, Settings…) sits in the top layer and makes the rest of the page
   // inert, so a layer in the page could neither be seen nor clicked over it (#229). Inside the
   // topmost popup, the layer covers it and can pick what is in it.
+  const out = modes.enter('pick', () => { void end(false); });
   topPopup().append(root);
   document.documentElement.classList.add('picking');
   paint();
 
-  let ended = false;
   async function end(ok: boolean) {
     if (ended) return;
     ended = true;
+    out();
     if (ok) await Promise.all(shots);
     camera?.stop();
     root.remove();

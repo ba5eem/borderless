@@ -310,8 +310,8 @@ export function createApplications({ tracker, companyName = (id) => id, selectCo
       cur ? outcomeText(eventsOf(r)) : st === 'submitted' ? 'Waiting' : null,
       st === 'submitted' ? null : standingOf(r),
     ].filter(Boolean).join(' · ');
-    return h('li', { class: 'arow-app' + (cur === 'rejected' ? ' closed' : '') },
-      h('div', { class: 'at' },
+    return h('li', { class: 'arow-app' + (cur === 'rejected' ? ' closed' : ''), 'data-job': r.key },
+      h('div', { class: 'at', 'data-job-title': nameOf(r) },
         safeUrl(r.url) ? h('a', { href: safeUrl(r.url), target: '_blank', rel: 'noopener noreferrer', onclick: () => tracker.open(jobOf(r), 'link') }, nameOf(r)) : nameOf(r),
         si ? h('span', { class: 'src-tag', title: si.tip }, si.name) : null,
         r.source === MANUAL ? h('button', { class: 'lk sm', type: 'button', 'aria-label': `Edit ${nameOf(r)}`, onclick: () => addForm(r) }, 'Edit') : null),

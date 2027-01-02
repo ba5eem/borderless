@@ -1,7 +1,7 @@
 // A tab left open across a deploy keeps running the code it loaded, so a fix (a filter, a count)
 // never reaches it until a reload. This asks the server which build it serves (/api/build, a hash
 // of web/) when the tab comes back into view and every few minutes, and once it changes:
-//   - coming back to the tab with nothing open or being typed: reload onto the new code at once,
+//   - coming back to the tab with nothing open, being typed or under way: reload onto the new code at once,
 //     keeping the view and filters (the same handoff as crossing the phone breakpoint);
 //   - otherwise: a bar with a Reload button, and the reload waits for the next return to the tab.
 // A part that loads on demand is a file of the build this tab came with (js/). When the server no longer has
@@ -9,6 +9,8 @@
 // While stale, `stale` is true so popups such as New jobs wait rather than show old results.
 
 import { h } from './dom.ts';
+import { activeEl } from './keepfocus.ts';
+import { underHold } from './modes.ts';
 
 const EVERY_MS = 10 * 60_000;
 
@@ -32,12 +34,16 @@ async function fetchBuild(): Promise<string | null> {
   } catch { return null; }
 }
 
-/** Nothing would be lost by reloading now: no dialog open and no field being typed in. */
-export function safeToReload(doc: Document = document): boolean {
-  if (doc.querySelector('dialog[open]')) return false;
-  const a = doc.activeElement as HTMLElement | null;
-  if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
-  return true;
+/** What is open over the page: a dialog, the tour, the tool that picks parts for an issue, or Baby mode. */
+const OPEN = 'dialog[open], .tour:not([hidden]), .picker, .hf';
+/**
+ * Nothing would be lost by reloading now: nothing open over the page, no field being typed in and nothing held. The phone
+ * layout is in a shadow root, so its sheets and fields are looked for there (#544). `carried`: this field goes along.
+ */
+export function safeToReload(doc: Document = document, carried: (field: HTMLElement) => boolean = () => false): boolean {
+  if (underHold() || doc.querySelector(OPEN) || doc.querySelector('.mb-host')?.shadowRoot?.querySelector('.sheet.open')) return false;
+  const a = activeEl(doc);
+  return !(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !carried(a));
 }
 
 export interface BuildOptions { reload: () => unknown; fetchFn?: () => Promise<string | null>; doc?: Document; every?: number }

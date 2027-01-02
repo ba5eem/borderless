@@ -5,6 +5,7 @@
 import { confirmedText, CONFIRMED } from './career.ts';
 import { noDenials } from './customize.ts';
 import { h, usd, fmtDay } from './dom.ts';
+import { hold } from './modes.ts';
 import { jobKey, localDay } from './tracker.ts';
 import { letterDocx, letterText, DOCX } from './resume-file.ts';
 import { paperBox } from './paper.ts';
@@ -140,6 +141,7 @@ export function createCover(ctx: CoverContext) {
     if (!key || S.state === 'running') return;
     const ask = askOf(S);
     Object.assign(S, { state: 'running', error: '', ctl: new AbortController() });
+    const release = hold();
     render(S);
     const ai = await import('./claude.ts').catch(() => null);
     try {
@@ -159,6 +161,7 @@ export function createCover(ctx: CoverContext) {
         if (shown !== S) toast(`The cover letter for ${S.job.title} could not be made: ${S.error}`, { ms: 8000 });
       }
     }
+    release();
     render(S);
   }
 

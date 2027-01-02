@@ -109,6 +109,12 @@ test('what is dictated into a field is not shortened to a command', () => {
   assert.equal(parseCommand('I want to close')?.kind, 'close');
   assert.equal(parseCommand('I want to close', { exact: true })?.kind, 'name');
   assert.equal(parseCommand('done', { exact: true })?.kind, 'done');
+  // What changes a field is a command only in one, and only said alone (#526): “clear” is a button elsewhere, and answers begin with these words too.
+  for (const said of ['clear', 'Clear that.', 'replace it']) assert.deepEqual(parseCommand(said, { exact: true }), { kind: 'clear' }, said);
+  assert.deepEqual(parseCommand('Undo.', { exact: true }), { kind: 'undo' });
+  assert.deepEqual(parseCommand('Replace it with Remote support', { exact: true }), { kind: 'replace', text: 'Remote support' });
+  for (const said of ['Clear goals matter to me', 'Replace old systems with new ones', 'undo the damage']) assert.equal(parseCommand(said, { exact: true })?.kind, 'name', said);
+  for (const said of ['clear', 'undo', 'replace it with remote']) assert.equal(parseCommand(said)?.kind, 'name', said);
 });
 
 test('what the browser is told to expect, and no more than it needs', () => {
@@ -118,7 +124,7 @@ test('what the browser is told to expect, and no more than it needs', () => {
   assert.ok(!said.includes('yes') && !said.includes('') && !said.some((p) => p.startsWith('a very')));
   assert.ok(hints.every((x) => x.boost > 0 && x.boost <= 10));
   assert.ok(hintsFor({ jobs: [], companies: [], names: [], asking: true }).some((x) => x.phrase === 'yes'));
-  assert.deepEqual(hintsFor({ jobs: [1], companies: [1], names: ['Read'], writing: true }).map((x) => x.phrase), ['done']);
+  assert.deepEqual(hintsFor({ jobs: [1], companies: [1], names: ['Read'], writing: true }).map((x) => x.phrase), ['done', 'clear', 'undo']);
   assert.ok(hintsFor({ jobs: Array.from({ length: 300 }, (_, i) => i + 1), companies: [], names: [] }).length <= 200);
 });
 

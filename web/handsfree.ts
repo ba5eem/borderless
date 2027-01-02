@@ -12,6 +12,7 @@
 // docs/BABY-MODE.md has the plan, what was weighed, and what it cannot do.
 
 import { h } from './dom.ts';
+import { activeEl } from './keepfocus.ts';
 import { AT_EMPLOYER, EMPLOYER_PAGE, bestGuess, hintsFor, jobAction, keepNumbers, matchNames, needsYes, parseCommand } from './voice.ts';
 import type { Command } from './voice.ts';
 
@@ -62,12 +63,16 @@ const nameOf = (el: HTMLElement) => {
 };
 const isText = (el: Element): el is HTMLInputElement | HTMLTextAreaElement => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !/^(checkbox|radio|range|button|submit|reset|file|color|image)$/.test(el.type));
 
-/** A job listing, in every list that has them. app.css and mobile.css give the same ones a gutter for their number. */
-const JOB = '[data-job], .job, .match, .arow-app';
-const JOB_TITLE = '.jt, .mt, .ntitle, .rt, .at';
-/** A company in a list, and what opens it: the row itself, or the name in it. They have a gutter too. */
-const COMPANY = '[data-co], .rk, .card, .weh, .wrow', COMPANY_OPENS = '.rn, .wn, .nm, .body', COMPANY_TITLE = '.t, .nm, .wn';
+/**
+ * What the lists say about themselves, so that a class can be renamed without breaking this. Each job listing has data-job,
+ * and data-job-title={its title} on the title. Each company in a list has data-co, data-co-open on what opens it (the row
+ * itself, or the name in it) and data-co-name={its name} on the name. What scrolls has data-pane. app.css and mobile.css
+ * give the same rows a gutter for their number.
+ */
+const JOB = '[data-job]', JOB_TITLE = '[data-job-title]', COMPANY = '[data-co]', COMPANY_OPENS = '[data-co-open]', COMPANY_NAME = '[data-co-name]';
 const PARTS = 'aside, dialog, [role=dialog]';
+/** Words go on after the ones that are there. A number or a date has one value, and a new one takes its place. */
+const goesOn = (el: HTMLInputElement | HTMLTextAreaElement) => el instanceof HTMLTextAreaElement || /^(?:text|search|url|email|tel)$/.test(el.type);
 const BADGE_H = 16, badgeW = (text: string) => (text.length > 2 ? 30 : 23);
 const usable = (el: HTMLElement) => !(el as HTMLButtonElement).disabled && el.getAttribute('aria-disabled') !== 'true';
 
@@ -81,7 +86,8 @@ const HELP: [say: string, does: string][] = [
   ['“twelve”, “open twelve”', 'presses what has that number'],
   ['“applications”, “watch”', 'presses it by its name; “watch two” is the second one'],
   ['“down”, “up”, “top”, “panel down”', 'scrolls'],
-  ['“type remote support”', 'writes into the field you chose; “done” leaves it'],
+  ['“type remote support”', 'writes into the field you chose, after what is there; “done” leaves it'],
+  ['“clear”, “replace it with remote”, “undo”', 'in a field: empties it, writes something else, takes back the last change'],
   ['“back”, “close”', 'goes back, closes what is open'],
   ['“hide numbers”, “show numbers”', 'takes the numbers away, or brings them back; names still work'],
   ['“baby mode off”, “stop”', 'turns Baby mode off'],
@@ -90,7 +96,7 @@ const HELP: [say: string, does: string][] = [
 const PIECE_MS = 350, LETTERS_MS = 1500;
 
 export function createHandsFree(ctx: HandsFreeContext = {}) {
-  let on = false, showing = true, targets: Target[] = [], jobs: JobRow[] = [], companies: CompanyRow[] = [], field: HTMLElement | null = null, fieldName = '', lastPressed: HTMLElement | null = null;
+  let on = false, showing = true, targets: Target[] = [], jobs: JobRow[] = [], companies: CompanyRow[] = [], field: HTMLElement | null = null, fieldName = '', fieldHad: string | null = null, lastPressed: HTMLElement | null = null;
   let asking: { el: HTMLElement; of: string } | null = null, options: { text: string; run: () => void }[] | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined, drawn = 0, ears: Recognizer | null = null, listening = false, quickEnds = 0;
   // What the listener was told to expect, whether it takes that, and when it was last told.
@@ -114,8 +120,9 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   const list = h('div', { class: 'hf-list', hidden: true });
   const bar = h('div', { class: 'hf-bar', role: 'region', 'aria-label': 'Baby mode' }, list,
     h('div', { class: 'hf-row' }, h('span', { class: 'hf-dot', 'aria-hidden': 'true' }), input, mic, h('button', { class: 'sg sm', type: 'button', onclick: () => run({ kind: 'help' }) }, 'What can I say?'), h('button', { class: 'sg sm', type: 'button', onclick: () => toggle(false) }, 'Turn off')), heard, say);
-  const marks = h('div', { class: 'hf-marks', 'aria-hidden': 'true' });
-  const layer = h('div', { class: 'hf', popover: 'manual' }, marks, bar);
+  // Two layers, both above open dialogs. The numbers are only looked at, so they stay outside the dialogs.
+  const marks = h('div', { class: 'hf hf-marks', 'aria-hidden': 'true', popover: 'manual' });
+  const layer = h('div', { class: 'hf', popover: 'manual' }, bar);
 
   const tell = (text: string) => { say.textContent = text; };
   function take() {
@@ -134,7 +141,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   };
   /** The buttons of a question the page is asking (ask.ts, #541). It is the question, so its buttons are not asked about again. */
   const question = () => { const d = front(), b = (a: string) => d!.querySelector<HTMLButtonElement>(`[data-answer="${a}"]`)!; return d?.matches('.ask-dlg') ? { yes: b('yes'), no: b('no'), text: nameOf(d.querySelector('h2')!) } : null; };
-  const mine = (el: Node) => layer.contains(el);
+  const mine = (el: Node) => layer.contains(el) || marks.contains(el);
   /** What stays the same about something on the page when it is drawn again: what it is, and which one of those. */
   function keyOf(el: Element, what: string, used: Set<string>): string {
     let key = keys.get(el);
@@ -143,7 +150,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     return key;
   }
   const partOf = (el: Element) => { const p = el.closest(PARTS); return p ? `${p.localName}.${p.getAttribute('aria-label') ?? ''}` : ''; };
-  const titleOf = (row: HTMLElement, title = JOB_TITLE) => { const t = row.querySelector<HTMLElement>(title); return ((t?.querySelector('a, .fresh-t') ?? t ?? row).textContent ?? '').replace(/\s+/g, ' ').trim(); };
+  /** What a row says it is called, else its words. The row itself can be what has the name. */
+  const titleOf = (row: HTMLElement, title = JOB_TITLE) => { const t = row.matches(title) ? row : row.querySelector<HTMLElement>(title); return (t?.dataset.jobTitle || t?.dataset.coName || (t ?? row).textContent || '').replace(/\s+/g, ' ').trim(); };
   function find(): Target[] {
     const d = front(), scopes: (HTMLElement | ShadowRoot | Document)[] = d ? [d] : [document, ...(ctx.roots?.() ?? [])], out: Target[] = [], seen = new Set<Element>();
     const rows = new Map<HTMLElement, JobRow>(), cos = new Map<HTMLElement, CompanyRow>(), used = new Set<string>();
@@ -161,9 +169,9 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       const row = el.closest<HTMLElement>(JOB);
       let job = row ? rows.get(row) ?? null : null;
       if (row && !job) { const title = titleOf(row); rows.set(row, job = { el: row, name: title, key: keyOf(row, `job|${partOf(row)}|${row.dataset.job ?? ''}|${title}`, used) }); }
-      const at2 = row ? null : el.closest<HTMLElement>(COMPANY), opens = at2 && (at2.matches('button') ? at2 : at2.querySelector<HTMLElement>(COMPANY_OPENS));
+      const at2 = row ? null : el.closest<HTMLElement>(COMPANY), opens = at2 && (at2.matches(COMPANY_OPENS) ? at2 : at2.querySelector<HTMLElement>(COMPANY_OPENS));
       let co: CompanyRow | null = null;
-      if (at2 && opens === el) { const title = titleOf(at2, COMPANY_TITLE); cos.set(at2, co = { el: at2, name: title, key: keyOf(at2, `co|${partOf(at2)}|${title}`, used), opens }); }
+      if (at2 && opens === el) { const title = titleOf(at2, COMPANY_NAME); cos.set(at2, co = { el: at2, name: title, key: keyOf(at2, `co|${partOf(at2)}|${title}`, used), opens }); }
       out.push({ el, name, job, co });
     }
     jobs = [...rows.values()]; companies = [...cos.values()];
@@ -177,8 +185,25 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     for (let inner = e?.shadowRoot?.elementFromPoint(x, y); inner && inner !== e; inner = e.shadowRoot?.elementFromPoint(x, y)) e = inner;
     return e;
   }
+  /** What is known of an element while nothing moves: where its text is, or that no number may lie on it. */
+  type Seen = Map<Element, DOMRect[] | 'full'>;
+  function look(e: Element, seen: Seen): DOMRect[] | 'full' {
+    let at = seen.get(e);
+    if (at) return at;
+    if (mine(e) || e instanceof SVGElement || /^(IMG|CANVAS|VIDEO|IFRAME)$/.test(e.tagName) || e.closest(PRESS)) at = 'full';
+    else {
+      at = [];
+      for (const n of e.childNodes) if (n.nodeType === Node.TEXT_NODE && n.textContent!.trim()) {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        at.push(...range.getClientRects());
+      }
+    }
+    seen.set(e, at);
+    return at;
+  }
   /** Whether nothing of the page would be under a number there: no text, no picture, nothing to press. */
-  function free({ x, y, w }: Spot, taken: Spot[], within: { left: number; top: number; right: number; bottom: number }): boolean {
+  function free({ x, y, w }: Spot, taken: Spot[], within: { left: number; top: number; right: number; bottom: number }, seen: Seen): boolean {
     if (x < within.left || y < within.top || x + w > within.right || y + BADGE_H > within.bottom) return false;
     if (taken.some((t) => x < t.x + t.w && t.x < x + w && y < t.y + BADGE_H && t.y < y + BADGE_H)) return false;
     const looked = new Set<Element>();
@@ -186,12 +211,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       const e = topAt(x + w * fx, y + BADGE_H * fy);
       if (!e || looked.has(e)) continue;
       looked.add(e);
-      if (mine(e) || e instanceof SVGElement || /^(IMG|CANVAS|VIDEO|IFRAME)$/.test(e.tagName) || e.closest(PRESS)) return false;
-      for (const n of e.childNodes) if (n.nodeType === Node.TEXT_NODE && n.textContent!.trim()) {
-        const range = document.createRange();
-        range.selectNodeContents(n);
-        for (const r of range.getClientRects()) if (x < r.right && r.left < x + w && y < r.bottom && r.top < y + BADGE_H) return false;
-      }
+      const at = look(e, seen);
+      if (at === 'full' || at.some((r) => x < r.right && r.left < x + w && y < r.bottom && r.top < y + BADGE_H)) return false;
     }
     return true;
   }
@@ -203,19 +224,16 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     }
     return null;
   }
-  /** Left of it or above its corner. Where neither is free, it moves over to make room. */
-  function placeAll(list: { el: HTMLElement; n: number }[], taken: Spot[]): Map<number, Spot> {
+  /** Left of it or above its corner. `tight`: what has neither free, and was not moved over yet. Reads only. */
+  function placeAll(list: { el: HTMLElement; n: number }[], taken: Spot[]): { spots: Map<number, Spot>; tight: HTMLElement[] } {
     const d = front()?.getBoundingClientRect(), within = { left: Math.max(0, d?.left ?? 0), top: Math.max(0, d?.top ?? 0), right: Math.min(innerWidth, d?.right ?? innerWidth), bottom: Math.min(innerHeight, d?.bottom ?? innerHeight) };
-    for (let pass = 0; ; pass++) {
-      const out = new Map<number, Spot>(), full = [...taken], tight: HTMLElement[] = [];
-      for (const { el, n } of list) {
-        const r = el.getClientRects()[0], w = badgeW(String(n));
-        const spot = r && [{ x: r.left - w - 2, y: r.top + Math.min(r.height, 34) / 2 - BADGE_H / 2, w }, { x: r.left, y: r.top - BADGE_H - 1, w }].find((s) => free(s, full, within));
-        if (spot) { out.set(n, spot); full.push(spot); } else if (!roomy.has(el)) tight.push(el);
-      }
-      if (!tight.length || pass === 2) return out;
-      for (const el of tight) { el.setAttribute('data-hf-room', ''); roomy.add(el); }
+    const spots = new Map<number, Spot>(), full = [...taken], tight: HTMLElement[] = [], seen: Seen = new Map();
+    for (const { el, n } of list) {
+      const r = el.getClientRects()[0], w = badgeW(String(n));
+      const spot = r && [{ x: r.left - w - 2, y: r.top + Math.min(r.height, 34) / 2 - BADGE_H / 2, w }, { x: r.left, y: r.top - BADGE_H - 1, w }].find((s) => free(s, full, within, seen));
+      if (spot) { spots.set(n, spot); full.push(spot); } else if (!roomy.has(el)) tight.push(el);
     }
+    return { spots, tight };
   }
   const noRoom = () => { for (const el of roomy) el.removeAttribute('data-hf-room'); roomy.clear(); };
   /** The gutter of the job and company lists, only while there are numbers to put into it. */
@@ -257,13 +275,19 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     if (next !== view) { view = next; noRoom(); }
     if (!showing || options) { marks.replaceChildren(); return; }
     const badge = (n: number | string, s: Spot, name: string, cls = '') => h('b', { class: cls, 'data-name': name, style: { left: `${Math.round(s.x)}px`, top: `${Math.round(s.y)}px`, width: `${s.w}px` } }, String(n));
-    // First what moves the page, then what is measured on it.
-    let spots = placeAll(list, []);
-    const beside = [
+    /** Where everything goes, on the page as it is now. Everything is read before anything is written. */
+    const measure = () => { const beside = [
       ...jobs.map((j) => ({ of: j, text: `${row ? 'J' : ''}${numbers.get(j.key)}`, title: JOB_TITLE, cls: row ? 'hf-job hf-far' : 'hf-job' })),
-      ...companies.map((c) => ({ of: c, text: `C${companyNumbers.get(c.key)}`, title: COMPANY_TITLE, cls: 'hf-co' })),
+      ...companies.map((c) => ({ of: c, text: `C${companyNumbers.get(c.key)}`, title: COMPANY_NAME, cls: 'hf-co' })),
     ].flatMap((b) => { const s = besideRow(b.of.el, badgeW(b.text), b.title); return s ? [{ ...b, s }] : []; });
-    if (beside.length && list.length) spots = placeAll(list, beside.map((b) => b.s));
+    return { beside, ...placeAll(list, beside.map((b) => b.s)) }; };
+    let { beside, spots, tight } = measure();
+    if (tight.length) {
+      // All that need it move over in one go, and the page is measured once more. What only that made tight waits for the next drawing.
+      for (const el of tight) { el.setAttribute('data-hf-room', ''); roomy.add(el); }
+      ({ beside, spots, tight } = measure());
+      if (tight.length) soon();
+    }
     if (lit && lit.until < now) lit = null;
     const glow = row ?? (lit ? jobs.find((j) => j.key === lit!.key) : null), box = glow?.el.getBoundingClientRect();
     marks.replaceChildren(
@@ -274,19 +298,36 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   let due = 0;
   /** Draws again soon, and not more than five times a second. */
   const soon = () => { if (on && !due) due = window.setTimeout(() => { due = 0; draw(); }, Math.max(0, 200 - (performance.now() - drawn))); };
-  /** The box goes where it can be used: into the dialog in front, which makes everything outside it dead. */
+  /** Whether the person put the focus somewhere else, by pointer or Tab. What the page moves by itself, as a dialog that opens does, is no choice of theirs. */
+  let theirs = false, byHand = -Infinity, over: HTMLDialogElement | null = null;
+  const onHand = (e: Event) => { if (e.type === 'pointerdown' || (e as KeyboardEvent).key === 'Tab') byHand = performance.now(); };
+  const onFocus = (e: FocusEvent) => { if (mine(e.composedPath()[0] as Node)) theirs = false; else if (performance.now() - byHand < 500) theirs = true; };
+  /** The box gets the keys back, unless you put them somewhere yourself. */
+  const refocus = () => { if (on && (!theirs || !activeEl())) input.focus({ preventScroll: true }); };
+  /**
+   * A dialog makes everything outside it dead, also what is painted above it. So the box goes into the one in front, where it
+   * can be written in and pressed. The numbers stay on the page, and are only shown again to be on top.
+   */
   function attach() {
-    const home = front() ?? document.body;
-    if (layer.parentNode === home && layer.matches(':popover-open')) return;
-    const held = document.activeElement === input || !layer.isConnected || document.activeElement === document.body;
-    home.append(layer);
+    const f = front(), home = f ?? document.body, up = marks.matches(':popover-open');
+    if (layer.parentNode === home && layer.matches(':popover-open') && up && over === f) return;
+    if (!up || over !== f) {
+      if (up) marks.hidePopover();
+      if (!marks.isConnected) document.body.append(marks);
+      marks.showPopover();
+      over = f;
+    }
+    home.append(layer); // also when it is there: shown again, it is above the numbers
     layer.showPopover();
-    if (held) input.focus({ preventScroll: true });
+    refocus();
   }
+  /** The room the box takes at the bottom, for the dialogs to stay above it (app.css). What you can say is a list you asked for, and lies over them. */
+  const room = new ResizeObserver(() => document.documentElement.style.setProperty('--hf-room', `${Math.ceil(bar.offsetHeight - list.offsetHeight + 20)}px`));
+  const ours = (n: Node) => n === layer || n === marks;
   const watcher = new MutationObserver((all) => {
     // A dialog that draws itself again drops the box. It goes back at once, or what is said meanwhile is lost.
-    if (on && (!layer.isConnected || all.some((m) => m.attributeName === 'open' && m.target instanceof HTMLDialogElement))) attach();
-    if (all.some((m) => !mine(m.target) && ![...m.addedNodes, ...m.removedNodes].every((n) => n === layer) || !layer.isConnected)) soon();
+    if (on && (!layer.isConnected || !marks.isConnected || all.some((m) => m.attributeName === 'open' && m.target instanceof HTMLDialogElement))) attach();
+    if (all.some((m) => !mine(m.target) && (m.type === 'attributes' || ![...m.addedNodes, ...m.removedNodes].every(ours)))) soon();
   });
 
   // ---------- doing it ----------
@@ -333,7 +374,11 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       choose(`${name}: say a number`, [...el.options].filter((o) => !o.disabled).map((o) => ({ text: o.label, run: () => { el.value = o.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); tell(`${name}: ${o.label}`); } })));
       return;
     }
-    if (isText(el) || el.isContentEditable) { field = el; fieldName = name; tell(`Writing in “${name}”: say what goes there, then “done”.`); return; }
+    if (isText(el) || el.isContentEditable) {
+      field = el; fieldName = name; fieldHad = null;
+      tell(`Writing in “${name}”: say what goes there, then “done”.${(!isText(el) || goesOn(el)) && textOf(el).trim() ? ' It goes after what is there; “clear” empties it first.' : ''}`);
+      return;
+    }
     el.click();
     const q = question();
     if (q && !q.yes.contains(el)) { field = null; draw(); return tell(`${q.text} Say yes or no.`); }
@@ -346,21 +391,28 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     const hits = all.filter((e) => (el.id ? e.id === el.id : fieldName && nameOf(e) === fieldName));
     return hits.length === 1 ? hits[0] : null;
   }
-  function write(text: string) {
+  const textOf = (el: HTMLElement) => (isText(el) ? el.value : el.textContent ?? '');
+  /** Changes what is in the field you chose. `next` gets what is there. */
+  function fill(next: (had: string, el: HTMLElement) => string, said: string, data: string | null = null) {
     const el = field = same(field!);
     if (!el) { tell('That field is gone. Choose one again.'); return; }
-    if (isText(el)) {
-      if (el.readOnly || el.disabled) { tell('That field cannot be changed.'); return; }
-      el.value = el instanceof HTMLTextAreaElement && el.value ? `${el.value.trimEnd()} ${text}` : text;
-    } else el.textContent = `${el.textContent ?? ''} ${text}`.trim();
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
+    if (isText(el) && (el.readOnly || el.disabled)) { tell('That field cannot be changed.'); return; }
+    const had = textOf(el), to = next(had, el);
+    if (isText(el)) el.value = to; else el.textContent = to;
+    fieldHad = had;
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, data, inputType: data === null ? 'deleteContentBackward' : 'insertText' }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    tell(`Wrote “${text}”. Say more, or “done”.`);
+    tell(said);
   }
+  const write = (text: string) => fill((had, el) => {
+    if (isText(el) && !goesOn(el) || !had.trim()) return text;
+    // An address or a phone number has no spaces in it.
+    return `${had.trimEnd()}${/^(?:url|email|tel)$/.test((el as HTMLInputElement).type) ? '' : ' '}${text}`;
+  }, `Wrote “${text}”. ${isText(field!) && !goesOn(field) ? 'Say another to put in its place, or' : 'Say more, “undo”, or'} “done”.`, text);
   /** What scrolls: what was named, else the dialog in front, else what holds the thing you pressed last. */
   function scroller(where: 'list' | 'panel' | null): Element {
     const roll = (e: Element | null): Element | null => { for (; e; e = e.parentElement ?? ((e.getRootNode() as ShadowRoot).host ?? null)) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
-    const d = front(), main = document.querySelector('section.main'), side = document.querySelector('aside');
+    const d = front(), main = document.querySelector('[data-pane="list"]'), side = document.querySelector('[data-pane="panel"]');
     if (d) return roll(lastPressed && d.contains(lastPressed) ? lastPressed : null) ?? [d, ...d.querySelectorAll('*')].find((e) => roll(e) === e) ?? d;
     return (where ? roll(where === 'list' ? main : side) : roll(lastPressed?.isConnected ? lastPressed : null)) ?? roll(main) ?? document.scrollingElement!;
   }
@@ -419,9 +471,12 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
       }
       case 'type': {
         field &&= same(field);
-        if (!field) { const only = targets.filter((t) => isText(t.el)); if (only.length !== 1) return tell('Choose a field first: say its number.'); field = only[0].el; fieldName = only[0].name; }
+        if (!field) { const only = targets.filter((t) => isText(t.el)); if (only.length !== 1) return tell('Choose a field first: say its number.'); field = only[0].el; fieldName = only[0].name; fieldHad = null; }
         return write(c.text);
       }
+      case 'clear': return fill(() => '', 'Empty now. Say what goes there, “undo”, or “done”.');
+      case 'replace': { const { text } = c; return fill(() => text, `Now it says “${text}”. Say more, “undo”, or “done”.`, text); }
+      case 'undo': { const had = fieldHad; return had === null ? tell('There is nothing to take back in this field.') : fill(() => had, had ? `Back to “${had.length > 80 ? `…${had.slice(-80)}` : had}”.` : 'Empty again. Say what goes there, or “done”.'); }
       case 'done': field = null; return tell('Done. Say a number or a name.');
       case 'back': {
         if (current()) return unpick();
@@ -487,13 +542,16 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   }
   /** One thing that was said, from the box or the microphone. */
   function hearing(text: string) {
+    byHand = -Infinity; // what gets the focus now got it by what was said
     const c = parseCommand(text, { exact: !!field });
     heard.textContent = `“${text}”`;
     // While a field is chosen, words go into it; only the few that leave it are commands.
-    if (field && c && !['done', 'stop', 'close', 'type'].includes(c.kind)) write(text);
+    if (field && c && !['done', 'stop', 'close', 'type', 'clear', 'replace', 'undo'].includes(c.kind)) write(text);
     else if (c) { if (c.kind === 'close') field = null; draw(); run(c); }
     if (!on) return;
-    input.focus({ preventScroll: true });
+    // A field you are typing in by hand keeps the keys, whatever the microphone hears meanwhile.
+    const a = activeEl();
+    if (!(theirs && a && isText(a))) { theirs = false; input.focus({ preventScroll: true }); }
     soon();
     setTimeout(soon, 500); // once more when what opened has slid into place
   }
@@ -558,22 +616,23 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     on = next;
     const add = on ? 'addEventListener' : 'removeEventListener';
     window[add]('scroll', soon, true); window[add]('resize', soon); window[add]('focus', refocus); window[add]('toggle', soon, true);
+    document[add]('pointerdown', onHand, true); document[add]('keydown', onHand as EventListener, true); document[add]('focusin', onFocus as EventListener, true);
     if (on) {
+      theirs = false; byHand = -Infinity; mic.hidden = !knows(speechApi());
+      document.documentElement.toggleAttribute('data-hf', true); room.observe(bar);
       attach();
-      for (const r of [document.body, ...(ctx.roots?.() ?? [])]) watcher.observe(r, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden', 'class', 'disabled', 'aria-expanded'] });
+      for (const r of [document.body, ...(ctx.roots?.() ?? [])]) watcher.observe(r, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden'] });
       draw();
       tell(jobs.length ? 'Say a job’s number, or for example “open job 2”. “Show actions” numbers everything else. “Help” lists the rest.' : companies.length ? 'Say a company’s number, or for example “open company 2”. “Show actions” numbers everything else. “Help” lists the rest.' : 'Say a number or a name. “Help” lists the rest.');
       input.focus({ preventScroll: true });
-      mic.hidden = !knows(speechApi());
     } else {
       watcher.disconnect(); deaf(); clearTimeout(timer); close();
       field = lastPressed = null; asking = picked = lit = null; all = false; showing = true; numbers = new Map(); companyNumbers = new Map(); heard.textContent = '';
       noRoom(); gutter(false); marks.replaceChildren(); input.value = ''; was = 0;
-      layer.remove();
+      layer.remove(); marks.remove(); over = null;
+      room.disconnect(); document.documentElement.removeAttribute('data-hf'); document.documentElement.style.removeProperty('--hf-room');
     }
     ctx.onToggle?.(on);
   }
-  const refocus = () => { if (on) input.focus({ preventScroll: true }); };
-
-  return { toggle, hearing, on: () => on };
+  return { toggle, hearing, on: () => on, listening: () => listening, listen: () => { if (on && !listening) void hear(); } };
 }

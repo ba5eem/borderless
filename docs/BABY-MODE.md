@@ -29,13 +29,15 @@ Where there are neither jobs nor companies, as in a form, everything has a numbe
 | “twelve”, “open twelve” | presses what has that number |
 | “applications”, “watch two” | presses it by its name; “two” is the second one with that name |
 | “down”, “up”, “top”, “panel down” | scrolls |
-| “type remote support” | writes into the field you chose; “done” leaves it |
+| “type remote support” | writes into the field you chose, after what is there; “done” leaves it |
+| “clear”, “replace it with remote”, “undo” | in a field: empties it, writes something else in its place, takes back the last change |
 | “back”, “close” | leaves the job you chose; else goes back, or closes what is open |
 | “yes”, “no” | answers when it, or the page itself, asks first |
 | “baby mode off”, “stop” | turns it off |
 
 What people say around a command is left out: “okay, can you open up job two for me” is “open job two”. Not while you dictate into a field: there,
-everything but “done”, “close”, “stop” and “baby mode off” is written as you said it.
+everything but “done”, “close”, “stop”, “baby mode off” and the words that change the field (“clear”, “replace it with …”, “undo”, each said alone) is
+written as you said it. A second phrase goes after the first, in one line as in a longer answer. Only a number or a date takes the place of the one before.
 
 ## Where the words come from
 
@@ -45,7 +47,7 @@ everything but “done”, “close”, “stop” and “baby mode off” is wr
 2. **The browser itself**, with **Listen**, only where it can turn speech into text on your computer.
    Where the browser takes hints, as Chrome does, it is told what can be said on the page you see: the commands, the numbers, and the names
    of companies, jobs and buttons. When its first guess is nothing that can be done here, its other guesses are tried, and the bar shows both.
-   These hints stay in the browser. In a field it gets no such hints, and the first guess is written.
+   These hints stay in the browser. In a field it is told only “done”, “clear” and “undo”, and the first guess is written.
 
 ## What was weighed
 
@@ -67,6 +69,19 @@ everything but “done”, “close”, “stop” and “baby mode off” is wr
   even that does not help it has no number, and its name still works.
 - A number stays with its job or button while the page is drawn again, and when it is scrolled away and back. Counting starts at
   one again when none of the numbered ones is left on the screen, as in another list, or past 99.
+
+- The keys stay with the box for what you say, also when a dialog opens by itself. A field you chose with the pointer or Tab keeps them until you
+  say something into the box or leave the field: coming back to the window does not take them.
+
+## For who changes a list
+
+The code finds jobs and companies by what the lists say about themselves, not by their classes. A job listing has `data-job`, and its title
+`data-job-title` with the title in it. A company in a list has `data-co`, what opens it `data-co-open`, and its name `data-co-name` with the name in it.
+The list and the panel that scroll have `data-pane`. A new list with these works by voice; one without them is only buttons with names.
+
+The box is put into the dialog in front, because a browser makes everything outside an open dialog dead, also what it paints above it (measured in Chromium: it takes no focus and no click). Dialogs end above it, so that it covers
+nothing of them (`--hf-room` in `web/app.css`). The numbers are
+only looked at, so they stay on the page in a layer of their own.
 
 ## What it cannot do
 

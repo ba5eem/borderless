@@ -14,10 +14,10 @@ const CONTROLS = 'a[href], button, input, select, textarea, summary, [tabindex]'
 const TEXT = /^(?:text|search|url|tel|password|)$/;
 
 /** What has the focus, inside the phone's shadow root too. */
-export function activeEl(): HTMLElement | null {
-  let a = document.activeElement;
+export function activeEl(doc: Document = document): HTMLElement | null {
+  let a = doc.activeElement;
   while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
-  return a && a !== document.body && a !== document.documentElement ? a as HTMLElement : null;
+  return a && a !== doc.body && a !== doc.documentElement ? a as HTMLElement : null;
 }
 
 /** Counts and arrows change from one drawing to the next, so they are not part of a name. */

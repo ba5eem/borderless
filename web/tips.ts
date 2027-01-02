@@ -24,6 +24,9 @@ export function installTips(root = document) {
   document.body.append(tip);
   let owner: HTMLElement | null = null, timer: ReturnType<typeof setTimeout> | undefined | null = null, touchAt = 0;
 
+  // The page re-renders often; drop a tip whose element went away. Looked for only while a tip has an element (#556).
+  const gone = new MutationObserver(() => { if (owner && !owner.isConnected) hide(); });
+
   const textOf = (el: HTMLElement) => el.getAttribute('title') || el.dataset.tip || '';
   const target = (node: EventTarget | null): HTMLElement | null => {
     for (let el: HTMLElement | null | undefined = node instanceof Element ? node as HTMLElement : (node as Node | null)?.parentElement; el && el !== document.body; el = el.parentElement) {
@@ -62,6 +65,7 @@ export function installTips(root = document) {
     const text = textOf(el);
     if (!text) return;
     if (owner && owner !== el) restore();
+    if (!owner) gone.observe(document.body, { childList: true, subtree: true });
     owner = el;
     if (el.hasAttribute('title')) {
       el.dataset.tip = el.getAttribute('title')!;
@@ -83,6 +87,7 @@ export function installTips(root = document) {
     delete owner.dataset.tip;
     if (owner.getAttribute('aria-describedby') === 'tip') owner.removeAttribute('aria-describedby');
     owner = null;
+    gone.disconnect();
   }
 
   function hide() {
@@ -123,6 +128,4 @@ export function installTips(root = document) {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
   window.addEventListener('scroll', () => hide(), { capture: true, passive: true });
   window.addEventListener('resize', () => hide());
-  // The page re-renders often; drop a tip whose element went away.
-  new MutationObserver(() => { if (owner && !owner.isConnected) hide(); }).observe(document.body, { childList: true, subtree: true });
 }

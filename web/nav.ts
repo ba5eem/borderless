@@ -161,6 +161,8 @@ export interface Handoff {
   anchor?: string | null;
   focus?: string | null;
   lim?: number;
+  /** Baby mode was on. Who cannot use their hands could not turn it on again. */
+  baby?: 'on' | 'listening';
 }
 export function keepHandoff(state: Handoff) {
   try { sessionStorage.setItem(HANDOFF, JSON.stringify(state)); } catch { /* private mode */ }

@@ -4,6 +4,7 @@
 import { h, ext, usd, num } from './dom.ts';
 import { confirmAction } from './ask.ts';
 import { putChildren } from './keepfocus.ts';
+import { hold } from './modes.ts';
 import type { Kid } from './dom.ts';
 import * as store from './store.ts';
 import { createKeeper } from './keeper.ts';
@@ -284,6 +285,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       A.status = 'error'; A.message = redact(`Could not start ${aiName()}: ${(err as Error | null)?.message ?? err}`, [A.apiKey]); renderBar(); return;
     }
     A.abort = new AbortController();
+    const release = hold();
     A.status = 'running'; A.progress = { stage: 'labels', done: 0, total: A.plan.needLabel.length, usd: 0 }; renderBar();
     let lastPaint = 0;
     const final = await runPlan(A.plan, {
@@ -299,7 +301,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     A.lastRun = await store.get('kv', 'lastRun') as LastRun; // the run has just saved it
     A.status = final.stopped ? 'stopped' : 'done';
     A.message = final.stopped ?? '';
-    A.abort = null;
+    A.abort = null; release();
     revision++;
     A.plan = await makePlan({ open: A.open!, profile: A.profile, profHash: A.profHash, labels: A.labels, fits: A.fits, pages: A.pages, order: await closeness?.rank(A.candidates) ?? null }).catch(() => null);
     renderBar(); onChange();

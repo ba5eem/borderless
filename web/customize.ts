@@ -12,6 +12,7 @@ import { NO_CONTACT, noContact } from './documents.ts';
 import { trackRecord, recordFor, verdictFor, kindOf, bulletsOf } from './bullets.ts';
 import { answerFor, confirmedText, keyOf, CONFIRMED } from './career.ts';
 import { h, usd, fmtDay } from './dom.ts';
+import { hold } from './modes.ts';
 import { capitalNouns, mentions, unnamed } from './mentions.ts';
 import { paperBox } from './paper.ts';
 import { discCard } from './disc-ui.ts';
@@ -339,6 +340,7 @@ export function createCustomize(ctx: CustomizeContext) {
     const key = ctx.getKey();
     if (!hasSource() || !key || S.state === 'running') return;
     Object.assign(S, { state: 'running', useOpen: undefined, step: { step: 'write', round: 1 }, error: '', ctl: new AbortController() });
+    const release = hold();
     render(S);
     const claude = await import('./claude.ts').catch(() => null);
     try {
@@ -384,6 +386,7 @@ export function createCustomize(ctx: CustomizeContext) {
         if (shown !== S) toast(`The résumé for ${S.job.title} could not be made: ${S.error}`, { ms: 8000 });
       }
     }
+    release();
     render(S);
   }
 

@@ -265,7 +265,7 @@ export function createNewJobs({ busy = () => false, typing = () => false, compan
     const j = job(p);
     return h('div', { class: `nrow ${fr.cls}` + (watched ? ' w' : '') + (tracker.isApplied(j) ? ' ap' : ''), 'data-job': keyOf(p) },
       h('div', { class: 'nmain' },
-        h('div', { class: 'ntitle', title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
+        h('div', { class: 'ntitle', 'data-job-title': p.title, title: fr.tip }, watched ? h('span', { class: 'star', title: 'On your watchlist' }, '★ ') : null, h('span', { class: 'fresh-t' }, p.title),
           (() => { const si = sourceInfo(p); if (!si) return null; const all = (p.sources ?? [p]).map(sourceInfo).filter(Boolean) as NonNullable<ReturnType<typeof sourceInfo>>[]; return h('span', { class: 'src-tag', title: all.map((x) => x.tip).join('\n') }, si.name, all.length > 1 ? ` +${all.length - 1}` : ''); })()),
         h('div', { class: 'mut nmeta' },
           cos.length ? cos.map((id, i) => [i ? ' / ' : '', h('button', { class: 'co', type: 'button', onclick: () => { dismiss(); selectCompany(id); } }, companyName(id))]) : h('span', null, p.companyName ?? ''),

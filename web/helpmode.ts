@@ -8,6 +8,7 @@
 // they describe (web/app.ts, web/views.ts, web/mobile.ts, web/trends.ts, scanner/src/api.ts).
 
 import { h, mountDialog } from './dom.ts';
+import { MODE_UI, modes } from './modes.ts';
 
 export interface HelpEntry { key: string; title: string; body: string[] }
 /** What an event path holds: elements, but also the document, shadow roots and the window. */
@@ -113,7 +114,7 @@ export function helpFor(path: readonly unknown[], view: string | null | undefine
  * Returns { button, toggle(), on() }.
  */
 export function createHelpMode(ctx: HelpModeContext = {}) {
-  let active = false, lit: Element | null = null;
+  let active = false, lit: Element | null = null, out: (() => void) | null = null;
   const dialog = h('dialog', { class: 'settings helpmode-dlg', 'aria-label': 'How this is worked out' });
   const banner = h('div', { class: 'helpmode-banner', role: 'status', hidden: true },
     h('span', null, 'Tap or click any chart to see how it is worked out.'),
@@ -130,10 +131,12 @@ export function createHelpMode(ctx: HelpModeContext = {}) {
     return null;
   };
 
-  function onMove(e: Event) { light(targetOf(e.composedPath())); }
+  /** Another mode's own bar or card, and Baby mode's box: what is pressed there is meant for it (#545). */
+  const others = (path: EventTarget[]) => (path as Target[]).some((x) => x?.matches?.(MODE_UI));
+  function onMove(e: Event) { const path = e.composedPath(); light(others(path) ? null : targetOf(path)); }
   function onClick(e: Event) {
     const path = e.composedPath();
-    if (path.includes(banner) || path.includes(button) || path.includes(dialog) || (path as Target[]).some((x) => x?.classList?.contains?.('helpmode-btn'))) return;
+    if (path.includes(banner) || path.includes(button) || path.includes(dialog) || (path as Target[]).some((x) => x?.classList?.contains?.('helpmode-btn')) || others(path)) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     const found = helpFor(path, ctx.view?.());
     show(found ?? { title: 'Nothing to explain here', body: ['Point at a chart, the matrix or a section of a company’s profile.'] });
@@ -148,7 +151,9 @@ export function createHelpMode(ctx: HelpModeContext = {}) {
   }
 
   function toggle(on = !active) {
+    if (on === active) return;
     active = on;
+    if (on) out = modes.enter('help', () => toggle(false)); else { out?.(); out = null; }
     document.documentElement.classList.toggle('helpmode', on);
     for (const r of roots()) ((r as ShadowRoot).host ?? (r as Document).documentElement)?.classList?.toggle('helpmode', on);
     document.querySelectorAll('.helpmode-btn').forEach((b) => b.setAttribute('aria-pressed', String(on)));
