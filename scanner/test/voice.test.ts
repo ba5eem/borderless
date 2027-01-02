@@ -1,7 +1,8 @@
 // What people say, as commands (web/voice.ts, #447).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jobAction, keepNumbers, matchNames, needsYes, numberOf, parseCommand } from '../../web/voice.ts';
+import { bestGuess, hintsFor, jobAction, keepNumbers, matchNames, needsYes, numberOf, numberWords, parseCommand } from '../../web/voice.ts';
+import type { Command } from '../../web/voice.ts';
 
 test('numbers, as digits and as words', () => {
   for (const [said, n] of [['12', 12], ['twelve', 12], ['twenty one', 21], ['Twenty-one', 21], ['one hundred and four', 104], ['two hundred thirty', 230], ['zero', 0]] as const) assert.equal(numberOf(said), n, said);
@@ -108,4 +109,22 @@ test('what is dictated into a field is not shortened to a command', () => {
   assert.equal(parseCommand('I want to close')?.kind, 'close');
   assert.equal(parseCommand('I want to close', { exact: true })?.kind, 'name');
   assert.equal(parseCommand('done', { exact: true })?.kind, 'done');
+});
+
+test('what the browser is told to expect, and no more than it needs', () => {
+  for (const [n, said] of [[2, 'two'], [20, 'twenty'], [21, 'twenty one'], [104, 'one hundred four']] as const) { assert.equal(numberWords(n), said); assert.equal(numberOf(said), n); }
+  const hints = hintsFor({ jobs: [1, 2], companies: [3], names: ['⚡ Quick apply', 'Globex Anywhere', '↗', 'A very long title that nobody would ever say'] }), said = hints.map((x) => x.phrase);
+  for (const p of ['open job two', 'company three', 'quick apply', 'globex anywhere', 'baby mode off']) assert.ok(said.includes(p), p);
+  assert.ok(!said.includes('yes') && !said.includes('') && !said.some((p) => p.startsWith('a very')));
+  assert.ok(hints.every((x) => x.boost > 0 && x.boost <= 10));
+  assert.ok(hintsFor({ jobs: [], companies: [], names: [], asking: true }).some((x) => x.phrase === 'yes'));
+  assert.deepEqual(hintsFor({ jobs: [1], companies: [1], names: ['Read'], writing: true }).map((x) => x.phrase), ['done']);
+  assert.ok(hintsFor({ jobs: Array.from({ length: 300 }, (_, i) => i + 1), companies: [], names: [] }).length <= 200);
+});
+
+test('of several guesses, the first that can be done', () => {
+  const works = (c: Command) => c.kind === 'job' && c.n === 2;
+  assert.equal(bestGuess(['open job tube', 'open jobs 7', 'open job two'], works), 'open job two');
+  assert.equal(bestGuess(['open job two', 'job 2'], works), 'open job two');
+  assert.equal(bestGuess(['open job tube', 'hello'], works), 'open job tube');
 });

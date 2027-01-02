@@ -8,10 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
-  { version: '1.21.1', date: '2027-01-02', title: 'Breaks that are breaks', items: [
+  { version: '1.21.2', date: '2027-01-02', title: 'Breaks that are breaks', items: [
     ['better', 'A break now starts by itself and lasts its five minutes: a minute of breathing, a stretch, then something else to do each minute. It cannot be skipped, closed or put off, and a reload does not end it.'],
     ['better', 'A break still waits while you are typing or have a window open. How often breaks come, how long they are, and whether you want them at all is under Focus.'],
     ['fixed', 'Tips for applying, and the note on a hiring system you met before, no longer fold up again while a company’s page is loading.'],
+  ] },
+  { version: '1.21.1', date: '2027-01-02', title: 'Baby mode listens with hints', items: [
+    ['better', 'Baby mode: Listen now tells your browser what can be said on the page, such as the numbers and the names of companies, where the browser takes that. It stays on your computer.'],
+    ['better', 'Baby mode: when the browser’s first guess at what you said is nothing that can be done, its other guesses are tried. The bar shows both.'],
   ] },
   { version: '1.21.0', date: '2027-01-02', title: 'Baby mode', items: [
     ['better', 'Hands-free is now called 🍼 Baby mode: use Borderless by voice when your hands are full. “Baby mode off” turns it off.'],

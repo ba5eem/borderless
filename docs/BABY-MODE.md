@@ -43,6 +43,9 @@ everything but “done”, “close”, “stop” and “baby mode off” is wr
    which keeps the cursor. What arrives in one piece is carried out after a third of a second, so the app does not
    have to press Enter.
 2. **The browser itself**, with **Listen**, only where it can turn speech into text on your computer.
+   Where the browser takes hints, as Chrome does, it is told what can be said on the page you see: the commands, the numbers, and the names
+   of companies, jobs and buttons. When its first guess is nothing that can be done here, its other guesses are tried, and the bar shows both.
+   These hints stay in the browser. In a field it gets no such hints, and the first guess is written.
 
 ## What was weighed
 
@@ -57,7 +60,8 @@ everything but “done”, “close”, “stop” and “baby mode off” is wr
 ## Rules it keeps
 
 - Nothing that was said is saved or sent. `web/voice.ts` and `web/handsfree.ts` make no request.
-- What takes something away, approves it or sends it on (delete, clear, sign out, approve, submit, send, “I sent it”) is pressed only after a “yes”.
+- What takes something away, approves it or sends it on (delete, clear, sign out, approve, submit, send, “I sent it”) is pressed only after a “yes”,
+  and when the browser listens, only if “yes” was its first guess.
 - Only what is on the screen and could be pressed by hand has a number. With a dialog open, only the dialog has.
 - A number lies on nothing. A button without a free place to its left or above it moves over to make room, until the numbers go; where
   even that does not help it has no number, and its name still works.

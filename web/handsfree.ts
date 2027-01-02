@@ -12,7 +12,7 @@
 // docs/BABY-MODE.md has the plan, what was weighed, and what it cannot do.
 
 import { h } from './dom.ts';
-import { AT_EMPLOYER, EMPLOYER_PAGE, jobAction, keepNumbers, matchNames, needsYes, parseCommand } from './voice.ts';
+import { AT_EMPLOYER, EMPLOYER_PAGE, bestGuess, hintsFor, jobAction, keepNumbers, matchNames, needsYes, parseCommand } from './voice.ts';
 import type { Command } from './voice.ts';
 
 /** A job listing, or a company in a list, on the screen. `key` finds it again after it was drawn anew. */
@@ -31,7 +31,8 @@ export type HandsFree = ReturnType<typeof createHandsFree>;
 // ---------- the browser's own listening, on this computer only ----------
 interface SpeechEvent { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }
 interface Recognizer {
-  lang: string; continuous: boolean; interimResults: boolean; processLocally: boolean;
+  lang: string; continuous: boolean; interimResults: boolean; processLocally: boolean; maxAlternatives: number; phrases?: object[];
+  onspeechstart: (() => void) | null; onspeechend: (() => void) | null;
   onresult: ((e: SpeechEvent) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null;
   start(): void; abort(): void;
 }
@@ -41,6 +42,8 @@ interface SpeechApi {
   install?(o: { langs: string[]; processLocally: boolean }): Promise<boolean>;
 }
 const speechApi = () => { const w = window as unknown as { SpeechRecognition?: SpeechApi; webkitSpeechRecognition?: SpeechApi }; return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null; };
+/** Chrome takes hints on what may be said. Not every browser that listens here does. */
+const phraseApi = () => (window as unknown as { SpeechRecognitionPhrase?: new (phrase: string, boost: number) => object }).SpeechRecognitionPhrase ?? null;
 const lang = () => (/^en\b/i.test(navigator.language) ? navigator.language : 'en-US');
 const LOCAL = () => ({ langs: [lang()], processLocally: true });
 /** Whether this browser has a way to listen here at all. */
@@ -90,6 +93,8 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   let on = false, showing = true, targets: Target[] = [], jobs: JobRow[] = [], companies: CompanyRow[] = [], field: HTMLElement | null = null, fieldName = '', lastPressed: HTMLElement | null = null;
   let asking: { el: HTMLElement; of: string } | null = null, options: { text: string; run: () => void }[] | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined, drawn = 0, ears: Recognizer | null = null, listening = false, quickEnds = 0;
+  // What the listener was told to expect, whether it takes that, and when it was last told.
+  let told = '', takesHints = true, talking = false, toldAt = 0, retell: ReturnType<typeof setTimeout> | undefined;
 
   // Which numbers are out: the jobs', those of the chosen job's buttons, or (`all`, or no job in sight) those of everything.
   let all = false, picked: { key: string; front: HTMLDialogElement | null; seen: number } | null = null, lit: { key: string; until: number } | null = null, view = '';
@@ -218,6 +223,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   function draw() {
     drawn = performance.now();
     if (!on) return;
+    if (listening) tellSoon();
     attach();
     gutter(showing);
     targets = find();
@@ -443,6 +449,33 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   }
   /** Counts again from the first job, which keeps its numbers small. */
   const onlyJobs = () => { all = false; numbers = new Map(); };
+  /** Whether a command has something to act on now. Changes nothing. */
+  function works(c: Command): boolean {
+    if (asking && (c.kind === 'yes' || c.kind === 'no')) return true;
+    if (options && c.kind === 'number') return !!options[c.n - 1];
+    switch (c.kind) {
+      case 'number': return byNumber.has(c.n);
+      case 'job': { const j = jobNumber(c.n); return !!j && (!c.words || jobAction(controlsOf(j).map(nameOf), c.words).length > 0); }
+      case 'company': return !!companyNumber(c.n);
+      case 'name': {
+        const names = targets.map((t) => t.name), chosen = current(), j = c.n === null ? undefined : jobNumber(c.n);
+        return [chosen, j].some((x) => !!x && jobAction(controlsOf(x).map(nameOf), c.words).length > 0)
+          || (c.n === null || !j) && matchNames(names, c.n === null ? c.words : `${c.words} ${c.n}`).length > 0
+          || c.n === null && EMPLOYER_PAGE.test(c.words) && AT_EMPLOYER.some((w) => matchNames(names, w).length);
+      }
+      case 'yes': case 'no': case 'done': return false;
+      default: return true;
+    }
+  }
+  /** What the browser heard, its likeliest guess first. Into a field goes the likeliest, whatever else it could be. */
+  function guessed(guesses: string[]) {
+    draw();
+    const text = field ? guesses[0] : bestGuess(guesses, works);
+    // A yes that was only a later guess presses nothing.
+    if (asking && text !== guesses[0] && parseCommand(text)?.kind === 'yes') { heard.textContent = `“${guesses[0]}”`; return tell(`Press “${nameOf(asking.el)}”? Say yes or no again.`); }
+    hearing(text);
+    if (on && text !== guesses[0]) heard.textContent = `“${text}” · first heard as “${guesses[0]}”`;
+  }
   /** One thing that was said, from the box or the microphone. */
   function hearing(text: string) {
     const c = parseCommand(text, { exact: !!field });
@@ -457,7 +490,20 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   }
 
   // ---------- listening ----------
-  function deaf(text?: string) { listening = false; delete bar.dataset.ears; const e = ears; ears = null; e?.abort(); mic.textContent = 'Listen'; mic.setAttribute('aria-pressed', 'false'); if (text) tell(text); }
+  const hints = () => hintsFor({ jobs: jobs.map((j) => numbers.get(j.key)!), companies: companies.map((c) => companyNumbers.get(c.key)!), writing: !!field, asking: !!asking,
+    names: [...companies.map((c) => c.name), ...jobs.map((j) => j.name), ...targets.filter((t) => !t.co).map((t) => t.name)] });
+  const canHint = (e: Recognizer) => takesHints && 'phrases' in e && !!phraseApi();
+  /** Hints count from the start of listening, so a page with other names on it starts it again: in a pause, and not all the time. */
+  function tellSoon() {
+    clearTimeout(retell);
+    retell = setTimeout(() => {
+      const e = ears;
+      if (!e || !canHint(e) || JSON.stringify(hints()) === told) return;
+      if (talking) return tellSoon();
+      e.abort(); // its end begins it again
+    }, Math.max(600, 3000 - (Date.now() - toldAt)));
+  }
+  function deaf(text?: string) { listening = talking = false; clearTimeout(retell); delete bar.dataset.ears; const e = ears; ears = null; e?.abort(); mic.textContent = 'Listen'; mic.setAttribute('aria-pressed', 'false'); if (text) tell(text); }
   async function hear() {
     if (listening) return deaf('Not listening any more.');
     const api = speechApi();
@@ -470,12 +516,26 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     }
     if (!on) return;
     if (!api || can !== 'available') { mic.hidden = true; return tell('This browser cannot turn speech into text on your computer. Use a dictation app with the box.'); }
+    listen(api);
+  }
+  function listen(api: SpeechApi) {
     const e = ears = new api();
-    e.lang = lang(); e.continuous = true; e.interimResults = false; e.processLocally = true;
+    e.lang = lang(); e.continuous = true; e.interimResults = false; e.processLocally = true; e.maxAlternatives = 5;
     let began = 0;
-    const begin = () => { began = Date.now(); try { e.start(); } catch { deaf('The microphone could not be started.'); } };
-    e.onresult = (ev) => { for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) hearing(ev.results[i][0].transcript); };
-    e.onerror = (ev) => { if (ev.error !== 'no-speech' && ev.error !== 'aborted') deaf(ev.error === 'not-allowed' ? 'The browser did not allow the microphone.' : 'Listening stopped. Press Listen to try again.'); };
+    const begin = () => {
+      began = toldAt = Date.now(); talking = false;
+      const Phrase = phraseApi();
+      if (Phrase && canHint(e)) { const list = hints(); told = JSON.stringify(list); try { e.phrases = list.map((x) => new Phrase(x.phrase, x.boost)); } catch { takesHints = false; } }
+      try { e.start(); } catch { deaf('The microphone could not be started.'); }
+    };
+    e.onspeechstart = () => { talking = true; }; e.onspeechend = () => { talking = false; };
+    e.onresult = (ev) => { for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) guessed(Array.from(ev.results[i], (x) => x.transcript.trim())); };
+    e.onerror = (ev) => {
+      if (ears !== e) return;
+      // It listens, but takes no hints: once more without them.
+      if (ev.error === 'phrases-not-supported' && takesHints) { takesHints = false; return listen(api); }
+      if (ev.error !== 'no-speech' && ev.error !== 'aborted') deaf(ev.error === 'not-allowed' ? 'The browser did not allow the microphone.' : 'Listening stopped. Press Listen to try again.');
+    };
     // It ends by itself after a silence: go on, unless it keeps ending at once.
     e.onend = () => { if (ears !== e) return; quickEnds = Date.now() - began < 1000 ? quickEnds + 1 : 0; if (quickEnds > 3) deaf('Listening stopped. Press Listen to try again.'); else begin(); };
     listening = true; quickEnds = 0; bar.dataset.ears = '';
