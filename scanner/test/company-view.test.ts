@@ -39,7 +39,9 @@ test('a role you hid without its own id is known by its employer, as on the desk
   assert.deepEqual([ids(got.shown), got.reported, got.cats], [[2], 1, { design: 1 }], 'and the role types count what is listed');
   assert.deepEqual(ids(panelRoles(acme, list, pick({ showReported: true }), c).shown), [1, 2]);
   tracker.setAway('acme', true);
-  assert.equal(panelRoles(acme, list, pick(), c).reported, 2, 'an employer you hid: all its roles');
+  const away = panelRoles(acme, list, pick(), c);
+  assert.deepEqual([ids(away.shown), away.reported], [[2], 1], 'its own page still lists the roles of an employer you hid');
+  assert.ok(tracker.isHidden(panelJob(list[1], acme)), 'every other list leaves them out');
 });
 
 test('the Where choice, the posting age and the role type each leave out what they say', () => {

@@ -322,6 +322,8 @@ export function createTracker() {
   const tell = () => { revision++; for (const fn of listeners) fn(); };
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   const tabId = Math.random().toString(36).slice(2);
+  const older = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
+  (older as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
   const adopt = (saved: SomeData): TrackerData => mergeTracker({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: bare(saved.away), limits: bare(saved.limits), rev: saved.rev ?? 0, by: saved.by });
   let legacyIds: Record<string, unknown> = {};
   // Nothing is written before the saved history is read: an almost empty one would go over it (#394, #460).
@@ -330,10 +332,16 @@ export function createTracker() {
     value: () => T,
     // Several tabs each hold the tracker. Each writes only what it changed: role by role, field by field, event by
     // event. So a tab left open never puts its older copy over newer work (#157, #535).
-    sync: { depth: 4, adopt: (now) => { T = adopt(now); tell(); } },
+    sync: {
+      depth: 4, adopt: (now) => { T = adopt(now); tell(); },
+      // rev and by: what a tab still running a version before 1.21.4 goes by, to see that there is something newer.
+      // Set on the merged value: a merge could keep the other tab's own name, and it would pass this over as its own.
+      stamp: (next, was) => { next.rev = T.rev = Math.max(was?.rev ?? 0, next.rev ?? 0) + 1; next.by = T.by = tabId; },
+    },
+    // Such a tab hears of it only here, and would otherwise write its older copy over this when it reloads.
+    stored: () => older?.postMessage({ rev: T.rev, by: tabId }),
   });
-  // rev and by: what a tab still running a version from before that goes by, to see that there is something newer.
-  const flush = (): Promise<unknown> => { clearTimeout(saveTimer ?? undefined); saveTimer = null; T.rev = (T.rev ?? 0) + 1; T.by = tabId; return keeper.save(); };
+  const flush = (): Promise<unknown> => { clearTimeout(saveTimer ?? undefined); saveTimer = null; return keeper.save(); };
   const save = () => { clearTimeout(saveTimer ?? undefined); saveTimer = setTimeout(flush, 400); };
   // Something you did (Mark applied, Save, an outcome, a note) is written at once rather than
   // after the 400 ms wait, so a reload right after the click keeps it. Changes made in the same
@@ -645,9 +653,11 @@ export function createTracker() {
   }
 
   const get = (job: Job): JobRecord | null => { const key = jobKey(job); legacy(job, key); return T.jobs[key] ?? null; };
+  /** You hid or reported the role itself. */
+  const hidesRole = (job: Job) => hiddenByYou(get(job));
   // An employer you hid takes its roles with it (#296).
   // A posting two employers share goes with either one (#362).
-  const isHidden = (job: Job & { companies?: string[] | null }) => hiddenByYou(get(job)) || [job?.company, ...(job?.companies ?? [])].some((id) => id && T.away[id]);
+  const isHidden = (job: Job & { companies?: string[] | null }) => hidesRole(job) || [job?.company, ...(job?.companies ?? [])].some((id) => id && T.away[id]);
   /** Hides an employer from every list, or brings it back. */
   function setAway(companyId: string, on: boolean) { if (on) T.away[companyId] = { at: new Date().toISOString() }; else delete T.away[companyId]; changed(); }
   /** How often an employer lets you apply: { max, days }, or null for no limit. */
@@ -717,7 +727,7 @@ export function createTracker() {
   }
 
   return {
-    load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
+    load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, hidesRole, isApplied, prepMs, forCompany, touch,
     setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, /** Everything here is in the store. */ stored: () => keeper.ready && !keeper.dirty && !saveTimer, use, searched, viewCompany,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },

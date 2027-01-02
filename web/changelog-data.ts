@@ -8,6 +8,11 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.21.5', date: '2027-01-02', title: 'Three repairs', items: [
+    ['fixed', 'A tab still open on an older version is told of every application you save, so it no longer writes its older copy over it.'],
+    ['fixed', 'On a phone, an employer with a role that a check found open worldwide is no longer grey, nor counted as having no role for you.'],
+    ['fixed', 'The page of an employer you hid lists its roles again, under the line that says you hid it.'],
+  ] },
   { version: '1.21.4', date: '2027-01-02', title: 'Faster, steadier, and the same on a phone', items: [
     ['better', 'Borderless starts faster: a first visit downloads about 40% less code on a computer and almost half as much on a phone, and the list of open roles is smaller too.'],
     ['better', 'Typing in the company search is smooth: the list is drawn once you pause, or at once on Enter. Lists filter faster, and long sessions use less memory.'],
