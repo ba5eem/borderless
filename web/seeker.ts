@@ -54,7 +54,7 @@ const same = (a: string, b: string) => a === b || (/^(mandarin|cantonese)$/.test
  */
 export function speaks(title: string | null | undefined, languages: string[] | null | undefined): boolean | null {
   const mine = (languages ?? []).map(norm).filter(Boolean);
-  const t = norm(title), asked = [...new Set([...t.matchAll(LANG_RE)].map((m) => m[1]))];
+  const t = norm(title), asked = [...new Set([...t.matchAll(LANG_RE)].flatMap((m) => m[1] ?? []))];
   if (!mine.length || !asked.length) return null;
   const has = (l: string) => mine.some((m) => same(m, l));
   return asked.length > 1 && /\bor\b|\//.test(t) ? asked.some(has) : asked.every(has);
@@ -73,7 +73,7 @@ export const RANK: Record<Seniority, number> = { intern: 0, junior: 1, mid: 2, s
 export function levelRange(profile: P): [number, number] | null {
   const at = RANK[profile?.level as Level]; // undefined with no level, or one an older version saved
   if (at === undefined) return null;
-  return ({ choosy: [at, at + 1], any: [0, at + 1] } as Partial<Record<string, [number, number]>>)[profile!.urgency!] ?? [at - 1, at + 1];
+  return ({ choosy: [at, at + 1], any: [0, at + 1] } as Partial<Record<string, [number, number]>>)[profile?.urgency ?? ''] ?? [at - 1, at + 1];
 }
 
 /**
@@ -81,10 +81,7 @@ export function levelRange(profile: P): [number, number] | null {
  * counts: "Backend Engineer" names no level, so it always stays.
  */
 export function unsuited(title: string | null | undefined, profile: P): 'level' | 'language' | null {
-  const range = levelRange(profile);
-  if (range) {
-    const rank = RANK[seniorityOf(title)!]; // undefined when the title names none
-    if (rank !== undefined && (rank < range[0] || rank > range[1])) return 'level';
-  }
+  const range = levelRange(profile), says = range && seniorityOf(title); // null when the title names none
+  if (range && says && (RANK[says] < range[0] || RANK[says] > range[1])) return 'level';
   return speaks(title, profile?.languages) === false ? 'language' : null;
 }

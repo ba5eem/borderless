@@ -118,7 +118,7 @@ export function aggregate(entries: HistoryEntry[], { cat = 'all', stack = [] }: 
     for (const id of q.cos.keys()) t.employers.add(id);
     titles.set(k, t);
   }
-  const years = R.map((q) => q.years).filter((y) => y !== null).sort((a, b) => a - b);
+  const years = R.map((q) => q.years).filter((y) => y !== null).sort((a, b) => a - b), most = years.at(-1);
   const seniority: Record<string, number> = {};
   for (const q of R) if (q.seniority) seniority[q.seniority] = (seniority[q.seniority] ?? 0) + 1;
   return {
@@ -129,7 +129,7 @@ export function aggregate(entries: HistoryEntry[], { cat = 'all', stack = [] }: 
     employers: employersAll.size,
     skills: out,
     titles: [...titles.values()].map((t) => ({ ...t, employers: t.employers.size })).sort((a, b) => b.reqs - a.reqs || a.sample.localeCompare(b.sample)),
-    years: years.length ? { n: years.length, min: years[0], median: years[Math.floor((years.length - 1) / 2)], max: years.at(-1)! } : null,
+    years: most === undefined ? null : { n: years.length, min: years[0], median: years[Math.floor((years.length - 1) / 2)], max: most },
     seniority,
     insufficient: R.length < MIN_SAMPLE,
   };
@@ -142,12 +142,12 @@ export function createSkills({ companies, watched, history, profile, select, rer
     const W = companies().filter((c) => watched(c.id));
     const boards = W.filter((c) => c.tracked === 'board');
     history.loadMany(boards.map((c) => c.id), V.days);
-    const ready = boards.map((c) => ({ company: c, hist: history.get(c.id, V.days) })).filter((x) => x.hist);
+    const ready = boards.flatMap((c) => { const hist = history.get(c.id, V.days); return hist ? [{ company: c, hist }] : []; });
     const loading = boards.length - ready.length;
     const cat = V.cat ?? profile()?.categories?.[0] ?? 'all';
     const a = aggregate(ready, { cat, stack: profile?.()?.stack });
-    const fams = CATEGORIES.filter((k) => ready.some(({ hist }) => hist!.roles.some((r) => r.cats.includes(k.key))));
-    const from = ready[0]?.hist!.window.from, to = ready[0]?.hist!.window.to;
+    const fams = CATEGORIES.filter((k) => ready.some(({ hist }) => hist.roles.some((r) => r.cats.includes(k.key))));
+    const win = ready[0]?.hist.window;
     const controls = h('span', { class: 'r' },
       h('select', { class: 'se sm', 'aria-label': 'Role family', onchange: (e: Event & { target: HTMLSelectElement }) => { V.cat = e.target.value; rerender(); } },
         h('option', { value: 'all' }, 'Every role family'), fams.map((k) => h('option', { value: k.key, selected: cat === k.key }, k.label)),
@@ -159,7 +159,7 @@ export function createSkills({ companies, watched, history, profile, select, rer
     if (!boards.length) return h('div', { class: 'intel skills' }, head, h('p', { class: 'wempty mut' }, 'None of your watched employers has a readable job board, so there are no postings to read. Their careers pages are still checked every hour.'));
     const sample = h('p', { class: 'tsum' },
       `${a.reqs} distinct requisition${a.reqs === 1 ? '' : 's'}`, cat !== 'all' ? ` for ${CAT_LABEL[cat] ?? cat}` : '', ` at ${a.employers} of ${boards.length} watched employer${boards.length === 1 ? '' : 's'} with a job board`,
-      from ? `, ${fmtDay(from)} ${from.slice(0, 4)} to ${fmtDay(to)} ${to!.slice(0, 4)}` : '', '.',
+      win ? `, ${fmtDay(win.from)} ${win.from.slice(0, 4)} to ${fmtDay(win.to)} ${win.to.slice(0, 4)}` : '', '.',
       a.reposts ? ` ${a.reposts} repost${a.reposts === 1 ? '' : 's'} counted once.` : '',
       a.boilerplate ? ` ${a.boilerplate} mention${a.boilerplate === 1 ? '' : 's'} in an employer’s repeated template text left out.` : '', loading ? ` Loading ${loading} more…` : '');
     if (a.insufficient) {

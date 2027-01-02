@@ -177,7 +177,7 @@ export function createSetup(ctx: SetupContext) {
     help.replaceChildren(h('div', { class: 'sform' },
       h('div', { class: 'shead' }, h('h2', { class: 'h' }, '? Help'), h('button', { class: 'jb', type: 'button', onclick: () => help.close() }, 'Close')),
       h('section', null, h('ul', { class: 'help-list' },
-        ctx.startTour ? item('Take the tour', 'About 90 seconds on the real data. Esc leaves it any time.', () => ctx.startTour!()) : null,
+        ctx.startTour ? item('Take the tour', 'About 90 seconds on the real data. Esc leaves it any time.', () => ctx.startTour?.()) : null,
         item('Open Chat', 'The simple way: every job is a conversation.', () => ctx.openChat()),
         item('Quick setup', 'Citizenship, languages, the role and level you want, and an employer to watch.', () => open())),
       h('p', { class: 'mut hint' }, 'Borderless checks each employer’s own job board about every hour. More in ', h('a', { href: '/about' }, 'About'), ' and ', h('a', { href: '/privacy' }, 'Privacy'), '.'))));

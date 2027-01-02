@@ -85,7 +85,7 @@ export function changesFor(c: PulseCompany, d: CompanyDetail | null, mark: Mark 
   const snap = mark?.snap, cur = policySnap(c);
   if (snap && (snap.status !== cur.status || snap.conf !== cur.conf || snap.updated !== cur.updated || snap.owner !== cur.owner)) {
     const what: string[] = [];
-    if (snap.status !== cur.status) what.push(`now ${POLICY_WORDS[cur.status!] ?? 'no evidence'} (was: ${POLICY_WORDS[snap.status!] ?? 'no evidence'})`);
+    if (snap.status !== cur.status) what.push(`now ${POLICY_WORDS[cur.status ?? ''] ?? 'no evidence'} (was: ${POLICY_WORDS[snap.status ?? ''] ?? 'no evidence'})`);
     if (snap.conf !== cur.conf) what.push(`confidence ${snap.conf ?? 'none'} → ${cur.conf ?? 'none'}`);
     if (snap.updated !== cur.updated) what.push(`source date ${snap.updated ?? 'none'} → ${cur.updated ?? 'none'}`);
     if (snap.owner !== cur.owner) what.push(cur.owner ? `checked by the site owner on ${cur.owner}` : 'owner check removed');
@@ -137,7 +137,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
     sync: { depth: 2, pick: (a, b) => ((b as Partial<Mark>)?.at ?? '') > ((a as Partial<Mark>)?.at ?? '') ? b : a,
       adopt(now) { W = { v: 1, marks: Object.assign(Object.create(null), now.marks), dismissed: Object.assign(Object.create(null), now.dismissed) }; revision++; rerender(); } },
   });
-  const persist = () => { revision++; clearTimeout(saveTimer!); saveTimer = setTimeout(keeper.save, 300); };
+  const persist = () => { revision++; clearTimeout(saveTimer ?? undefined); saveTimer = setTimeout(keeper.save, 300); };
 
   async function load() {
     await keeper.load();
@@ -149,8 +149,8 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
   function loadAll(list: Company[]) {
     const todo = list.filter((c) => !details.has(c.id));
     if (!todo.length || queue) return;
-    let i = 0;
-    queue = Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => { while (i < todo.length) await loadDetail(todo[i++].id).catch(() => {}); }))
+    const next = todo.values(); // one for all four: each takes the next
+    queue = Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => { for (const c of next) await loadDetail(c.id).catch(() => {}); }))
       .finally(() => { queue = null; });
   }
   /** Gets what the number needs, once after the start: count() itself asks the server for nothing (#529). */
@@ -246,7 +246,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
     const chip = (k: ChangeKind | 'all', t: string, n: number) => h('button', { class: 'sg sm' + (V.kind === k ? ' on' : ''), type: 'button', 'aria-pressed': String(V.kind === k), onclick: () => { V.kind = k; rerender(); } }, t, ' ', h('span', { class: 'm n' }, n));
     return h('div', { class: 'intel wlist' },
       h('div', { class: 'vhead' }, h('strong', null, `Watchlist · ${list.length} employer${list.length === 1 ? '' : 's'}`),
-        h('span', { class: 'mut' }, ` · ${g.total} unread change${g.total === 1 ? '' : 's'} · last scan ${P.lastScan ? new Date(P.lastScan.finishedAt!).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not finished yet'}`),
+        h('span', { class: 'mut' }, ` · ${g.total} unread change${g.total === 1 ? '' : 's'} · last scan ${P.lastScan?.finishedAt ? new Date(P.lastScan.finishedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not finished yet'}`),
         h('span', { class: 'r' }, g.total ? h('button', { class: 'lk sm', type: 'button', onclick: () => markAllRead(g.rows.filter((r) => r.total)) }, 'Mark all read') : null,
           h('button', { class: 'lk sm', type: 'button', title: 'Un-star every company on your watchlist', onclick: async () => { if (!await confirmAction(`Remove all ${list.length} companies from your watchlist?`, { yes: 'Remove all', danger: true })) return; for (const c of list) delete mine.watch[c.id]; save({ now: true }); rerender(); } }, 'Clear'))),
       h('div', { class: 'segs wkinds', role: 'group', 'aria-label': 'Kind of change' }, chip('all', 'All', g.total), KINDS.map(([k, t]) => chip(k, t, g.counts[k]))),

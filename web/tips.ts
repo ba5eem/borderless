@@ -67,8 +67,9 @@ export function installTips(root = document) {
     if (owner && owner !== el) restore();
     if (!owner) gone.observe(document.body, { childList: true, subtree: true });
     owner = el;
-    if (el.hasAttribute('title')) {
-      el.dataset.tip = el.getAttribute('title')!;
+    const own = el.getAttribute('title');
+    if (own !== null) {
+      el.dataset.tip = own;
       el.removeAttribute('title');
     }
     // Off: the title is still lifted off the element (so the browser's own tooltip stays away), but nothing shows.
@@ -91,13 +92,13 @@ export function installTips(root = document) {
   }
 
   function hide() {
-    clearTimeout(timer!);
+    clearTimeout(timer ?? undefined);
     lower();
     restore();
   }
 
   const soon = (el: HTMLElement | null) => {
-    clearTimeout(timer!);
+    clearTimeout(timer ?? undefined);
     if (!el) { hide(); return; }
     if (el === owner) return;
     timer = setTimeout(() => show(el), DELAY);
@@ -114,7 +115,7 @@ export function installTips(root = document) {
   });
   root.addEventListener('focusin', (e) => {
     const el = target(e.target);
-    if (el && e.target === el && (e.target as Element).matches(':focus-visible')) { clearTimeout(timer!); show(el); }
+    if (el && e.target === el && (e.target as Element).matches(':focus-visible')) { clearTimeout(timer ?? undefined); show(el); }
   });
   root.addEventListener('focusout', () => hide());
   // Touch: a tap shows the tip of what was tapped (and still does what the tap does);
@@ -123,7 +124,7 @@ export function installTips(root = document) {
   root.addEventListener('click', (e) => {
     if (Date.now() - touchAt > 800) return;
     const el = target(e.target);
-    if (el && el !== owner) { clearTimeout(timer!); show(el); } else hide();
+    if (el && el !== owner) { clearTimeout(timer ?? undefined); show(el); } else hide();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
   window.addEventListener('scroll', () => hide(), { capture: true, passive: true });

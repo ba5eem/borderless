@@ -1,6 +1,7 @@
 // Ranks roles away from the page, so that it stays quick to use (#299). It loads its own model from
 // this site and sends nothing anywhere.
 import { createEmbedder, near } from './embed.ts';
+import { sure } from '../sure.ts';
 import { piecesOf, termsOf, personVector, rank, closestPiece } from './hybrid.ts';
 import type { Embedder, Vector, WordList } from './embed.ts';
 import type { PersonProfile } from './hybrid.ts';
@@ -30,7 +31,7 @@ export function rolesOf({ list, roles, gone }: Pick<RankMessage, 'list' | 'roles
     const titles = new Set([...lists.values()].flatMap((l) => l.map(([, t]) => t)));
     for (const t of byTitle.keys()) if (!titles.has(t)) byTitle.delete(t);
   }
-  return lists.get(list)!;
+  return sure(lists.get(list), `the list of roles ${list}`);
 }
 /** How many titles are remembered, for the test. */
 export const remembered = () => byTitle.size;
@@ -42,21 +43,23 @@ export function answer(m: Embedder, { person, q, roles }: RankQuestion): PersonR
   const list = roles.map(([id, title]) => ({ id, title, v: vec(title) }));
   if (q !== undefined) {
     const v = m.embed(q);
-    return v ? list.filter((r) => r.v).map((r): [number, number] => [r.id, near(v, r.v!)]).sort((a, b) => b[1] - a[1]).slice(0, 60) : [];
+    return v ? list.flatMap((r): WordsRank => (r.v ? [[r.id, near(v, r.v)]] : [])).sort((a, b) => b[1] - a[1]).slice(0, 60) : [];
   }
-  const pieces = piecesOf(person!.profile, person!.resume), at = new Map(list.map((r): [number, typeof r] => [r.id, r]));
+  const pieces = piecesOf(person.profile, person.resume), at = new Map(list.map((r): [number, typeof r] => [r.id, r]));
   const v = personVector(pieces, m.embed, m.dim);
   if (!v) return [];
-  return rank(list, { pieces, v, terms: termsOf(person!.profile, person!.resume) }).map((r, i): PersonRank[number] => {
+  return rank(list, { pieces, v, terms: termsOf(person.profile, person.resume) }).map((r, i): PersonRank[number] => {
     if (i >= EXPLAINED) return [r.id];
-    const c = closestPiece(at.get(r.id)!, pieces);
+    const role = at.get(r.id), c = role ? closestPiece(role, pieces) : null;
     return [r.id, r.words, c && { what: c.what, text: c.text.slice(0, 160), near: Math.round(c.near * 100) }];
   });
 }
 
 if (typeof self !== 'undefined' && typeof document === 'undefined' && typeof self.postMessage === 'function') {
   self.onmessage = async ({ data }: MessageEvent<RankMessage>) => {
-    const roles = rolesOf(data); // before any wait: the next message may need the list
-    try { self.postMessage({ id: data.id, out: answer(await load(), { ...data, roles }) }); } catch (err) { self.postMessage({ id: data.id, error: (err as Error | undefined)?.message || String(err) }); }
+    try {
+      const roles = rolesOf(data); // before any wait: the next message may need the list
+      self.postMessage({ id: data.id, out: answer(await load(), { ...data, roles }) });
+    } catch (err) { self.postMessage({ id: data.id, error: (err as Error | undefined)?.message || String(err) }); }
   };
 }

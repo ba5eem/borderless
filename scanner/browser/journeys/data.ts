@@ -115,6 +115,27 @@ journey('searches saved in two open tabs are all kept, and shown in both (#461)'
   clean(problems);
 });
 
+journey('two open tabs: a saved search deleted in one stays deleted when its layout is changed in the other (#546)', async () => {
+  const search = (id: string, name: string) => ({ id, name, filters: {}, layout: 'Wide', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
+  const { page: a, context, problems } = await app({ kv: { ...RETURNING, savedSearches: { s1: search('s1', 'First'), s2: search('s2', 'Second') } } });
+  const b = await context.newPage();
+  await b.goto(a.url());
+  const open = async (p: Page) => { await p.locator('button.rn').first().waitFor(); await p.getByRole('button', { name: /Searches/ }).first().click(); return p.getByRole('dialog', { name: 'Saved searches' }); };
+  const inA = await open(a), inB = await open(b);
+  const errors: string[] = [];
+  b.on('pageerror', (e) => errors.push(e.message));
+  await inB.locator('#ss-name').fill('A name being typed'); // so its list is not drawn again
+  await inA.getByRole('button', { name: 'Delete search First' }).click();
+  await a.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await until(async () => Object.keys(await kvOf(a, 'savedSearches')).join() === 's2', 'the first one is gone');
+  await b.locator('button', { hasText: 'Searches 1' }).first().waitFor(); // the other tab has read it
+  await inB.locator('li', { hasText: 'First' }).getByLabel('Layout to use with this search').selectOption('');
+  await inB.locator('li', { hasText: 'Second' }).getByLabel('Layout to use with this search').selectOption('');
+  await until(async () => !(await kvOf(a, 'savedSearches')).s2.layout, 'the layout of the second');
+  assert.deepEqual([Object.keys(await kvOf(a, 'savedSearches')), errors], [['s2'], []]);
+  clean(problems);
+});
+
 journey('two open tabs: a company watched in each, the second not reloaded, and both stay watched (#535)', async () => {
   const { page: a, context, problems } = await app({ kv: RETURNING });
   const b = await context.newPage();
