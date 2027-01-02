@@ -652,6 +652,9 @@ export function createTracker() {
     save();
   }
 
+  /** You opened the company today, the day where you are (#569). */
+  const viewedToday = (id: string) => { const at = usageOf(T).cos[id]?.at; return !!at && localDay(at) === localDay(); };
+
   const get = (job: Job): JobRecord | null => { const key = jobKey(job); legacy(job, key); return T.jobs[key] ?? null; };
   /** You hid or reported the role itself. */
   const hidesRole = (job: Job) => hiddenByYou(get(job));
@@ -728,7 +731,7 @@ export function createTracker() {
 
   return {
     load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, hidesRole, isApplied, prepMs, forCompany, touch,
-    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, /** Everything here is in the store. */ stored: () => keeper.ready && !keeper.dirty && !saveTimer, use, searched, viewCompany,
+    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, /** Everything here is in the store. */ stored: () => keeper.ready && !keeper.dirty && !saveTimer, use, searched, viewCompany, viewedToday,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
     /** Another number when anything in `data` that is told about has changed (#529). */

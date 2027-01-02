@@ -120,7 +120,7 @@ export function unread(items: Change[], dismissed: Record<string, Day>) {
 }
 
 export type WatchlistContext = IntelContext & { compare?: ComparePick | null };
-export function createWatchlist({ companies, pulse, mine, save, details, loadDetail, tracker, profile, select, rerender, compare }: WatchlistContext) {
+export function createWatchlist({ companies, pulse, mine, save, details, loadDetail, tracker, profile, select, seen, rerender, compare }: WatchlistContext) {
   let W: WatchlistData = { v: 1, marks: Object.create(null), dismissed: Object.create(null) };
   let loaded = false, revision = 0; // revision: another number when W changes
   const total = createLast<number>();
@@ -212,7 +212,7 @@ export function createWatchlist({ companies, pulse, mine, save, details, loadDet
     const shown = V.kind === 'all' ? row.list : row.list.filter((x) => x.kind === V.kind);
     return h('section', { class: 'we' + (quiet ? ' quiet' : '') },
       h('div', { class: 'weh', 'data-co': c.id },
-        h('button', { class: 'lk wn', 'data-co-open': '', 'data-co-name': c.name, type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, startupEl(c), flagEl(c.hq)),
+        h('button', { class: 'lk wn', 'data-co-open': '', 'data-co-name': c.name, type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name, startupEl(c), flagEl(c.hq)), seen?.(c.id),
         h('span', { class: 'm mut' }, openLine(c)),
         row.total ? h('span', { class: 'm wu' }, `${row.total} unread`) : h('span', { class: 'mut' }, `no changes since ${fmtDay(row.mark?.at)}`),
         h('span', { class: 'r' },

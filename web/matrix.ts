@@ -12,6 +12,7 @@ import { METRICS } from './effort.ts';
 import { mine, stack, tracker } from './mine.ts';
 import { postedGlow } from './views.ts';
 import { render } from './shell.ts';
+import { seenEl, seenSign } from './seen.ts';
 import { select, set } from './moves.ts';
 import { SORTS } from './listing.ts';
 import { startupEl } from './startup.ts';
@@ -29,7 +30,6 @@ export function freshness(c: Company) {
 export const pips = (on: number, n: number, cls = '') => Array.from({ length: n }, (_, i) => h('span', { class: `pp ${cls} ${i < on ? 'on' : ''}` }));
 
 const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–64', '65+'];
-// The month squares (.mc) keep their hover text even with hover tips off (tips.ts, #263).
 /** How hard it is to apply there, or the estimate you sort by (#501). */
 function effortCell(c: Company) {
   const x = effort.cell(c, S.sort);
@@ -47,7 +47,7 @@ export function matrix(list: Company[]) {
     // The whole row opens the company (issue #59); the name stays a real button for keyboards.
     const none = nothing(c), glow = none ? null : postedGlow(c);
     return h('tr', { 'data-co': c.id, class: (none ? 'none ' : '') + (c.id === S.sel ? 'sel ' : '') + (mine.watch[c.id] ? 'w ' : '') + (glow ? glow.cls + ' ' : '') + statusCls(c), title: none ?? glow?.tip, onclick: (e: MouseEvent & { target: Element }) => { if (!e.target.closest('button, a')) select(c.id); } },
-      h('th', { scope: 'row' }, h('button', { class: 'rn', 'data-co-open': '', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status ?? '']?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. ${none ? `${none} ` : ''}Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), flagEl(c.hq))),
+      h('th', { scope: 'row' }, h('button', { class: 'rn', 'data-co-open': '', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status ?? '']?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. ${none ? `${none} ` : ''}Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't', 'data-co-name': c.name }, c.name), startupEl(c), flagEl(c.hq), seenEl(c.id))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
       h('td', { class: 'c', title: !stack().length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
@@ -79,9 +79,10 @@ export function matrix(list: Company[]) {
     list.length ? null : h('p', { class: 'empty' }, 'No companies match. ', activeFilters().length ? h('button', { class: 'lk', type: 'button', onclick: () => set({ ...FILTERS, lim: 60 }) }, 'Clear all filters') : null),
     h('div', { class: 'mfoot' },
       list.length > S.lim ? h('button', { class: 'sg', onclick: () => set({ lim: S.lim + 60 }) }, `Show 60 more of ${list.length - S.lim}`) : null,
-      h('span', { class: 'ramp', title: 'Roles posted in the month' }, 'Roles posted per month: ', RAMP_TEXT.map((t, i) => h('i', { class: 'r' + i, title: t })), ' 0 → 65+'),
+      h('span', { class: 'ramp', title: 'Roles posted in the month' }, 'Roles posted per month (point at a square or click it for its number): ', RAMP_TEXT.map((t, i) => h('i', { class: 'r' + i, title: t })), ' 0 → 65+'),
       h('span', { class: 'ramp', title: 'Companies without a readable job board: the months are not known' }, h('i', { class: 'hc unk' }), ' unknown (no readable job board)'),
-      h('span', null, 'Grey row: open roles, but none to list for you with your Where choice. Point at it to see why.'),
+      h('span', null, seenSign(), ' opened today'),
+      h('span', null, 'Grey row: open roles, but none to list for you with your Where choice. Point at it, or open it, to see why.'),
       h('span', null, `Months before ${monLabel(tm)} count only roles still open when tracking began.`)),
   ];
 }

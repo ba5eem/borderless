@@ -207,7 +207,7 @@ Admin (`src/admin.ts`), owner only:
 
 | Endpoint | |
 |---|---|
-| `GET /api/admin/overview` | Running and recent scans, boards needing attention, the owner's changes, label counts, recent actions |
+| `GET /api/admin/overview` | Running and recent scans, how far each re-check of a board is and what came of it (the board found, the roles read, why not, or that another scan was running), boards needing attention, the owner's changes, label counts, recent actions |
 | `POST /api/admin/rescan` `{ company? }` | Scans everything or one company in the background. 409 while any scan runs. |
 | `POST /api/admin/companies` `{ name, website, careers_url?, jobs_url?, status?, evidence_url?, note? }` | Adds a company, finds its job board, loads it and scans it |
 | `POST /api/admin/companies/:id/recheck` | Finds the company's job board again |

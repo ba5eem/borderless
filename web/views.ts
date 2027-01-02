@@ -23,6 +23,8 @@ export interface ViewsContext {
   /** Why none of its roles would be listed for you (#410), or null. */
   nothing?: (c: Company) => string | null;
   evidence?: ((c: Company) => Kid) | null;
+  /** The mark of a company opened today (seen.ts). */
+  seen?: (id: string) => Kid;
 }
 /** Each view by its key: the elements it shows for the companies the filters let through. */
 export type Views = Record<string, ((list: Company[]) => Kid[]) | undefined>;
@@ -48,7 +50,7 @@ export const VIEWS: [key: string, label: string, tip: string][] = [
   ['ahead', 'Look ahead', 'Pick a month to come: who posted the most then, so you can prepare in time'],
 ];
 
-export function createViews({ select, isWatched, selected, more, monthLabel, nothing = () => null, evidence = null }: ViewsContext): Views {
+export function createViews({ select, isWatched, selected, more, monthLabel, nothing = () => null, evidence = null, seen = () => null }: ViewsContext): Views {
   const lim = { rank: 60, cards: 48 };
 
   function rank(list: Company[]) {
@@ -62,7 +64,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel, not
         const nw = Math.min(open, c.new30 ?? 0), none = nothing(c);
         return h('button', { class: 'rk' + (none ? ' none' : '') + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), 'data-co': c.id, 'data-co-open': '', type: 'button', onclick: () => select(c.id),
           title: `${c.name}: ${open} open now${c.new30 !== null && c.new30 !== undefined ? `, ${c.new30} new in 30 days` : ''}${c.tracked === 'page' ? ' (read off the careers page)' : ''}${none ? `. ${none}` : ''}` },
-        h('span', { class: 'nm', 'data-co-name': c.name }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)),
+        h('span', { class: 'nm', 'data-co-name': c.name }, seen(c.id), isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)),
         h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: ((open - nw) / max * 100) + '%' } }), h('span', { class: 'nw', style: { width: (nw / max * 100) + '%' } })),
         h('span', { class: 'm n' }, open), h('span', { class: 'm n nwn' }, nw ? `+${nw}` : ''));
       })),
@@ -82,7 +84,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel, not
         h('summary', { title: `${a.label}: ${a.roles} open roles at ${a.cos.length} companies` },
           h('span', { class: 'nm' }, a.label), h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: (a.roles / max * 100) + '%' } })),
           h('span', { class: 'm n' }, a.roles), h('span', { class: 'm n mut' }, `${a.cos.length} co`)),
-        h('div', { class: 'tpc' }, a.cos.sort((x, y) => y[1] - x[1]).slice(0, 30).map(([c, n]) => h('button', { class: 'co', type: 'button', onclick: () => select(c.id) }, `${c.name} · ${n}`)))))),
+        h('div', { class: 'tpc' }, a.cos.sort((x, y) => y[1] - x[1]).slice(0, 30).map(([c, n]) => h('button', { class: 'co', type: 'button', onclick: () => select(c.id) }, `${c.name} · ${n}`, seen(c.id))))))),
       rows.length ? null : h('p', { class: 'empty' }, 'No open roles among the companies shown.'),
     ];
   }
@@ -97,7 +99,7 @@ export function createViews({ select, isWatched, selected, more, monthLabel, not
     return [
       h('div', { class: 'vhead' }, h('strong', null, `${list.length} companies`), h('span', { class: 'mut' }, ' · same order as the matrix')),
       h('div', { class: 'cards' }, list.slice(0, lim.cards).map((c) => { const none = nothing(c), glow = none ? null : postedGlow(c); return h('button', { class: 'card' + (none ? ' none' : '') + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : '') + (glow ? ' ' + glow.cls : ''), 'data-co': c.id, 'data-co-open': '', title: none ?? glow?.tip, type: 'button', onclick: () => select(c.id) },
-        h('div', { class: 'ct' }, h('span', { class: 'nm', 'data-co-name': c.name }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)), h('span', { class: 'm big' }, c.open ?? '?')),
+        h('div', { class: 'ct' }, h('span', { class: 'nm', 'data-co-name': c.name }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)), seen(c.id), h('span', { class: 'm big' }, c.open ?? '?')),
         h('div', { class: 'mut cm' }, c.new30 ? h('span', { class: 'nwn' }, `+${c.new30} new · `) : null, c.ats.length ? c.ats.map((k) => PLATFORM[k] ?? k).join(', ') : 'careers page', c.size !== 'unknown' ? ` · ${c.size}` : ''),
         evidence ? h('div', { class: 'mut cm', title: 'Where the company says it hires, the source date and its confidence (#143)' }, evidence(c)) : null,
         spark(c)); })),
