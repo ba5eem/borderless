@@ -257,6 +257,8 @@ journey('New jobs never opens over what you type, and never starts on Done (#475
   await page.keyboard.press('Space');
   await page.keyboard.press('Enter');
   assert.equal(await d.isVisible(), true);
+  // Space scrolls the list. Measured from its top: a button half under the one in the bar that stays counts as too small.
+  await d.evaluate((e) => e.scrollTo({ top: 0, behavior: 'instant' }));
   await accessible(page, 'New jobs');
   clean(problems);
 });
@@ -1481,46 +1483,54 @@ journey('the version number opens the changelog (#326)', async () => {
 const trackerOf = (list: [day: string, title: string, back?: string, o?: object][]) => ({ jobs: Object.fromEntries(list.map(([day, title, back, o], i) => [`mine:${i}`, { key: `mine:${i}`, source: 'you', title, companyName: `Employer ${i}`, appliedAt: `${day}T12:00:00Z`, prepMs: 0, events: [{ type: 'submitted', at: `${day}T12:00:00Z` }, ...(back ? [{ type: back, at: '2026-12-12T12:00:00Z' }] : [])], ...o }])), opens: [], browse: {} });
 
 const kvOf = (page: Page, key: string) => page.evaluate((k) => new Promise<any>((ok) => { const r = indexedDB.open('borderless'); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get(k); g.onsuccess = () => { r.result.close(); ok(g.result ?? {}); }; }; }), key);
-journey('a break: due by time or applications, one thing to do, done, later or skipped, and never over a dialog (#413)', async () => {
+/** Lets so many seconds of a break go by at once: it counts on performance.now(), and the time of day stands still here. */
+const pass = (page: Page, seconds: number) => page.evaluate((s) => { const was = performance.now.bind(performance); performance.now = () => was() + s * 1000; }, seconds);
+journey('a break: starts by itself, something else each minute, no way out before its time, a reload included, and never over a dialog (#413, #516)', async () => {
   const day = '2026-12-17', browse = { [day]: 1600 }, card = (page: Page) => page.locator('dialog.brk');
   for (const size of [{}, { width: 390, height: 844 }]) {
     const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: { ...trackerOf([]), browse }, habits: { done: { '2026-12-16': Object.fromEntries(ACTIVITIES.map((a) => [a.id, 1])) } } } });
     const b = card(page);
     await b.waitFor();
-    assert.match(await b.innerText(), /looking for a job for 26 minutes/);
-    const first = await b.locator('h2').innerText();
-    if (shots) await page.screenshot({ path: path.join(shots, `break-first-${size.width ?? 'wide'}.png`) });
-    const art = (await b.locator('.brk-art').boundingBox())!;
-    assert.deepEqual([Math.round(art.width), Math.round(art.height)], [128, 128], 'the picture keeps its size');
-    await b.getByRole('button', { name: 'Something else' }).click();
-    assert.notEqual(await b.locator('h2').innerText(), first);
+    assert.match(await b.innerText(), /looking for a job for 26 minutes[\s\S]*Minute 1 of 5[\s\S]*Breathe slowly[\s\S]*[45]:\d\d[\s\S]*Next: /);
+    const box = (await b.boundingBox())!, view = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    assert.deepEqual([box.width, box.height], [view.width, view.height], 'the whole screen');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nothing runs off the side');
     if (shots) await page.screenshot({ path: path.join(shots, `break-${size.width ?? 'wide'}.png`) });
-    for (let i = 0; i < 30 && !(await b.getByRole('button', { name: 'Start' }).count()); i++) await b.getByRole('button', { name: 'Something else' }).click();
-    const time = b.locator('.brk-time'), whole = await time.innerText();
-    await b.getByRole('button', { name: 'Start' }).click();
-    await until(async () => (await time.innerText()) !== whole, 'the time counts down');
-    await b.getByRole('button', { name: 'I did it' }).click();
-    await b.getByText(/2 days of searching in a row/).waitFor();
+    await accessible(page, 'a break');
+    problems.errors.length = 0;
+    // Nothing to press, and Escape does not close it, however often.
+    assert.equal(await b.locator('button, a').count(), 0);
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    assert.ok(await b.isVisible(), 'still there after Escape');
+    await pass(page, 62);
+    await b.getByText('Minute 2 of 5').waitFor();
+    assert.ok(ACTIVITIES.filter((a) => a.stretch).map((a) => a.title).includes(await b.locator('h2').innerText()), 'then a stretch');
+    const second = await b.locator('h2').innerText();
+    // A reload does not end it. (The time of day stands still here, so it is all to do again, with the same plan.)
+    await page.reload();
+    await b.getByText('Your break goes on.').waitFor();
+    await pass(page, 62);
+    await b.getByText('Minute 2 of 5').waitFor();
+    assert.equal(await b.locator('h2').innerText(), second, 'the same plan');
+    await pass(page, 240);
+    await b.getByText(/Your break is over\. Breaks on 2 days of searching in a row\./).waitFor();
     await b.getByRole('button', { name: 'Back to it' }).click();
     await until(async () => !(await b.isVisible()), 'the break is over');
+    await until(async () => (await kvOf(page, 'focus')).mark.s >= 1600, 'the timer starts again');
     const kept = await kvOf(page, 'habits');
-    assert.equal(Object.values(kept.done[day]).length, 1);
-    assert.ok(kept.recent.length >= 2);
-    assert.equal((await kvOf(page, 'focus')).mark.s >= 1600, true, 'the timer starts again');
+    assert.ok(kept.done[day].breathe >= 1);
+    assert.equal((await kvOf(page, 'focus')).breakUntil, 0);
     clean(problems);
     await page.close();
   }
-  // By applications, over the whole screen, and later on Escape. A page already open with a dialog waits.
-  const { page, problems } = await app({ kv: { ...RETURNING, focus: { work: 90, apps: 3, level: 'full' }, tracker: { ...trackerOf([[day, 'One'], [day, 'Two'], [day, 'Three']]), browse: { [day]: 700 } }, habits: { offCats: ['body', 'people', 'mind', 'space'], mine: [{ id: 'my:a', title: 'Water the plants', every: 0 }] } } });
+  // By applications, with only a thing of your own to do.
+  const { page, problems } = await app({ kv: { ...RETURNING, focus: { work: 90, rest: 1, apps: 3, level: 'line', snoozeTo: 9999 }, tracker: { ...trackerOf([[day, 'One'], [day, 'Two'], [day, 'Three']]), browse: { [day]: 700 } }, habits: { offCats: ['body', 'people', 'mind', 'space'], mine: [{ id: 'my:a', title: 'Water the plants', every: 0 }] } } });
   const b = card(page);
   await b.waitFor();
-  assert.match(await b.innerText(), /3 applications since your last break[\s\S]*Water the plants/);
-  const box = (await b.boundingBox())!, view = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-  assert.deepEqual([box.width, box.height], [view.width, view.height]);
-  if (shots) await page.screenshot({ path: path.join(shots, 'break-full.png') });
-  await page.keyboard.press('Escape');
-  await until(async () => (await kvOf(page, 'focus')).snoozeTo >= 700, 'it comes back later');
+  assert.match(await b.innerText(), /3 applications since your last break[\s\S]*Minute 1 of 1[\s\S]*Water the plants/);
+  await pass(page, 61);
+  await b.getByRole('button', { name: 'Back to it' }).click();
   // Your own reminder, added in Focus; the kinds you turn off are kept.
   await page.locator('button.area', { hasText: 'Applications' }).click();
   await page.locator('.focus-btn').click();
@@ -1536,22 +1546,22 @@ journey('a break: due by time or applications, one thing to do, done, later or s
   if (shots) { await f.getByText('Your own reminders').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, 'break-focus.png') }); }
   await accessible(page, 'Focus with habits');
   problems.errors.length = 0;
-  // Asked for, and skipped.
+  // Asked for: the same break.
   await f.getByRole('button', { name: 'Take a break now' }).click();
-  await b.waitFor();
-  await accessible(page, 'a break');
-  problems.errors.length = 0;
-  await b.getByRole('button', { name: 'Skip this break' }).click();
-  await until(async () => !(await b.isVisible()), 'skipped');
+  await b.getByText('A break, because you said so.').waitFor();
+  assert.equal(await b.locator('button').count(), 0);
+  await pass(page, 61);
+  await b.getByRole('button', { name: 'Back to it' }).click();
   clean(problems);
-  // Never over a dialog: due while Focus is open, it is a line at the top, and the card once Focus is closed.
+  // Never over a dialog: due while Focus is open, it is a line at the top, and starts once Focus is closed.
   const busy = await app({ kv: { ...RETURNING, focus: { breaks: false }, tracker: { ...trackerOf([]), browse: { [day]: 1600 } } } });
   await busy.page.locator('button.area', { hasText: 'Applications' }).click();
   await busy.page.locator('.focus-btn').click();
   const d = busy.page.getByRole('dialog', { name: 'Focus' });
-  await d.getByLabel('Remind me to take breaks').check();
+  await d.getByLabel('Start breaks by themselves').check();
   await d.getByRole('button', { name: 'Save' }).click();
-  await busy.page.locator('.focus-banner.work').waitFor();
+  await busy.page.locator('.focus-banner.work').getByText(/Your 5-minute break starts as soon as you are done here/).waitFor();
+  assert.equal(await busy.page.locator('.focus-banner.work button').count(), 0);
   assert.equal(await card(busy.page).count(), 0);
   await d.getByRole('button', { name: 'Close' }).click();
   await card(busy.page).waitFor({ timeout: 25_000 });

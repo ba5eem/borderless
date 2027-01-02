@@ -1,7 +1,7 @@
-// The break itself (#413): one thing to do, as a card or over the whole screen, and the part of Focus with your
-// habits. Loaded when it is first needed; what there is to do and what you did is in breaks.ts.
+// The break itself (#413, #516): the whole screen, one thing to do each minute, until its time is up, and the part of
+// Focus with your habits. Loaded when it is first needed; what there is to do and what you did is in breaks.ts.
 
-import { ACTIVITIES, BREAK_CATS, EVERY, MAX_OWN, nextActivity, progress } from './breaks.ts';
+import { ACTIVITIES, BREAK_CATS, EVERY, MAX_OWN, progress } from './breaks.ts';
 import { h } from './dom.ts';
 import { localDay } from './tracker.ts';
 import type { Activity, BreakCat, Habits } from './breaks.ts';
@@ -10,14 +10,12 @@ import type { Day } from './types.ts';
 export interface BreakOptions {
   /** Why now, in a sentence. */
   why: string;
-  full: boolean;
-  /** One of your own, when it is the reason. */
-  id?: string | null;
-  /** Minutes of rest offered afterwards. */
-  rest: number;
+  /** What each minute is for; empty when every idea is turned off. */
+  plan: Activity[];
+  minutes: number;
+  /** When it ends, as Date.now() has it: sooner than its minutes after a reload. */
+  until: number;
 }
-/** How a break ended. Closing it any other way asks again in a few minutes. */
-export type BreakEnd = 'back' | 'rest' | 'skip' | 'later';
 export interface BreaksContext { habits: Habits; at(): { day: Day; s: number }; searched(): Day[] }
 
 const CHEERS = ['Good. That counts.', 'Nicely done.', 'Your future self says thanks.', 'That was time well spent.', 'Look at you, looking after yourself.'];
@@ -25,61 +23,66 @@ const clock = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2,
 const s = (tag: string, attrs: Record<string, string | number>, ...kids: Node[]) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v)); el.append(...kids); return el; };
 const R = 54, ROUND = 2 * Math.PI * R;
 
+const REST: Activity = { id: '', cat: 'mine', icon: '☕', title: 'Rest', text: 'Every idea is turned off in Focus, so this time is yours to fill. Away from the screen, if you can.' };
+
 export type BreaksUI = ReturnType<typeof createBreaksUI>;
 export function createBreaksUI(ctx: BreaksContext) {
-  const dialog = h('dialog', { class: 'brk', 'aria-labelledby': 'brk-title' });
-  let timer: ReturnType<typeof setInterval> | null = null, end: ((e: BreakEnd) => void) | null = null, finished = false;
-  const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  const finish = (e: BreakEnd) => { stop(); const f = end; end = null; if (dialog.open) dialog.close(); f?.(e); };
-  // Escape: done stays done, anything else comes back later.
-  dialog.addEventListener('close', () => { if (end) finish(finished ? 'back' : 'later'); });
-  const btn = (text: string, onclick: () => void, on = false) => h('button', { class: `sg${on ? ' on' : ''}`, type: 'button', onclick }, text);
+  const dialog = h('dialog', { class: 'brk', 'aria-labelledby': 'brk-title', tabindex: '-1', closedby: 'none' });
+  let over: (() => void) | null = null, done = false;
+  // It ends when its time is up, not before (#516). A browser may close a dialog at the second Escape whatever the page says: then it opens again.
+  dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !done) e.preventDefault(); });
+  dialog.addEventListener('cancel', (e) => { if (!done) e.preventDefault(); });
+  dialog.addEventListener('close', () => { if (!over) return; if (done) { const f = over; over = null; f(); } else show(); });
+  const show = () => { dialog.showModal(); dialog.focus({ preventScroll: true }); };
 
-  function draw(a: Activity | null, o: BreakOptions) {
-    stop();
-    dialog.className = `brk${o.full ? ' full' : ''}${a?.breathe ? ' breathe' : ''}`;
-    const body = (...kids: (HTMLElement | null)[]) => { dialog.replaceChildren(h('div', { class: 'brk-in' }, kids)); dialog.querySelector<HTMLElement>('.sg.on')?.focus({ preventScroll: true }); };
-    if (!a) {
-      body(h('p', { class: 'brk-why' }, o.why), h('h2', { id: 'brk-title' }, 'Time for a break'), h('p', null, 'Every idea is turned off in Focus, so this one is yours to fill.'),
-        h('div', { class: 'brk-row' }, btn(`Rest ${o.rest} minutes`, () => finish('rest'), true), btn('Remind me in 5 minutes', () => finish('later')), btn('Skip', () => finish('skip'))));
-      return;
-    }
-    ctx.habits.shown(a.id, ctx.at());
-    const ring = s('circle', { class: 'brk-ring', cx: 60, cy: 60, r: R, 'stroke-dasharray': ROUND, 'stroke-dashoffset': 0 });
-    const art = h('div', { class: `brk-art k-${a.cat}`, 'aria-hidden': 'true' }, s('svg', { viewBox: '0 0 120 120' }, s('circle', { class: 'brk-track', cx: 60, cy: 60, r: R }), ring), h('span', null, a.icon));
-    const time = h('p', { class: 'brk-time m', role: 'timer' }, a.secs ? clock(a.secs) : ''), said = h('p', { class: 'vh', role: 'status' });
-    const start = a.secs ? btn('Start', () => {
-      const until = performance.now() + a.secs! * 1000;
-      start!.hidden = true; dialog.classList.add('on'); done.focus({ preventScroll: true });
-      timer = setInterval(() => {
-        const left = Math.max(0, Math.ceil((until - performance.now()) / 1000));
-        time.textContent = left ? clock(left) : 'That’s it.';
-        ring.setAttribute('stroke-dashoffset', String(ROUND * (1 - left / a.secs!)));
-        if (!left) { stop(); dialog.classList.remove('on'); said.textContent = 'The time is up.'; }
-      }, 250);
-    }, true) : null;
-    const done = btn('I did it', () => {
-      stop(); finished = true;
-      ctx.habits.did(a.id, localDay());
-      const p = progress(ctx.habits.data, a.cat, ctx.searched(), localDay());
-      dialog.classList.remove('on');
-      body(art, h('h2', { id: 'brk-title' }, CHEERS[Math.floor(Math.random() * CHEERS.length)]),
-        h('p', { role: 'status' }, p.row > 1 ? `${BREAK_CATS[a.cat]}: ${p.row} days of searching in a row.` : 'One small thing for yourself today.'),
-        h('div', { class: 'brk-row' }, btn('Back to it', () => finish('back'), true), btn(`Rest ${o.rest} more minutes`, () => finish('rest'))));
-    }, !a.secs);
-    const other = () => draw(nextActivity(ctx.habits.data), o);
-    body(h('p', { class: 'brk-why' }, o.why), art, h('h2', { id: 'brk-title' }, a.title), h('p', { class: 'brk-text' }, a.text), a.secs ? time : null, said,
-      h('div', { class: 'brk-row' }, start, done, btn('Something else', other)),
-      h('div', { class: 'brk-row small' }, h('button', { class: 'lk', type: 'button', onclick: () => finish('later') }, 'Remind me in 5 minutes'), h('button', { class: 'lk', type: 'button', onclick: () => finish('skip') }, 'Skip this break'),
-        h('button', { class: 'lk', type: 'button', title: 'Turn this one off. You can turn it on again in Focus.', onclick: () => { ctx.habits.setOn(a.id, false); other(); } }, 'Not for me')));
-  }
-
-  /** Shows one break. Resolves when it is over. */
-  function open(o: BreakOptions): Promise<BreakEnd> {
-    if (end) return Promise.resolve('later');
+  /** Shows the break and counts it down. Resolves when its time is up and you go back. */
+  function open(o: BreakOptions): Promise<void> {
+    if (over) return Promise.resolve();
     if (!dialog.isConnected) document.body.append(dialog);
-    finished = false;
-    return new Promise((ok) => { end = ok; draw(nextActivity(ctx.habits.data, { id: o.id }), o); dialog.showModal(); dialog.querySelector<HTMLElement>('.sg.on')?.focus({ preventScroll: true }); });
+    done = false;
+    const total = o.minutes * 60_000, plan = o.plan.length ? o.plan : [REST];
+    // By two clocks, whichever is sooner: setting the computer's time back must not lock you out for hours, and the
+    // other one may stand still while the computer sleeps.
+    const until = performance.now() + Math.min(total, Math.max(0, o.until - Date.now()));
+    const leftNow = () => Math.max(0, Math.min(until - performance.now(), o.until - Date.now()));
+    const ring = s('circle', { class: 'brk-ring', cx: 60, cy: 60, r: R, 'stroke-dasharray': ROUND, 'stroke-dashoffset': 0 }), icon = h('span');
+    const art = h('div', { 'aria-hidden': 'true' }, s('svg', { viewBox: '0 0 120 120' }, s('circle', { class: 'brk-track', cx: 60, cy: 60, r: R }), ring), icon);
+    const title = h('h2', { id: 'brk-title' }), text = h('p', { class: 'brk-text' }), time = h('p', { class: 'brk-time m', role: 'timer' }), next = h('p', { class: 'brk-why' });
+    const which = h('p', { class: 'brk-step' });
+    let at = -1;
+    const stepOf = (left: number) => Math.min(o.minutes - 1, Math.floor((total - left) / 60_000));
+    const end = () => {
+      clearInterval(timer);
+      done = true;
+      dialog.classList.remove('breathe', 'on');
+      const last = plan.at(-1)!, p = last.id ? progress(ctx.habits.data, null, ctx.searched(), localDay()) : null;
+      const back = h('button', { class: 'sg on', type: 'button', onclick: () => dialog.close() }, 'Back to it');
+      dialog.replaceChildren(h('div', { class: 'brk-in' }, h('h2', { id: 'brk-title' }, CHEERS[Math.floor(Math.random() * CHEERS.length)]),
+        h('p', { role: 'status' }, 'Your break is over.', p && p.row > 1 ? ` Breaks on ${p.row} days of searching in a row.` : ''), h('div', { class: 'brk-row' }, back)));
+      back.focus({ preventScroll: true });
+    };
+    const look = () => {
+      const left = leftNow(), i = stepOf(left);
+      // A minute counts once it is over and was on the screen from its start, or nearly.
+      if (at >= 0 && (i !== at || !left)) { const was = plan[at % plan.length]; if (was.id && whole) void ctx.habits.did(was.id, localDay()); }
+      if (!left) { end(); return; }
+      if (i !== at) {
+        whole = at >= 0 ? i === at + 1 : total - left - i * 60_000 < 5_000;
+        at = i;
+        const a = plan[i % plan.length], then = plan.length > 1 && i + 1 < o.minutes ? plan[(i + 1) % plan.length] : null;
+        if (a.id) void ctx.habits.shown(a.id, ctx.at());
+        dialog.className = `brk full on${a.breathe ? ' breathe' : ''}`; art.className = `brk-art k-${a.cat}`;
+        icon.textContent = a.icon; title.textContent = a.title; text.textContent = a.text;
+        which.textContent = `Minute ${i + 1} of ${o.minutes}`; next.textContent = then ? `Next: ${then.title}` : '';
+      }
+      time.textContent = clock(Math.ceil(left / 1000));
+      ring.setAttribute('stroke-dashoffset', String(ROUND * (1 - left / total)));
+    };
+    let whole = false;
+    dialog.replaceChildren(h('div', { class: 'brk-in' }, h('p', { class: 'brk-why' }, o.why), art, h('div', { class: 'brk-do', role: 'status' }, which, title, text), time, next));
+    const timer = setInterval(look, 250);
+    look();
+    return new Promise((ok) => { over = ok; show(); if (done) dialog.querySelector('button')?.focus(); });
   }
 
   /** The habits part of the Focus dialog. Every change here is saved at once. */
@@ -92,7 +95,7 @@ export function createBreaksUI(ctx: BreaksContext) {
       const every = h('select', { class: 'se', id: 'hb-every', 'aria-label': 'When' }, EVERY.map((m) => h('option', { value: m }, m ? `after ${m} minutes of searching` : 'now and then, among the others')));
       const row = (c: BreakCat) => { const p = progress(H, c, searched, today); return h('tr', null, h('th', { scope: 'row' }, check(`hb-${c}`, !H.offCats.includes(c), BREAK_CATS[c], (on) => ctx.habits.setCat(c, on))), h('td', { class: 'm' }, p.times), h('td', { class: 'm' }, p.row > 1 ? p.row : '–')); };
       root.replaceChildren(h('h3', { class: 'h' }, 'What to do in a break'),
-        h('p', { class: 'mut hint' }, 'Each break has one small thing to do, and not the same one each time. Turn off what is not for you. A day without a search does not end a row.'),
+        h('p', { class: 'mut hint' }, 'A break starts with a minute of breathing and a stretch, then has another small thing each minute. Turn off what is not for you. A day without a search does not end a row.'),
         h('table', { class: 'hb-t' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Kind'), h('th', { scope: 'col', class: 'm' }, 'Last 30 days'), h('th', { scope: 'col', class: 'm' }, 'Days in a row'))), h('tbody', null, (Object.keys(BREAK_CATS) as BreakCat[]).map(row))),
         h('details', { open: keep.startsWith('hb-a-') }, h('summary', null, 'Choose one by one'), ACTIVITIES.map((a) => check(`hb-a-${a.id}`, !H.off.includes(a.id), `${a.icon} ${a.title}`, (on) => ctx.habits.setOn(a.id, on)))),
         h('h3', { class: 'h' }, 'Your own reminders'),

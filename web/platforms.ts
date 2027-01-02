@@ -6,6 +6,7 @@
 // catalog itself, so it grows with every employer added, board found or board that moves.
 
 import { h } from './dom.ts';
+import type { Kid } from './dom.ts';
 import { PLATFORM, atsFromUrl } from './jobui.ts';
 import { tipsBlock } from './ats-tips.ts';
 import type { IsoTime, JobRecord, PulseCompany } from './types.ts';
@@ -74,15 +75,22 @@ export function sharedText(s: Shared): string {
   return `You previously applied to ${names}, which also ${n === 1 ? 'uses' : 'use'} ${s.name}.${s.confidence === 'likely' ? ' This employer seems to use it too.' : ''}`;
 }
 
+/** Notes you opened stay open when the page is drawn again, as it is when the roles arrive. */
+const opened = new Set<string>();
+function note(title: string, says: string, ...inside: Kid[]) {
+  const key = `${title} ${says}`;
+  return h('details', { class: 'shp', open: opened.has(key) },
+    // Noted at the click: a redraw may come before `toggle` does.
+    h('summary', { onclick: (e: MouseEvent & { currentTarget: HTMLElement }) => { if ((e.currentTarget.parentElement as HTMLDetailsElement).open) opened.delete(key); else opened.add(key); } }, h('strong', null, title), says ? h('span', null, says) : null), ...inside);
+}
 /**
  * The note in the company panel and beside a posting, or null: what is known to help when you apply through
  * this employer's system (#442), and the employers you met there before. openMore: shows the Hiring systems view.
  */
 export function hiringNote(systems: Pick<Identified, 'key' | 'name'>[], shared: Shared[], openMore?: (() => void) | null) {
   const tips = systems.length ? tipsBlock(systems) : null;
-  if (!shared.length) return tips ? h('details', { class: 'shp' }, h('summary', null, h('strong', null, `Tips for applying through ${systems.map((s) => s.name).join(' and ')}`)), tips) : null;
-  return h('details', { class: 'shp' },
-    h('summary', null, h('strong', null, 'Shared hiring platform detected'), h('span', null, shared.map(sharedText).join(' '))),
+  if (!shared.length) return tips ? note(`Tips for applying through ${systems.map((s) => s.name).join(' and ')}`, '', tips) : null;
+  return note('Shared hiring platform detected', shared.map(sharedText).join(' '),
     tips,
     h('p', null, 'This is for information, not a reason to skip the role. Some hiring platforms may process candidate information for several employers, but shared rejection data has not been established. Each employer normally keeps its own applicants and makes its own decisions.'),
     openMore ? h('button', { class: 'lk', type: 'button', onclick: openMore }, 'What is known about these systems →') : null);

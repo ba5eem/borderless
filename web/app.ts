@@ -1261,7 +1261,7 @@ async function start() {
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf });
   // Applications (#154) is its own area (#147); its reminders open it there.
-  focus = createFocus({ tracker, motive, play: () => arcade.open(), busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
+  focus = createFocus({ tracker, motive, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
   const goals = goalsOf(focus);
   apps = createApplications({ tracker, companyName, selectCompany: (id) => select(id), openPosting: (id) => ai!.openPosting(id), openView: () => { goView('applications'); return true; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), postingOf: pastedPosting, ai: { getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key') }, quick: quickApply });
   themes = createThemes({ onChange: () => globe?.redraw() });
@@ -1414,7 +1414,7 @@ async function startPhone(app: HTMLElement) {
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); }, getAge: () => S.fAge, setAge: (k) => { S.fAge = k; mobile?.update(); },
     openCompany: (id) => openCompany(id), openPosting: (id) => ai!.openPosting(id), onTracked: syncApplied,
   });
-  focus = createFocus({ tracker, motive, play: null, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });  // no games on phones: they need a keyboard or a larger screen
+  focus = createFocus({ tracker, motive, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
   const goals = goalsOf(focus);
   apps = createApplications({ tracker, companyName, selectCompany: openCompany, openPosting: (id) => ai!.openPosting(id), openView: () => { mobile?.go('applications'); return !!mobile; }, docs, openWork: (job) => work.open(job), openPrep: (job) => prep.open(job), openCover: (job) => cover.open(job), goals, companies: () => C, publishCompany: () => (owner?.signedIn ? owner.addCompany : null), postingOf: pastedPosting, ai: { getKey: claudeKey, addSpend: (usd) => addSpend(usd), openKey: () => ai!.openSettings('key') }, quick: quickApply });
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf });

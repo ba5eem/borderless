@@ -1,5 +1,5 @@
 // Personal data kept in the browser (web/store.ts, vault.ts, tracker.ts, focus.ts, stats.ts):
-// reset across tabs, the vault key, backups, expiry, applied marks and the Focus snooze. Run
+// reset across tabs, the vault key, backups, expiry, applied marks and the Focus clock. Run
 // against a small in-memory IndexedDB, with each "tab" a separate copy of the modules.
 
 import { test, beforeEach } from 'node:test';
@@ -196,20 +196,15 @@ test('removed marks are reviewed one by one; opening a link is not applying, and
 });
 
 // ---------- #119 ----------
-test('a snooze from yesterday is cleared at the new day; a break under way is kept', async () => {
+test('the searching time starts again at the new day; a break under way is kept', async () => {
   const { rollDay } = await import('../../web/focus.ts');
-  const F = { work: 25, mark: { day: '2026-12-16', s: 3000 }, snoozeTo: 2400, breakUntil: 123 };
+  const F = { work: 25, mark: { day: '2026-12-16', s: 3000 }, breakUntil: 123 };
   assert.equal(rollDay(F, '2026-12-17'), true);
   assert.deepEqual(F.mark, { day: '2026-12-17', s: 0 });
-  assert.equal(F.snoozeTo, 0);
   assert.equal(F.breakUntil, 123);
-  // 1,500 active seconds today: the 25-minute break reminder is due again.
-  const since = 1500 - F.mark.s;
-  assert.ok(since >= F.work * 60 && since >= F.snoozeTo);
-  // The same day (a reload): a snooze is kept.
-  F.snoozeTo = 1800;
+  // 1,500 active seconds today: the 25-minute break is due again.
+  assert.ok(1500 - F.mark.s >= F.work * 60);
   assert.equal(rollDay(F, '2026-12-17'), false);
-  assert.equal(F.snoozeTo, 1800);
 });
 
 // ---------- #158 ----------
