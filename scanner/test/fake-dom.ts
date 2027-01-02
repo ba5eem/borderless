@@ -16,8 +16,12 @@ class Target {
 export class FakeNode extends Target {
   parentNode: FakeElement | null = null;
   get parentElement(): FakeElement | null { return this.parentNode; }
-  get isConnected(): boolean { return this.getRootNode() === (document as unknown as FakeDocument).documentElement; }
-  getRootNode(): FakeNode { return this.parentNode ? this.parentNode.getRootNode() : this; }
+  get isConnected(): boolean { return this.getRootNode() === (document as unknown as FakeDocument); }
+  getRootNode(): FakeNode | FakeDocument {
+    if (this.parentNode) return this.parentNode.getRootNode();
+    const d = document as unknown as FakeDocument;
+    return d.documentElement === (this as FakeNode) ? d : this;
+  }
   get textContent(): string { return ''; }
   private beside(kids: (FakeNode | string)[], after: number) { const p = this.parentNode; if (p) p.insert(p.childNodes.indexOf(this) + after, kids); }
   before(...kids: (FakeNode | string)[]) { this.beside(kids, 0); }
@@ -120,7 +124,12 @@ export class FakeElement extends FakeNode {
     for (const t of bubbles ? path : [this]) if (!stopped) t.hear(e, false);
     return e;
   }
-  click() { if (!this.disabled) this.fire('click'); }
+  /** A press; on the summary of a fold it opens or closes the fold, as in a browser. */
+  click() {
+    if (this.disabled || this.fire('click').defaultPrevented) return;
+    const fold = this.localName === 'summary' && this.parentNode instanceof FakeElement ? this.parentNode : null;
+    if (fold?.localName === 'details') { fold.open = !fold.open; fold.fire('toggle', {}, false); }
+  }
   /** Types or picks a value, and says so as a browser does. */
   enter(v: string) { this.value = v; this.fire('input'); this.fire('change'); }
   tick(on: boolean) { this.checked = on; this.fire('change'); }
