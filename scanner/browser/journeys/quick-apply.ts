@@ -374,8 +374,13 @@ journey('The extension on a Lever form: your own values come after what the form
   await until(async () => (await row.locator('.qa-log').textContent() ?? '').split('The extension filled 6 boxes').length === 3, 'filled again, and told again');
   // The form answers an error with a new page, long after the browser put the extension's background part to sleep: it is filled anew.
   const cdp = await context.newCDPSession(looker);
+  let awake = true;
+  cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => { for (const v of versions) awake = v.runningStatus === 'running'; });
   await cdp.send('ServiceWorker.enable');
   await cdp.send('ServiceWorker.stopAllWorkers');
+  await until(() => !awake, 'the background part sleeps');
+  // Your press on the form wakes it, so that it is there when the page goes: starting it takes longer than some pages take to come.
+  await until(async () => { await form.locator('input[name="email"]').click(); return awake; }, 'awake again at a press on the form');
   await form.reload();
   await panel.getByText('Nothing was sent.').waitFor();
   assert.equal(await form.locator('input[name="email"]').inputValue(), 'jordan@samplemail.org');

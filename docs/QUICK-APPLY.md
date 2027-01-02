@@ -161,7 +161,7 @@ Borderless, as before.
 - **It keeps nothing.** One application at a time, in the browser's memory (`chrome.storage.session`, which pages
   cannot read). It is dropped as soon as the form is filled. Then only the form's own page still has it, for *Fill again*. When
   that page goes away it gives the application back for 20 seconds, so that a form that loads again (after an error, or as a
-  next step) is filled again. An application whose form was never filled is dropped when the form's tab is closed, when the browser is closed, and
+  next step) is filled again. Your press on the form wakes the extension's background part, so that it is there to take it. An application whose form was never filled is dropped when the form's tab is closed, when the browser is closed, and
   is given to no page after 30 minutes. What stays until then is which role's form it was.
 - **It asks for little.** The permission `storage`, and to run on six addresses: `job-boards.greenhouse.io`,
   `boards.greenhouse.io`, `jobs.lever.co` and the European ones, `job-boards.eu.greenhouse.io`,

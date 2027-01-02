@@ -35,6 +35,16 @@ let given: Packet | null = null;
 for (const going of ['beforeunload', 'pagehide']) window.addEventListener(going, () => {
   if (given) try { chrome.runtime.sendMessage({ type: 'back', packet: given } satisfies ToBackground).catch(() => {}); } catch { /* the extension was taken out or updated */ }
 });
+// Woken only then, the background part can take longer to start than the next page takes to come, and what was said to it is lost with this page.
+// So it is woken before: by your press, which comes before every send, next step or reload, or when the pointer leaves the page for the browser's own buttons.
+let woken = 0;
+const wake = (e: Event) => {
+  if (!given || !e.isTrusted || Date.now() - woken < 1000) return;
+  woken = Date.now();
+  try { chrome.runtime.sendMessage({ type: 'awake' } satisfies ToBackground).catch(() => {}); } catch { /* as above */ }
+};
+for (const sign of ['pointerdown', 'keydown']) window.addEventListener(sign, wake, { capture: true, passive: true });
+document.documentElement.addEventListener('pointerleave', wake);
 // The toolbar popup asks what this page is. Only a form answers; the role's title is the only thing it says of the application.
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
   const m = message as ToPage | null, at = formAt(location.href);
