@@ -6,7 +6,7 @@ import { h } from './dom.ts';
 import { mine, tracker } from './mine.ts';
 import { onDemand } from './ondemand.ts';
 import { ai, need, themes } from './parts.ts';
-import { addSpend, claudeKey, closeness, cover, customize, docs, drafts, insightsStore, prep } from './popups.ts';
+import { addSpend, claudeKey, closeness, cover, customize, docs, drafts, insightsStore, prep, search } from './popups.ts';
 import { render, shell } from './shell.ts';
 import { toast } from './toast.ts';
 import type { LookupSource } from './copilot-tools.ts';
@@ -16,6 +16,7 @@ import type { PostingText } from './types.ts';
 const lookupSource: LookupSource = { get asOf() { return P.asOf; }, companies: () => C, user: () => ({ profile: need('ai').profile, tracker: tracker.data, mine }),
     roles: () => (need('ai').data.open ?? []).map((r) => ({ ...r, label: need('ai').labelOf(r.id) ?? null })),
     detail: (id) => (details.get(id) ? Promise.resolve(details.get(id)) : fetch(`/api/companies/${encodeURIComponent(id)}`, keptOrNot()).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })),
+  search: search.lookup,
   // For Chat only: postings are public, and the résumé never leaves this browser but to the AI you chose.
   postings: async (ids) => { const r = await fetch(`/api/postings?ids=${ids.join(',')}`); if (!r.ok) throw new Error(`HTTP ${r.status}`); return ((await r.json()) as { postings: PostingText[] }).postings; },
   resume: async () => { await docs.load(); const use = docs.sources().use; return use.length ? { name: use.map((d) => d.name).join(', '), text: use.map((d) => d.text).join('\n\n') } : null; } };

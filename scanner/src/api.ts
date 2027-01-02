@@ -20,6 +20,7 @@ import { itemAt, one } from './sure.ts';
 import { reachKind } from '../../web/filters.ts';
 import { FACT_COLS, readFacts, readSkillPlaces, SKILL_KEY_COLS, type FactRow } from './facts.ts';
 import { packAsks } from '../../web/asks.ts';
+import { loadMeanings } from './meaning.ts';
 import { demandOf } from '../../web/demand.ts';
 import { SKILLS } from '../../web/skillwords.ts';
 import type { FormRef } from './ats/forms.ts';
@@ -631,6 +632,9 @@ export const pulseCache = (watch = dataWatch(0)): PayloadCache => perScan(async 
 /** The employer's own day for the compact list; the first-seen day is in the row already. */
 const postedMark = (p: DatedPosting): string | null => { const d = postedOn(p); return d.day && d.source !== 'first_seen' ? (d.approx ? '~' : '') + d.day : null; };
 
+/** The postings of /api/open, of a posting p and its board b. */
+const OPEN_ROLES = `b.active AND p.closed_on IS NULL AND ${NOT_OFFICE}`;
+
 /**
  * Every open remote posting in a compact form, for the browser's free code filters (milestone 5) and
  * the Opportunities search (issue #150). Rows: [id, boardId, title, location, workplace,
@@ -642,7 +646,7 @@ async function loadOpen(db: Queryable): Promise<OpenList> {
   const { rows } = await db.query<FactRow & DatedPosting & { board_id: number; hash: string; baseline: boolean; skill_keys: string[] | null; skill_text?: string | null }>(
     `SELECT p.id, p.board_id, p.title, p.location, p.workplace, p.first_seen::text, left(p.content_hash, 16) AS hash, p.baseline, p.posted_at::date::text AS posted_on,
             p.raw->>'postedOn' AS posted_text, p.raw->>'postedReadOn' AS posted_read, ${FACT_COLS}, ${SKILL_KEY_COLS}
-       FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.active AND p.closed_on IS NULL AND ${NOT_OFFICE} ORDER BY p.id`,
+       FROM postings p JOIN boards b ON b.id = p.board_id WHERE ${OPEN_ROLES} ORDER BY p.id`,
   );
   // The place a role's text limits remote work to (facts.ts), so the Where filter can hide
   // "France only" roles before their details are loaded.
@@ -715,13 +719,14 @@ export function dataWatch(ttlMs = WATCH_MS): DataWatch {
   return Object.assign(watch, { stale: () => { mark = null; asking = null; askedAt = performance.now(); } });
 }
 
-/** An answer kept as JSON text, and the key of the data it was made from. */
-export interface Payload { key: string; body: string }
-export type PayloadCache = (db: Queryable, opts?: ReadOptions) => Promise<Payload>;
+/** An answer kept as JSON text (or as the bytes of a file), and the key of the data it was made from. */
+export interface Payload<B = string> { key: string; body: B }
+export type PayloadCache<B = string> = (db: Queryable, opts?: ReadOptions) => Promise<Payload<B>>;
 
 /** Caches a payload builder until what it depends on changes, like the Pulse payload. */
-function perScan<T>(builder: (db: Queryable) => Promise<T>, watch: DataWatch, keyOf = (m: DataMark) => m.scan): PayloadCache {
-  let kept: Payload | null = null, building: { key: string; made: Promise<Payload> } | null = null;
+const perScan = <T>(builder: (db: Queryable) => Promise<T>, watch: DataWatch, keyOf = (m: DataMark) => m.scan): PayloadCache => keptPerScan(async (db) => JSON.stringify(await builder(db)), watch, keyOf);
+function keptPerScan<B>(builder: (db: Queryable) => Promise<B>, watch: DataWatch, keyOf = (m: DataMark) => m.scan): PayloadCache<B> {
+  let kept: Payload<B> | null = null, building: { key: string; made: Promise<Payload<B>> } | null = null;
   return async (db, opts) => {
     const key = keyOf(await watch(db, opts));
     if (kept?.key === key) return kept;
@@ -729,7 +734,7 @@ function perScan<T>(builder: (db: Queryable) => Promise<T>, watch: DataWatch, ke
     if (building?.key !== key) {
       const mine = {
         key,
-        made: builder(db).then((d) => { const p = { key, body: JSON.stringify(d) }; if (building === mine) kept = p; return p; })
+        made: builder(db).then((body) => { const p = { key, body }; if (building === mine) kept = p; return p; })
           .finally(() => { if (building === mine) building = null; }),
       };
       building = mine;
@@ -738,6 +743,8 @@ function perScan<T>(builder: (db: Queryable) => Promise<T>, watch: DataWatch, ke
   };
 }
 export const openCache = (watch = dataWatch(0)) => perScan(loadOpen, watch);
+/** What the same postings are about, for the search by meaning (meaning.ts, #588). */
+export const meaningCache = (watch = dataWatch(0)): PayloadCache<Buffer> => keptPerScan((db) => loadMeanings(db, OPEN_ROLES), watch);
 /** What employers ask for by kind of role (web/demand.ts), counted from the list of open roles once after each scan. */
 export const demandCache = (open: PayloadCache, watch = dataWatch(0)) => perScan(async (db) => demandOf(JSON.parse((await open(db)).body) as OpenList, new Date().toISOString().slice(0, 10)), watch);
 

@@ -2,8 +2,9 @@
 // It can read, never keep, pass, apply or send. A quote is shown as one only if its words are in the posting, and
 // only what was looked up becomes a link. No DOM, so that tests run the same code.
 
-import { ask, createLookups, readAnswer, CHAT_TOOLS } from '../copilot-tools.ts';
+import { ask, createLookups, readAnswer, toolsFor, CHAT_TOOLS } from '../copilot-tools.ts';
 import { inPosting } from './answers.ts';
+import { asData, TAKEN_OUT, withoutOrders } from '../untrusted.ts';
 import type { AiClient, AiTurn } from '../claude.ts';
 import type { AnswerPart, AskStep, ContextPart, Known, LookupSource } from '../copilot-tools.ts';
 import type { Block, Msg } from './talks.ts';
@@ -42,7 +43,7 @@ export interface AskJobOptions {
   signal?: AbortSignal;
   onStep?: (s: AskStep) => void;
 }
-export interface Reply { text: string; blocks: Block[]; usd: number; cv: boolean; read: ContextPart[]; /** The question can be kept for the employer. */ keep: boolean; roles: number[] }
+export interface Reply { text: string; blocks: Block[]; usd: number; cv: boolean; read: ContextPart[]; /** The question can be kept for the employer. */ keep: boolean; roles: number[]; /** Tokens and lookups it took (#592). */ tokens: { in: number; out: number }; tools: number }
 
 /** What a message says, as plain text for the AI. */
 const words = (m: Msg) => [m.t, m.q ? `> ${m.q}` : ''].filter(Boolean).join('\n');
@@ -59,17 +60,17 @@ export function turnsOf(before: Msg[]): AiTurn[] {
   if (out.at(-1)?.role === 'user') out.pop();
   return out;
 }
-const data = (x: unknown) => `<data>${JSON.stringify(x).replace(/</g, '\\u003c')}</data>`;
 
 export async function askJob(client: AiClient, { question, src, before, job = null, signal, onStep }: AskJobOptions): Promise<Reply> {
   const lookups = createLookups(src), turns = turnsOf(before);
   if (job?.id != null) lookups.seeRole({ id: job.id, title: job.title });
   if (job?.companyId) lookups.seeCompany(job.companyId, job.company);
-  const about = job ? `The job this is about, with what Borderless worked out about it:\n${data({ role_id: job.id, title: job.title, company: job.company, company_id: job.companyId, location: job.location, worked_out: job.known, posting: job.posting.slice(0, MAX_POSTING) || null, posting_cut: job.posting.length > MAX_POSTING })}\n\n` : '';
+  const posting = withoutOrders(job?.posting, TAKEN_OUT);
+  const about = job ? `The job this is about, with what Borderless worked out about it:\n${asData({ role_id: job.id, title: job.title, company: job.company, company_id: job.companyId, location: job.location, worked_out: job.known, posting: posting.slice(0, MAX_POSTING) || null, posting_cut: posting.length > MAX_POSTING })}\n\n` : '';
   const [first] = turns;
   if (about && first) turns[0] = { ...first, content: about + first.content };
-  const r = await ask(client, { question: turns.length ? question : about + question, history: turns, lookups, signal, onStep, system: job ? JOB_SYSTEM : HOME_SYSTEM, tools: CHAT_TOOLS });
-  return { ...readReply(r.text, lookups.known, job?.posting ?? null), usd: r.usd, cv: r.resume, read: r.read };
+  const r = await ask(client, { question: turns.length ? question : about + question, history: turns, lookups, signal, onStep, system: job ? JOB_SYSTEM : HOME_SYSTEM, tools: toolsFor(src, CHAT_TOOLS) });
+  return { ...readReply(r.text, lookups.known, job?.posting ?? null), usd: r.usd, cv: r.resume, read: r.read, tokens: r.tokens, tools: r.tools };
 }
 
 /** Quote marks around words the posting does not have come off: they are the AI's own words. */

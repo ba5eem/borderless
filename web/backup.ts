@@ -14,8 +14,8 @@ import type { TrackerData, Usage } from './types.ts';
 
 export const FORMAT = 'borderless-backup';
 export const VERSION = 2;
-/** Never in a backup and never taken from one: this browser's own key, tokens, the db generation. */
-export const NOT_IN_BACKUP: string[] = ['vaultKey', 'researchTokens', 'dbGeneration'];
+/** Never in a backup and never taken from one: this browser's own key, tokens, the db generation, and how fast this computer searches. */
+export const NOT_IN_BACKUP: string[] = ['vaultKey', 'researchTokens', 'dbGeneration', 'searchPerf'];
 
 // Everything here reads saved data that may be damaged, so an object's values are `any` until checked.
 type Obj = Record<string, any>;

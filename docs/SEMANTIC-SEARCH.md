@@ -2,6 +2,8 @@
 
 Borderless used to compare words only. "Distributed systems" in your profile did nothing for a role called "High-throughput Go services". **≈ Closest to you first**, in ✦ Matches, orders roles by what they are about as well. It is off until you turn it on, because it downloads 4 MB the first time.
 
+Searching in your own words, over the descriptions too, is another feature: [AI-SEARCH.md](AI-SEARCH.md).
+
 ## What it changes
 
 - **✦ Matches:** roles without a score are ordered by how close they are to you, not by date. A role's **Why** names the words its title shares with you and the line of your profile or résumé it is closest to.

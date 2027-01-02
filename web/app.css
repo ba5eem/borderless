@@ -966,3 +966,13 @@ dialog.brk.full, html.mb dialog.brk.full { width: 100vw; max-width: 100vw; heigh
 .mx thead th.w10 { width: 11%; } .mx td.ef-td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; padding: 0 4px; }
 /* A view whose code is on its way, or did not come (later.ts). */
 .later { min-height: 70vh; }
+/* Describe it: search in your own words (search/ui.ts, #588) */
+.opp-mode { gap: 4px; } .opp-mode .sg { min-height: 30px; }
+.ds { padding: 10px 14px; } .ds .note { margin: 8px 0; }
+.ds-form { display: flex; gap: 8px; } .ds-form .ds-q { flex: 1; min-width: 0; max-width: 720px; } .ds-form .sg { flex: none; } .ds-form > * { min-height: 32px; }
+.ds-intro { max-width: 680px; } .ds-intro p { margin: 0 0 8px; } .ds-ex { line-height: 1.9; } .ds-ex .lk { text-align: left; }
+.ds-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .ds-work { overflow-wrap: anywhere; }
+.ds-hit { border-bottom: 1px solid var(--line2); padding-bottom: 6px; } .ds-hit .match { border: 0; } .ds-hit .opp-nc { padding: 8px 14px 0; } .ds-hit .opp-nc .co { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 600; font-size: 13.5px; min-height: 24px; } .ds-hit .opp-nc .co:hover { text-decoration: underline; } .ds-why { padding: 0 14px 0 44px; font-size: 12.5px; overflow-wrap: anywhere; }
+.ds-perf { margin-top: 10px; font-size: 12.5px; } .ds-perf summary { cursor: pointer; min-height: 24px; } .ds-scroll { overflow-x: auto; } .ds-perf table { border-collapse: collapse; } .ds-perf th, .ds-perf td { text-align: left; padding: 3px 12px 3px 0; white-space: nowrap; font-weight: 400; }
+.orders { border-left: 3px solid var(--warn-fg); padding-left: 10px; margin: 10px 0; } .orders ul { margin: 6px 0 0; padding-left: 18px; }
+@media (max-width: 600px) { .ds-why { padding-left: 14px; } }

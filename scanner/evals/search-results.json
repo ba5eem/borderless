@@ -1,0 +1,228 @@
+{
+ "meaning": 1,
+ "postings": 98,
+ "searches": 56,
+ "ways": {
+  "raw keyword": {
+   "all": {
+    "ndcg": 0.365,
+    "p5": 0.322,
+    "mrr": 0.433,
+    "found": 0.381,
+    "wrong": 16,
+    "n": 50
+   },
+   "test": {
+    "ndcg": 0.383,
+    "p5": 0.312,
+    "mrr": 0.458,
+    "found": 0.429,
+    "wrong": 9,
+    "n": 25
+   },
+   "chance": 0
+  },
+  "raw rerank": {
+   "all": {
+    "ndcg": 0.688,
+    "p5": 0.623,
+    "mrr": 0.791,
+    "found": 0.754,
+    "wrong": 22,
+    "n": 50
+   },
+   "test": {
+    "ndcg": 0.707,
+    "p5": 0.683,
+    "mrr": 0.773,
+    "found": 0.811,
+    "wrong": 11,
+    "n": 25
+   },
+   "chance": 0
+  },
+  "keyword": {
+   "all": {
+    "ndcg": 0.419,
+    "p5": 0.389,
+    "mrr": 0.508,
+    "found": 0.394,
+    "wrong": 3,
+    "n": 50
+   },
+   "test": {
+    "ndcg": 0.396,
+    "p5": 0.382,
+    "mrr": 0.483,
+    "found": 0.392,
+    "wrong": 3,
+    "n": 25
+   },
+   "chance": 0
+  },
+  "vector": {
+   "all": {
+    "ndcg": 0.758,
+    "p5": 0.721,
+    "mrr": 0.823,
+    "found": 0.812,
+    "wrong": 2,
+    "n": 50
+   },
+   "test": {
+    "ndcg": 0.75,
+    "p5": 0.745,
+    "mrr": 0.814,
+    "found": 0.837,
+    "wrong": 1,
+    "n": 25
+   },
+   "chance": 0.002
+  },
+  "hybrid": {
+   "all": {
+    "ndcg": 0.768,
+    "p5": 0.713,
+    "mrr": 0.852,
+    "found": 0.801,
+    "wrong": 3,
+    "n": 50
+   },
+   "test": {
+    "ndcg": 0.776,
+    "p5": 0.751,
+    "mrr": 0.87,
+    "found": 0.822,
+    "wrong": 2,
+    "n": 25
+   },
+   "chance": 0.012
+  },
+  "rerank": {
+   "all": {
+    "ndcg": 0.829,
+    "p5": 0.767,
+    "mrr": 0.947,
+    "found": 0.838,
+    "wrong": 1,
+    "n": 50
+   },
+   "test": {
+    "ndcg": 0.834,
+    "p5": 0.801,
+    "mrr": 0.933,
+    "found": 0.876,
+    "wrong": 1,
+    "n": 25
+   },
+   "chance": 1
+  },
+  "rerank, titles only": {
+   "all": {
+    "ndcg": 0.749,
+    "p5": 0.693,
+    "mrr": 0.895,
+    "found": 0.785,
+    "wrong": 2,
+    "n": 50
+   },
+   "test": {
+    "ndcg": 0.753,
+    "p5": 0.697,
+    "mrr": 0.911,
+    "found": 0.841,
+    "wrong": 1,
+    "n": 25
+   },
+   "chance": 0.006
+  }
+ },
+ "types": {
+  "title": {
+   "ndcg": 0.924,
+   "p5": 0.783,
+   "mrr": 1,
+   "found": 0.917,
+   "wrong": 0,
+   "n": 4
+  },
+  "skills": {
+   "ndcg": 0.9,
+   "p5": 0.828,
+   "mrr": 1,
+   "found": 0.924,
+   "wrong": 0,
+   "n": 6
+  },
+  "meaning": {
+   "ndcg": 0.671,
+   "p5": 0.697,
+   "mrr": 0.818,
+   "found": 0.716,
+   "wrong": 0,
+   "n": 11
+  },
+  "experience": {
+   "ndcg": 0.689,
+   "p5": 0.583,
+   "mrr": 0.867,
+   "found": 0.743,
+   "wrong": 0,
+   "n": 5
+  },
+  "industry": {
+   "ndcg": 0.796,
+   "p5": 0.567,
+   "mrr": 1,
+   "found": 0.794,
+   "wrong": 0,
+   "n": 6
+  },
+  "place": {
+   "ndcg": 0.915,
+   "p5": 0.881,
+   "mrr": 1,
+   "found": 0.92,
+   "wrong": 0,
+   "n": 8
+  },
+  "conditions": {
+   "ndcg": 0.963,
+   "p5": 1,
+   "mrr": 1,
+   "found": 1,
+   "wrong": 0,
+   "n": 2
+  },
+  "conversation": {
+   "ndcg": 0.945,
+   "p5": 0.867,
+   "mrr": 1,
+   "found": 0.933,
+   "wrong": 1,
+   "n": 3
+  },
+  "profile": {
+   "ndcg": 0.946,
+   "p5": 0.933,
+   "mrr": 1,
+   "found": 0.838,
+   "wrong": 0,
+   "n": 3
+  },
+  "attack": {
+   "ndcg": 0.928,
+   "p5": 0.9,
+   "mrr": 1,
+   "found": 0.839,
+   "wrong": 0,
+   "n": 2
+  }
+ },
+ "none": {
+  "said": 5,
+  "of": 6,
+  "kept": 43,
+  "ofKept": 50
+ }
+}

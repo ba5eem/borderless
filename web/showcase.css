@@ -182,6 +182,24 @@ html, body { overflow-x: clip; }
 .loop li b { color: var(--fg); font-weight: 600; display: block; }
 .loop .j { font: 400 13.5px/1.5 var(--mono); color: var(--green2); }
 
+/* ---------- /ai-infrastructure ---------- */
+.ai-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 28px 0 0; }
+.ai-toc a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--line2); background: var(--panel); color: var(--fg); text-decoration: none; font-size: 15px; }
+.ai-toc a:hover { border-color: var(--fg); }
+.figs b span { font: inherit; color: inherit; }
+.ai-sec .figs { margin: 28px 0 0; }
+.ai-sec .figs + .note, .ai-sec .tw + .note { max-width: 46em; }
+.ai-sec .waves td code, .ai-sec .loop code { overflow-wrap: anywhere; }
+.ai-sec .waves tbody th { color: var(--fg); font-weight: 600; font-size: 15px; }
+.how { margin: 28px 0 14px; border: 1px solid var(--line2); border-radius: var(--sc-r); background: var(--panel); }
+.how > summary { cursor: pointer; padding: 14px 18px; min-height: 48px; color: var(--fg); font-weight: 600; font-size: 18px; }
+.how > summary:hover { color: var(--blue-hi); }
+.how[open] > summary { border-bottom: 1px solid var(--line); }
+.how > :not(summary) { margin-left: 18px; margin-right: 18px; }
+.how h3 { margin-top: 30px; scroll-margin-top: 16px; } .how > :last-child { margin-bottom: 22px; }
+.how li { max-width: 44em; } .how .loop { background: var(--line); } .how .loop li { background: var(--bg); max-width: none; } .how .loop .j { overflow-wrap: anywhere; }
+.how .waves { min-width: 620px; }
+
 /* ---------- small screens ---------- */
 @media (max-width: 980px) {
   .sc-hero, .sc-split, .sc-split.flip, .ios { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 32px; }

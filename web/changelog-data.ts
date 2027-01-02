@@ -8,6 +8,12 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.24.0', date: '2027-01-02', title: 'Describe the job you want', items: [
+    ['new', 'Describe it, in Opportunities: say in your own words what you are after, such as “senior Node.js work I can do from Cebu as a US citizen, not crypto”. It shows what it understood, says why each role is there, and goes on from “only this week” or “what about data?”. It runs in your browser, with no key, and what you type is not sent.'],
+    ['new', 'The AI Infrastructure page: how the AI in Borderless is built, what was measured, what can go wrong and what it does not cover.'],
+    ['new', 'When part of a posting speaks to AI tools and not to you, the posting says so. Such lines no longer reach your AI.'],
+    ['better', 'With Describe it on, ✦ Ask and Chat can look for roles by what the work is, not only by words in the title.'],
+  ] },
   { version: '1.23.0', date: '2027-01-02', title: 'Free scanners for everyone, and a full ATS report in the app', items: [
     ['new', 'The Free ATS Scanner and the Free DISC Scanner: two pages to open and share, with no sign-up and no limit. Your file is read in your browser and not kept.'],
     ['new', 'A full ATS report on every résumé, in Résumés & letters, Quick apply, Customize résumé and beside a posting: what a hiring system would read, what to fix first, the missing skills, and every check.'],

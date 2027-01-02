@@ -10,6 +10,7 @@ import { readOfficePolicies, type OfficePolicy } from './catalog.ts';
 import { parseFeed } from './enrich.ts';
 import { tx } from './db.ts';
 import { safeJson, storedFacts } from './facts.ts';
+import { storedMeaning } from './meaning.ts';
 import { RETENTION, prune, type Pruned } from './retention.ts';
 import { one } from './sure.ts';
 import type { Day, Workplace } from '../../web/types.ts';
@@ -210,12 +211,12 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, at
       raw.postedReadOn = keep ? prev.posted_read : day;
     }
     const fields = [title, url, location, departments, workplace, description, hash, j.postedAt ?? null, raw];
-    const facts = () => storedFacts({ title, location, workplace, description }, hash);
+    const facts = () => [...storedFacts({ title, location, workplace, description }, hash), ...storedMeaning(description, hash)];
 
     if (!prev) {
       const added = one(await client.query<{ id: string }>(
-        `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts, skills, skills_key, baseline)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14, $15, $16) RETURNING id`,
+        `INSERT INTO postings (board_id, external_id, title, url, location, departments, workplace, description, content_hash, posted_at, raw, first_seen, last_seen, facts, skills, skills_key, meaning, meaning_key, baseline)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
         [boardId, externalId, ...fields, day, ...facts(), baseline],
       ));
       // From a cut-short list, "new" may only mean "inside the 2,000 read this time",
@@ -243,7 +244,7 @@ export async function applyBoardScan(client: Queryable, { boardId, jobs, day, at
     await client.query(
       `UPDATE postings SET title = $2, url = $3, location = $4, departments = $5, workplace = $6, description = $7,
          content_hash = $8, posted_at = COALESCE($9, posted_at), raw = $10, last_seen = $11, closed_on = null,
-         reopened_count = reopened_count + $12, facts = $13, skills = $14, skills_key = $15
+         reopened_count = reopened_count + $12, facts = $13, skills = $14, skills_key = $15, meaning = $16, meaning_key = $17
        WHERE id = $1`,
       [prev.id, ...fields, day, reopened ? 1 : 0, ...facts()],
     );

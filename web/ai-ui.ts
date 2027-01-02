@@ -428,7 +428,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     try {
       const r = await fetch(`/api/postings/${id}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const d = await r.json() as PostingDetail;
+      const [d, { ordersNote }] = await Promise.all([r.json() as Promise<PostingDetail>, import('./orders-note.ts')]);
       if (!current()) return;
       const fit = fitOf(id), label = labelOf(id);
       fillPosting(d.title,
@@ -440,6 +440,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
         h('div', { class: 'row' }, ext(d.url, 'Open the posting to apply ↗'),
           openWork ? h('button', { class: 'sg on', type: 'button', title: 'The posting beside your résumé: compare the skills, edit, and save a version for this role', onclick: () => { postingDialog.close(); openWork({ id: d.id ?? id, title: d.title, company: d.companies?.[0] ?? null, companyName: (d.companies ?? []).map(companyName).join(' / '), url: d.url, location: d.location, workplace: d.workplace, platform: d.platform }); } }, '✎ Work on it with your résumé') : null),
         owner?.postingTools(id, label, async () => { await mergeServerLabels(); revision++; onChange(); await openPosting(id); }),
+        ordersNote(d.description),
         h('div', { class: 'desc' }, d.description || 'No description.'));
     } catch (err) {
       if (!current()) return;

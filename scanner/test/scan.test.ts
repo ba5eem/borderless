@@ -9,6 +9,7 @@ import { DamagedLists, syncCatalog } from '../src/sync.ts';
 import { health } from '../src/server.ts';
 import { applyBoardScan, recordBoardError, runScan, EMPTY_NIGHTS_BEFORE_CLOSING, scanDay, comparablePageText } from '../src/scan.ts';
 import { refreshFacts } from '../src/facts.ts';
+import { refreshMeanings } from '../src/meaning.ts';
 import type { BoardPosting, Pool } from '../src/types.ts';
 import { until } from './make.ts';
 
@@ -306,6 +307,22 @@ test('stored facts read under older rules are read again', { skip }, async () =>
   const { rows: [p] } = await db.query('SELECT facts FROM postings WHERE board_id = $1', [id]);
   assert.match(JSON.stringify(p.facts), /LATAM/);
   assert.equal(await refreshFacts(db), 0);
+});
+
+test('what a posting is about is stored with it, changes with its text, and is read again under newer rules (#588)', { skip }, async () => {
+  const id = await newBoard('meaning'), text = 'You will design APIs in Go and run them on Kubernetes.';
+  await scanBoard(id, '2026-03-01', [job('m1', { description: text }), job('m2', { description: '' })]);
+  const read = async (x: string) => (await db.query<{ meaning: Buffer | null; meaning_key: string }>('SELECT meaning, meaning_key FROM postings WHERE board_id = $1 AND external_id = $2', [id, x])).rows[0]!;
+  const first = await read('m1'), none = await read('m2');
+  assert.equal(first.meaning?.length, 128);
+  assert.deepEqual([none.meaning, none.meaning_key.startsWith('1:')], [null, true], 'no text: no numbers, and not asked again');
+  await scanBoard(id, '2026-03-02', [job('m1', { description: 'You will teach English to children.' }), job('m2', { description: '' })]);
+  const second = await read('m1');
+  assert.ok(!second.meaning!.equals(first.meaning!) && second.meaning_key !== first.meaning_key);
+  await db.query(`UPDATE postings SET meaning = NULL, meaning_key = '0:old' WHERE board_id = $1`, [id]);
+  assert.ok(await refreshMeanings(db, 1) >= 2);
+  assert.deepEqual(await read('m1'), second);
+  assert.equal(await refreshMeanings(db), 0);
 });
 
 test('a company deleted from the lists is hidden and comes back with them, unless most went at once (#243)', { skip }, async () => {

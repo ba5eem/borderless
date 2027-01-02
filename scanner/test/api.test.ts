@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { unpackMeanings } from '../../web/search/meaning.ts';
 import type { IncomingMessage, Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -313,6 +314,16 @@ test('new postings: latest mark on a first visit, then open roles opened after i
   assert.equal((await get(`/api/postings/new?since=${first.json.latest}`)).json.total, 0);
   assert.equal((await get('/api/postings/new?after=x')).status, 400);
   assert.equal((await get('/api/postings/new?since=1&limit=x')).status, 400);
+});
+
+test('GET /api/meaning: a row for each open role with a text, the same for everyone, and a 304 the next time (#588)', { skip }, async () => {
+  const r = await fetch(`${base}/api/meaning`), m = unpackMeanings(await r.arrayBuffer());
+  assert.deepEqual([r.status, r.headers.get('content-type'), r.headers.get('cache-control')], [200, 'application/octet-stream', 'public, no-cache']);
+  const open = new Set((await get('/api/open')).json.rows.map((x: [number]) => x[0]));
+  assert.ok(m.ids.length > 0 && m.dim === 128 && [...m.ids].every((id) => open.has(id)), 'only roles that /api/open has');
+  const again = await fetch(`${base}/api/meaning?q=what+I+typed`, { headers: { 'if-none-match': r.headers.get('etag')! } });
+  assert.equal(again.status, 304, 'nothing in the address changes the answer');
+  assert.ok((await fetch(`${base}/api/meaning`, { method: 'POST' })).status >= 400);
 });
 
 test('GET /api/demand: one answer for everyone, whatever is asked, and a 304 the next time', async () => {

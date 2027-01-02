@@ -5,9 +5,10 @@
 
 import { h, usd, num } from './dom.ts';
 import { hold } from './modes.ts';
-import { createLookups, ask, readAnswer, CONTEXT, MAX_TURNS } from './copilot-tools.ts';
+import { createLookups, ask, readAnswer, toolsFor, CONTEXT, MAX_TURNS, TOOLS } from './copilot-tools.ts';
 import { redact } from './redact.ts';
 import type { AiTurn, PaidError } from './claude.ts';
+import { noteAsk } from './search/metrics.ts';
 import type { AnswerPart, LookupSource } from './copilot-tools.ts';
 import type { Kid } from './dom.ts';
 
@@ -25,7 +26,7 @@ export interface CopilotContext {
 export type Copilot = ReturnType<typeof createCopilot>;
 import { aiName, sentTo } from './llm/providers.ts';
 
-const DOING: Record<string, string> = { query_companies: 'Looking through the companies…', get_company_detail: 'Reading a company’s page…', search_open_roles: 'Searching open roles…', get_user_context: 'Reading what you keep here…' };
+const DOING: Record<string, string> = { query_companies: 'Looking through the companies…', get_company_detail: 'Reading a company’s page…', search_open_roles: 'Searching open roles…', find_roles: 'Searching by meaning…', get_user_context: 'Reading what you keep here…' };
 /** Questions to start from, for the area you are in. company: the one that is open, if any. */
 export function starters(area: string, company: string | null = null): string[] {
   const own = ({
@@ -93,12 +94,14 @@ export function createCopilot(ctx: CopilotContext) {
     try {
       const c = ctx.selected();
       ai = await import('./claude.ts');
+      const began = performance.now();
       if (mine.signal.aborted) throw new DOMException('Stopped', 'AbortError');
       const r = await ask(await ai.makeClient(key), {
-        question, history, lookups, signal: mine.signal, where: `${ctx.area()}${c ? `, with ${c.name} (company id ${c.id}) open` : ''}`,
+        question, history, lookups, tools: toolsFor(ctx.src, TOOLS), signal: mine.signal, where: `${ctx.area()}${c ? `, with ${c.name} (company id ${c.id}) open` : ''}`,
         onStep: (s) => { paid = s.usd; if (ctl === mine) busy(true, `${s.tool ? DOING[s.tool] ?? 'Looking…' : 'Thinking…'} ${s.usd ? usd(s.usd) : ''}`); },
       });
       paid = r.usd;
+      void noteAsk({ ms: performance.now() - began, ...r.tokens, usd: r.usd, tools: r.tools });
       if (gone()) return;
       history = r.history;
       add('ai', drawAnswer(r.text), h('p', { class: 'mut cp-meta' }, [`${usd(r.usd)}`, r.tools ? `${num(r.tools)} lookup${r.tools === 1 ? '' : 's'}` : 'nothing looked up', r.read.length ? `read ${r.read.map((k) => CONTEXT[k]).join(' and ')}` : null].filter(Boolean).join(' · ')));

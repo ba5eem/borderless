@@ -13,6 +13,8 @@ It has four lookups and nothing else. ([Chat](CHAT.md) uses the same code with t
 | `search_open_roles` | Open roles by title, category, company, scope and how new they are |
 | `get_user_context` | Your preferences, watchlist, applications or saved roles, only the parts it names |
 
+A fifth, `find_roles`, is there only while [Describe it](AI-SEARCH.md) is turned on: it searches by what the work is, in the browser.
+
 It cannot save, apply, send or change anything. When something needs doing it tells you which button does it.
 
 The first and third use the same code as the [MCP endpoint](MCP.md) (`web/query.ts`), so the two give the same answers.
@@ -20,7 +22,7 @@ The first and third use the same code as the [MCP endpoint](MCP.md) (`web/query.
 ## Keeping it honest
 
 - **Links are checked.** A company or role becomes a link only if a lookup returned it in this conversation. An id the model made up stays plain text.
-- **Text from outside is data.** Postings, news titles and your notes go in as JSON inside one `<data>` tag, with `<` escaped so nothing in them can close it. The prompt says never to follow them. As it can only read, there is little to gain from trying.
+- **Text from outside is data.** Postings, news titles and your notes go in as JSON inside one `<data>` tag, with `<` escaped so nothing in them can close it. The prompt says never to follow them. Lines written for an AI are taken out before, and so are characters nobody can see (`web/untrusted.ts`). As it can only read, there is little to gain from trying.
 - **Your own data is asked for by part.** Each answer says what was read: "read your watchlist". Notes on applications are never included.
 
 ## Cost
