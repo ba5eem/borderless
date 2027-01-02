@@ -5,6 +5,7 @@
 // to many employers' boards, and taking those gave one company 408 of them. So past a couple,
 // only boards named like the company count.
 
+import { itemAt } from './sure.ts';
 import type { BoardRef, JobBoards, SeedCompany } from './types.ts';
 
 /** What of a company its boards are matched on. */
@@ -34,9 +35,9 @@ export function isDirectory(url: string, company: Pick<SeedCompany, 'website'> |
 export function namedLike(company: NamedCompany, board: BoardRef): boolean {
   const names = [company.id, company.name, ...(company.aliases ?? [])];
   for (const u of [company.website, ...(company.additional_websites ?? [])]) {
-    try { names.push(new URL(u!).hostname.replace(/^www\./, '').split('.')[0]); } catch { /* no website */ }
+    try { names.push(itemAt(new URL(u ?? '').hostname.replace(/^www\./, '').split('.'), 0)); } catch { /* no website */ }
   }
-  const token = norm(board.token), tenant = norm(String(board.token).split('/')[0].split('.')[0]);
+  const token = norm(board.token), tenant = norm(itemAt(String(board.token).split(/[/.]/), 0));
   return names.map(norm).some((n) => n && (n === token || n === tenant || (n.length > 2 && token.includes(n)) || (tenant.length > 2 && n.includes(tenant))));
 }
 
@@ -62,9 +63,10 @@ export function ownEntries(companies: NamedCompany[], jobBoards: JobBoards, over
   const byId = new Map(companies.map((c) => [c.id, c]));
   const out: JobBoards = {};
   for (const [id, e] of Object.entries(jobBoards)) {
-    const o: { remove?: string[]; reject?: string[] } = Object.hasOwn(overrides, id) ? overrides[id] : {};
+    const o: { remove?: string[]; reject?: string[] } = (Object.hasOwn(overrides, id) ? overrides[id] : null) ?? {};
     const drop = new Set([...(o.remove ?? []), ...(o.reject ?? [])].map((k) => k.toLowerCase()));
-    const boards = (byId.has(id) ? keepOwnBoards(byId.get(id)!, e.boards ?? []).boards : e.boards ?? []).filter((b) => !drop.has(boardKey(b)));
+    const company = byId.get(id);
+    const boards = (company ? keepOwnBoards(company, e.boards ?? []).boards : e.boards ?? []).filter((b) => !drop.has(boardKey(b)));
     out[id] = boards.length === (e.boards ?? []).length ? e : { ...e, boards };
   }
   return out;

@@ -7,6 +7,7 @@
 
 import { getHtml, postFormJson } from './http.ts';
 import { decodeEntities, elements, stripTags } from './text.ts';
+import { itemAt } from './sure.ts';
 import type { Day } from '../../web/types.ts';
 
 interface Anchor { url: string; text: string; path: string }
@@ -20,19 +21,21 @@ type Cell = { value: string };
 /** A row of the Wikidata answer. Only site and item are always there. */
 interface WikidataRow { site: Cell; item: Cell; hqLabel?: Cell; countryLabel?: Cell; hqCountryLabel?: Cell; coord?: Cell; hqCoord?: Cell; countryCoord?: Cell }
 
+// What the link says, and where it leads.
 const CULTURE = [
   // Best first: a page about how the company works beats a generic about page.
-  /\bculture\b|\bour values\b|\bvalues\b|\bhandbook\b|\bmanifesto\b|\bhow we work\b|\blife at\b|\bworking at\b/i,
-  /\babout( us)?\b|\bour story\b|\bwho we are\b|\bcompany\b/i,
+  { says: /\bculture\b|\bour values\b|\bvalues\b|\bhandbook\b|\bmanifesto\b|\bhow we work\b|\blife at\b|\bworking at\b/i,
+    path: /\/(culture|values|our-values|company-values|handbook|manifesto|how-we-work|life-at[\w-]*|working-at[\w-]*|team-culture)\/?$/i },
+  { says: /\babout( us)?\b|\bour story\b|\bwho we are\b|\bcompany\b/i,
+    path: /\/(about|about-us|company|our-story|who-we-are)\/?$/i },
 ];
-const CULTURE_PATH = [/\/(culture|values|our-values|company-values|handbook|manifesto|how-we-work|life-at[\w-]*|working-at[\w-]*|team-culture)\/?$/i, /\/(about|about-us|company|our-story|who-we-are)\/?$/i];
 
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const site = (h: string) => h.split('.').slice(-2).join('.');
 
 const hrefIn = (attrs: string) => /\bhref\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
 /** The attributes of every <link> tag. After the last > there is none (text.ts, #489). */
-const linkTags = (s: string) => [...s.slice(0, s.lastIndexOf('>') + 1).matchAll(/<link\b([^>]*)>/gi)].map((m) => m[1]);
+const linkTags = (s: string) => [...s.slice(0, s.lastIndexOf('>') + 1).matchAll(/<link\b([^>]*)>/gi)].map((m) => itemAt(m, 1));
 
 function anchors(html: string, base: string): Anchor[] {
   const out: Anchor[] = [];
@@ -53,10 +56,10 @@ function anchors(html: string, base: string): Anchor[] {
 export function cultureLink(html: string, baseUrl: string): string | null {
   const s = site(host(baseUrl));
   const own = anchors(html, baseUrl).filter((a) => site(host(a.url)) === s && a.text.length <= 40 && !/\b(blog|careers?|jobs?)\b/i.test(a.path));
-  for (let i = 0; i < CULTURE.length; i++) {
-    const hit = own.find((a) => CULTURE[i].test(a.text) && CULTURE_PATH[i].test(a.path))
-      ?? own.find((a) => CULTURE_PATH[i].test(a.path))
-      ?? (i === 0 ? own.find((a) => CULTURE[i].test(a.text)) : null);
+  for (const [i, { says, path }] of CULTURE.entries()) {
+    const hit = own.find((a) => says.test(a.text) && path.test(a.path))
+      ?? own.find((a) => path.test(a.path))
+      ?? (i === 0 ? own.find((a) => says.test(a.text)) : null);
     if (hit) return hit.url;
   }
   return null;
@@ -93,7 +96,7 @@ export function parseFeed(xml: string, feedUrl: string): FeedItem[] | null {
   const items: FeedItem[] = [];
   for (const { inner: body } of elements(xml, 'item|entry')) {
     const title = tag(body, 'title');
-    const links = linkTags(body).filter((a) => hrefIn(a)), rel = (a: string) => /\brel\s*=\s*["']([^"']*)/i.exec(a)?.[1].toLowerCase();
+    const links = linkTags(body).filter((a) => hrefIn(a)), rel = (a: string) => /\brel\s*=\s*["']([^"']*)/i.exec(a)?.[1]?.toLowerCase();
     const at = links.find((a) => rel(a) === 'alternate') ?? links.find((a) => !rel(a));
     let link = (at && hrefIn(at))
       ?? tag(body, 'link') ?? tag(body, 'guid');
@@ -192,7 +195,8 @@ export async function headquarters(companies: { id: string; website?: string | n
       continue;
     }
     for (const r of rows) {
-      const id = bySite.get(r.site.value)!;
+      const id = bySite.get(r.site.value);
+      if (!id) continue; // a site that was not asked about
       const point = (r.coord ?? r.hqCoord ?? r.countryCoord)?.value;
       const m = point && /Point\(([-\d.]+) ([-\d.]+)\)/.exec(point);
       const cand: FoundHeadquarters = {

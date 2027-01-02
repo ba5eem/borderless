@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { readSeed, readOverrides, repoFile } from '../src/catalog.ts';
 import { PLATFORMS, fetchJobs } from '../src/ats/index.ts';
 import { boardKey } from '../src/ownboards.ts';
+import { itemAt } from '../src/sure.ts';
 import { step } from '../../scripts/bump-version.ts';
 import { parseLog } from './log.ts';
 import { investigation, firstLook, proof, TOKEN } from './evidence.ts';
@@ -47,7 +48,7 @@ export function withBoard(text: string, company: string, old: BoardRef, now: Boa
   const d: { companies: Record<string, BoardEntry> } = JSON.parse(text), e = Object.hasOwn(d.companies, company) ? d.companies[company] : null;
   if (JSON.stringify(d, null, 2) + '\n' !== text) throw new Error('job_boards.json has another format than expected');
   if (!e) return text;
-  const rest = e.boards!.filter((b) => ![boardKey(old), boardKey(now)].includes(boardKey(b)));
+  const rest = (e.boards ?? []).filter((b) => ![boardKey(old), boardKey(now)].includes(boardKey(b)));
   e.boards = [{ ...now, found_via: 'manual', evidence: note, open_jobs: total }, ...rest];
   e.unverified_guesses = (e.unverified_guesses ?? []).filter((g) => boardKey(g) !== boardKey(now));
   e.checked_on = today;
@@ -80,7 +81,8 @@ export async function propose(row: RunRow, { today = new Date().toISOString().sl
   const lists = inv.boards.some((b) => boardKey(b) === boardKey(now) && b.total > 0);
   const why = proof(inv, now.platform, now.token) ?? (yes && lists ? `the owner looked at the board and accepted run ${yes.id}` : null);
   if (!why) throw new Error('the proof does not hold on a second reading');
-  const board = inv.boards.find((b) => boardKey(b) === boardKey(now))!;
+  const board = inv.boards.find((b) => boardKey(b) === boardKey(now));
+  if (!board) throw new Error('the new board was not read');
 
   const recording = path.join(scanner, 'test', 'board-fixes', `${company.id}.json`), overrides = repoFile('data/job_board_overrides.json');
   if (fs.existsSync(recording)) throw new Error('there is already a recording for this company');
@@ -95,9 +97,10 @@ export async function propose(row: RunRow, { today = new Date().toISOString().sl
   return { company, old, now, why, board, before, after };
 }
 
+const labelOf = (platform: string) => PLATFORMS[platform]?.label ?? platform;
 /** The version step a merged correction is, with what it says on /changelog. */
 export const release = (p: Pick<Proposal, 'company' | 'now'>) => step('patch', { title: 'A job board that moved', items: [
-  ['fixed', `${plain(p.company.name)} moved its job board to ${PLATFORMS[p.now.platform].label}. Its roles are now read from there.`],
+  ['fixed', `${plain(p.company.name)} moved its job board to ${labelOf(p.now.platform)}. Its roles are now read from there.`],
 ] });
 
 export const body = (p: Proposal, row: RunRow) => `${p.company.name}'s job board stopped answering, and its roles are now on another one. This corrects the address.
@@ -124,14 +127,14 @@ The whole scanner suite passed as well before this was opened.
 `;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const row = (JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) as RunRow[]).find((r) => r.kind === 'board' && r.result === 'ready');
+  const row = (JSON.parse(fs.readFileSync(itemAt(process.argv, 2), 'utf8')) as RunRow[]).find((r) => r.kind === 'board' && r.result === 'ready');
   if (!row) { console.error('Nothing to propose.'); process.exit(0); }
   try {
-    const p = await propose(row, { log: parseLog(fs.readFileSync(process.argv[4], 'utf8')) });
+    const p = await propose(row, { log: parseLog(fs.readFileSync(itemAt(process.argv, 4), 'utf8')) });
     release(p);
-    fs.writeFileSync(process.argv[3], body(p, row));
+    fs.writeFileSync(itemAt(process.argv, 3), body(p, row));
     console.log(`branch=loop/${p.company.id}-${String(row.id).replace(/[^0-9-]/g, '')}`);
-    console.log(`title=Job board: ${p.company.name.replace(/[^\p{L}\p{N} .&-]/gu, '')} moved to ${PLATFORMS[p.now.platform].label}`);
+    console.log(`title=Job board: ${p.company.name.replace(/[^\p{L}\p{N} .&-]/gu, '')} moved to ${labelOf(p.now.platform)}`);
     console.log(`run_id=${String(row.id).replace(/[^0-9-]/g, '')}`);
   } catch (err) { console.error(`Not proposed: ${(err as Error).message}`); process.exit(3); }
   process.exit(0);

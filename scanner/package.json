@@ -25,7 +25,7 @@
     "build:web": "node ../scripts/build-web.ts",
     "dev:web": "node ../scripts/build-web.ts --watch",
     "build:extension": "node ../scripts/build-extension.ts",
-    "typecheck": "tsc -p ../tsconfig.server.json && tsc -p ../tsconfig.vendor.json && tsc -p ../tsconfig.web.json && tsc -p ../tsconfig.tools.json"
+    "typecheck": "tsc -p ../tsconfig.shared.json && tsc -p ../tsconfig.server.json && tsc -p ../tsconfig.extension.json && tsc -p ../tsconfig.vendor.json && tsc -p ../tsconfig.web.json && tsc -p ../tsconfig.tools.json"
   },
   "dependencies": {
     "pg": "8.23.1"

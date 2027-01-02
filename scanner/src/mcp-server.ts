@@ -7,6 +7,7 @@
 //   2026-07-28: no handshake; each request names its version in `_meta` and in headers.
 // (mcp.ts is the other way round: Borderless as a client of other people's servers.)
 
+import { itemAt } from './sure.ts';
 import type { IncomingHttpHeaders } from 'node:http';
 import { companyDetail, postingBriefs } from './api.ts';
 import { postingSkills } from './facts.ts';
@@ -111,7 +112,7 @@ export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolT
       as_of: p.asOf, ...(want.length ? { matches_before_stack: all.length, postings_read_for_stack: read } : { total_matches: all.length }), returned: list.length,
       roles: list.map((r) => ({
         ...roleCard(r, (id) => p.byId.get(id)?.name ?? id), posted: brief.get(r.id)?.posted ?? null, source_url: brief.get(r.id)?.url ?? null,
-        ...(want.length ? { skills: skills.get(r.id)!.map((k) => labelOf.get(k)) } : {}),
+        ...(want.length ? { skills: skills.get(r.id)?.map((k) => labelOf.get(k)) ?? null } : {}),
       })),
     };
   }
@@ -124,11 +125,11 @@ export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolT
     async get_company_intelligence({ company_id: id }: { company_id: string }) {
       const p = await getPulse(), c = company(p, id), d = await turn(() => details(id));
       if (!d) throw new ToolError(`No company has the id ${id}.`);
-      const roles: SampleRole[] = d.open.length ? d.open : (d.page?.roles ?? []);
+      const { months } = c, roles: SampleRole[] = d.open.length ? d.open : (d.page?.roles ?? []);
       return {
         as_of: d.asOf, ...companyCard(c), evidence_note: c.basis ?? null, evidence_quote: c.quote ?? null,
         evidence: d.company.evidence ?? [], culture: c.culture ?? null, news: d.news.map((n) => ({ title: n.title, url: n.url, day: n.day, day_is_first_seen: n.approx })),
-        roles_posted_by_month: c.months ? p.months.map((month, i) => ({ month, roles: c.months![i] ? c.months![i].reduce((s, n) => s + n, 0) : null })) : null,
+        roles_posted_by_month: months ? p.months.map((month, i) => ({ month, roles: months[i]?.reduce((s, n) => s + n, 0) ?? null })) : null,
         last_30_days: d.boards.length ? { opened: d.daily.reduce((s, x) => s + x.opened, 0), closed: d.daily.reduce((s, x) => s + x.closed, 0), days: d.daily.filter((x) => x.opened || x.closed) } : null,
         job_board: d.boards.map((b) => ({ platform: b.platform, last_read: b.lastOkAt })),
         open_role_sample: roles.slice(0, 15).map((r) => ({ id: r.id ?? null, title: r.title, location: r.location ?? null, source_url: r.url ?? null, first_seen: r.firstSeen ?? null })),
@@ -140,7 +141,7 @@ export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolT
       if (new Set(ids).size !== ids.length) throw new ToolError('Name different companies.');
       const p = await getPulse(), cards = ids.map((id) => companyCard(company(p, id)));
       const stacks = cards.map((c) => new Set(c.stack));
-      return { as_of: p.asOf, companies: cards, shared_stack: cards[0].stack.filter((s) => stacks.every((x) => x.has(s))) };
+      return { as_of: p.asOf, companies: cards, shared_stack: itemAt(cards, 0).stack.filter((s) => stacks.every((x) => x.has(s))) };
     },
   };
 
@@ -158,7 +159,7 @@ export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolT
     if (typeof params !== 'object' || params === null || Array.isArray(params)) return err(id, -32602, 'params must be an object');
 
     const claimed = params._meta?.[META + 'protocolVersion'], header = headers['mcp-protocol-version'] as string | undefined;
-    const modern = claimed !== undefined || MODERN.includes(header!);
+    const modern = claimed !== undefined || (header !== undefined && MODERN.includes(header));
     const supported = [...MODERN, ...LEGACY];
     if (modern) {
       if (claimed !== header) return err(id, -32020, 'Header mismatch: MCP-Protocol-Version must match the version in _meta.', 400);
@@ -200,5 +201,5 @@ export function createMcp(db: Queryable, { pulse, openList, detail, turn = toolT
 /** A header value, decoded when it is in the spec's =?base64?…?= form. */
 function plain(v: string | undefined) {
   const m = /^=\?base64\?(.*)\?=$/.exec(v ?? '');
-  return m ? Buffer.from(m[1], 'base64').toString('utf8') : v;
+  return m ? Buffer.from(itemAt(m, 1), 'base64').toString('utf8') : v;
 }

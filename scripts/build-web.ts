@@ -91,19 +91,22 @@ async function bundleApp(dir: string): Promise<string[]> {
     const leak = Object.entries(o.inputs).find(([i, x]) => i.startsWith('owner/') && x.bytesInOutput > 0);
     if (leak && !file.startsWith('js/owner/')) throw new Error(`${leak[0]}: the owner's code would be in ${file}, which everyone may read`);
   }
-  const app = fileOf(metafile, 'app.js')!, first = loads(metafile, app);
+  const app = fileOf(metafile, 'app.js');
+  if (!app) throw new Error('The build has no app.js');
+  const first = loads(metafile, app);
   const phone = fileOf(metafile, 'mobile.js');
   const link = (f: string, media = '') => `<link rel="modulepreload" href="${f}"${media}>`;
   fs.writeFileSync(page, html
     .replace(PHONE_TAG, (_, media = '') => (phone ? [phone, ...loads(metafile, phone)].filter((f) => !first.includes(f)).map((f) => link(f, media)).join('\n') : ''))
     .replace(APP_TAG, [...first.map((f) => link(f)), `<script type="module" src="${app}"></script>`].join('\n')));
-  return [app, ...first].flatMap((f) => Object.keys(out[f].inputs)).sort();
+  return [app, ...first].flatMap((f) => Object.keys(outputOf(metafile, f).inputs)).sort();
 }
-const fileOf = (m: Metafile, entry: string) => Object.keys(m.outputs).find((f) => m.outputs[f].entryPoint === entry);
+const fileOf = (m: Metafile, entry: string) => Object.entries(m.outputs).find(([, o]) => o.entryPoint === entry)?.[0];
+function outputOf(m: Metafile, file: string) { const o = m.outputs[file]; if (!o) throw new Error(`The build has no ${file}`); return o; }
 /** The files in js/ that one of them needs before it runs. */
 function loads(m: Metafile, file: string): string[] {
   const seen = new Set([file]);
-  for (const f of seen) for (const i of m.outputs[f].imports) if (i.kind === 'import-statement' && !i.external) seen.add(i.path);
+  for (const f of seen) for (const i of outputOf(m, f).imports) if (i.kind === 'import-statement' && !i.external) seen.add(i.path);
   return [...seen].slice(1);
 }
 

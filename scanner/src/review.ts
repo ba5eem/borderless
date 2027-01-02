@@ -23,6 +23,7 @@ import { scanDay } from './scan.ts';
 import { staleUpTo } from '../../web/age.ts';
 import { getHtml, pool } from './http.ts';
 import { REASONS as REPORT_REASONS } from './reports.ts';
+import { itemAt, one } from './sure.ts';
 import type { NewCompanyInput, WorldwideInput } from './admin.ts';
 import type { Discovery } from './discover.ts';
 import type { BoardEntry, BoardOverride, CompanyLinks, FetchOptions, Pool, SeedCompany } from './types.ts';
@@ -155,7 +156,7 @@ const CONFLICT_FLAGS = new Set([
   'large_enterprise_remote_roles_often_country_specific',
 ]);
 
-export const hostOf = (u: string | null | undefined) => { try { return new URL(u!).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
+export const hostOf = (u: string | null | undefined) => { try { return new URL(u ?? '').hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
 const day = (d: Date | string | null | undefined): Day | null => (d ? new Date(d).toISOString().slice(0, 10) : null);
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
@@ -447,7 +448,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
         cause: { checking: 'Being checked', unchecked: 'Not checked yet', confirmed: 'Confirmed on its own site', guess: 'Only a board guessed from its name', unreachable: 'Site could not be read', no_source: 'No job board or careers page found' }[c.check_state as CheckState] ?? c.check_state,
         title: c.name, company: { name: c.name, website: c.website },
         detail: [
-          (d.boards ?? []).length ? `Board ${d.boards!.map((b) => `${b.platform}/${b.token} (${b.open_jobs ?? '?'} open)`).join(', ')}` : null,
+          d.boards?.length ? `Board ${d.boards.map((b) => `${b.platform}/${b.token} (${b.open_jobs ?? '?'} open)`).join(', ')}` : null,
           d.careers_page ? `Careers page ${d.careers_page.final_url || d.careers_page.url}` : null,
           c.last_error ? `Last check: ${c.last_error}` : null,
           `Found ${c.seen}× since ${day(c.first_seen)}`,
@@ -482,7 +483,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
     }
 
     for (const b of boards.rows) {
-      const first = b.companies[0];
+      const first = itemAt(b.companies, 0); // the query lists only boards that have one
       items.push({ key: `board:${b.platform}/${b.token.toLowerCase()}`, kind: 'board', companyId: first, company: ref(first), companies: b.companies.map(ref),
         cause: failureCause(b.last_error, b.last_error ? null : b.last_status), title: `${b.platform}/${b.token}`,
         detail: `${b.last_status}${b.consecutive_errors ? `, failed ${b.consecutive_errors} times in a row` : ''}${b.consecutive_empty >= 2 ? `, empty ${b.consecutive_empty} times` : ''}${b.last_error ? ` · ${String(b.last_error).slice(0, 200)}` : ''}`,
@@ -496,9 +497,10 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
     }
     for (const r of culture.rows) {
       // A link the owner or the weekly re-check changed since it failed is no longer the problem.
-      if (r.url !== r.detail?.url) continue;
-      items.push({ key: r.key, kind: 'culture', companyId: r.company_id, company: ref(r.company_id), cause: /HTTP (404|410)\b|front page|ENOTFOUND/.test(r.detail!.error) ? 'Link is gone' : 'Link could not be read',
-        title: ref(r.company_id).name, detail: r.detail!.error, sources: [{ label: 'Culture link', url: r.detail!.url }], since: r.detail!.on, signature: r.detail!.url, weight: 0, current: { culture: r.url } });
+      const gone = r.detail;
+      if (!gone || r.url !== gone.url) continue;
+      items.push({ key: r.key, kind: 'culture', companyId: r.company_id, company: ref(r.company_id), cause: /HTTP (404|410)\b|front page|ENOTFOUND/.test(gone.error) ? 'Link is gone' : 'Link could not be read',
+        title: ref(r.company_id).name, detail: gone.error, sources: [{ label: 'Culture link', url: gone.url }], since: gone.on, signature: gone.url, weight: 0, current: { culture: r.url } });
     }
     for (const r of reports.rows) {
       const state = r.posting_id == null ? 'A role from outside the database: check it by its link.'
@@ -507,7 +509,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
           : `Still open${r.workplace ? `, board says ${r.workplace}` : ''}${r.location ? ` (${r.location})` : ''}${r.owner_label ? `; your label: ${r.owner_label.scope}` : ''}.`;
       items.push({ key: `report:${r.id}`, kind: 'report', companyId: r.company_id, company: r.company_id ? ref(r.company_id) : null,
         cause: REPORT_REASONS[r.reason as keyof typeof REPORT_REASONS]?.label ?? r.reason, title: r.posting_title || r.title || 'Reported role',
-        detail: `${r.note ? `“${r.note}” · ` : ''}Now: ${state}`, issue: r.issue_url ? { number: r.issue_number!, url: r.issue_url } : null,
+        detail: `${r.note ? `“${r.note}” · ` : ''}Now: ${state}`, issue: r.issue_url && r.issue_number !== null ? { number: r.issue_number, url: r.issue_url } : null,
         sources: r.posting_url ? [{ label: 'Posting', url: r.posting_url }] : [], since: day(r.created_at), signature: `${day(r.closed_on) ?? ''}|${r.workplace ?? ''}|${r.owner_label?.scope ?? ''}`, weight: 1 });
     }
     return items;
@@ -527,7 +529,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
         [fresh.map((i) => i.key), fresh.map((i) => i.kind), fresh.map((i) => i.companyId ?? null)],
       );
     }
-    const back = items.filter((i) => row.get(i.key)?.state === 'resolved' && row.get(i.key)!.signature !== i.signature);
+    const back = items.filter((i) => { const r = row.get(i.key); return r?.state === 'resolved' && r.signature !== i.signature; });
     if (back.length) {
       await db.query(`UPDATE review_items SET state = 'open', resolution = NULL, resolved_at = NULL, opened_at = now(), updated_at = now() WHERE key = ANY($1)`, [back.map((i) => i.key)]);
     }
@@ -545,7 +547,7 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
       const r = cur.get(i.key);
       if (r?.state === 'resolved') continue;
       const item: OpenItem = { ...i, openedAt: day(r?.opened_at) ?? today, note: r?.note ?? null };
-      if (r?.state === 'deferred' && r.defer_until! > today) deferred.push({ ...item, deferUntil: r.defer_until! });
+      if (r?.state === 'deferred' && r.defer_until && r.defer_until > today) deferred.push({ ...item, deferUntil: r.defer_until });
       else open.push(item);
     }
     // Most-read employers first; then the longest-standing.
@@ -557,17 +559,17 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
       const causes = [...new Set(of.map((i) => i.cause))].sort((a, b) => weight(b) - weight(a));
       for (const cause of causes) groups.push({ kind, cause, items: of.filter((i) => i.cause === cause).sort(order) });
     }
-    const { rows: [m] } = await db.query<{ active: number; dated: number; undated: number }>(
+    const m = one(await db.query<{ active: number; dated: number; undated: number }>(
       `SELECT count(*)::int AS active,
               count(*) FILTER (WHERE seed#>>'{worldwide_hiring,owner_check}' IS NOT NULL OR seed#>>'{worldwide_hiring,source_last_updated}' > $1)::int AS dated,
               count(*) FILTER (WHERE seed#>>'{worldwide_hiring,source_last_updated}' IS NULL AND seed#>>'{worldwide_hiring,owner_check}' IS NULL)::int AS undated
          FROM companies WHERE removed_at IS NULL`, [staleUpTo(today)],
-    );
-    const { rows: [rec] } = await db.query<{ opened: number; resolved: number; recovered: number }>(
+    ));
+    const rec = one(await db.query<{ opened: number; resolved: number; recovered: number }>(
       `SELECT count(*)::int AS opened, count(*) FILTER (WHERE state = 'resolved')::int AS resolved,
               count(*) FILTER (WHERE resolution = 'recovered')::int AS recovered
          FROM review_items WHERE opened_at > now() - interval '90 days'`,
-    );
+    ));
     const oldest = open.slice().sort((a, b) => String(a.openedAt).localeCompare(String(b.openedAt)))[0] ?? null;
     const { rows: recent } = await db.query<Pick<ReviewRow, 'key' | 'kind' | 'resolution' | 'note' | 'resolved_at' | 'previous'>>(
       `SELECT key, kind, resolution, note, resolved_at, previous FROM review_items WHERE state = 'resolved' AND resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 15`,
@@ -632,8 +634,8 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
   /** Checks the source again: the board and page by discovery and a scan, a culture link by opening it. */
   async function recheckItem(key: string) {
     const i = await itemNow(key);
-    if (i.kind === 'employer') return recheckCandidate(i.candidateId!);
-    if (i.kind === 'culture') { const r = checkCultureLinks({ only: [i.companyId!] }); return { key, checking: true, done: r.done }; }
+    if (i.candidateId) return recheckCandidate(i.candidateId);
+    if (i.kind === 'culture' && i.companyId) { const r = checkCultureLinks({ only: [i.companyId] }); return { key, checking: true, done: r.done }; }
     if (!i.companyId) throw new BadInput('Nothing to check again for this one');
     const r = await recheck(i.companyId);
     return { key, checking: true, done: r.done };
@@ -642,10 +644,10 @@ export function createReview(db: Pool, { discover, sync, note, edit, addRecord, 
   /** The owner's correction: worldwide evidence (#162) or a culture link. Keeps what was there before. */
   async function correct(key: string, input: WorldwideInput & { culture?: unknown } = {}) {
     const i = await itemNow(key);
-    if (i.kind === 'evidence') {
+    if (i.kind === 'evidence' && i.companyId) {
       const { rows: [c] } = await db.query<{ seed: SeedCompany | null }>('SELECT seed FROM companies WHERE id = $1', [i.companyId]);
       const before = c?.seed?.worldwide_hiring ?? null;
-      await setWorldwide(i.companyId!, input);
+      await setWorldwide(i.companyId, input);
       const previous = before && { status: before.status, confidence: before.confidence, source_last_updated: before.source_last_updated ?? null, evidence: (before.evidence ?? []).slice(0, 5) };
       await settle(key, i.kind, i.companyId, { resolution: 'corrected', note: text(input.note, 500) || null, signature: i.signature, previous });
       return { key, corrected: true };

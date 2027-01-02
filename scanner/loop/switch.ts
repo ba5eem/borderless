@@ -19,7 +19,8 @@ export interface SwitchIssue {
 export function modeOf(issue: SwitchIssue | null | undefined, { owner = config.owner, number = config.switchIssue, prefix = 'loop' }: { owner?: string; number?: number; prefix?: string } = {}): Mode {
   if (!issue || issue.number !== number || issue.state !== 'open' || issue.pull_request || issue.user?.login !== owner) return 'off';
   const labels = (issue.labels ?? []).map((l) => (l as { name?: string }).name ?? l as string).filter((l) => l === `${prefix}:diagnose` || l === `${prefix}:pr`);
-  return labels.length === 1 ? labels[0].slice(prefix.length + 1) as Mode : 'off';
+  const [only, ...more] = labels;
+  return only && !more.length ? only.slice(prefix.length + 1) as Mode : 'off';
 }
 
 export async function readSwitch({ fetchFn = fetch, token = process.env.GITHUB_TOKEN, prefix = 'loop' }: { fetchFn?: (url: string, init?: RequestInit) => Promise<Pick<Response, 'ok' | 'json'>>; token?: string; prefix?: string } = {}): Promise<Mode> {

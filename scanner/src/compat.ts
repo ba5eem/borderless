@@ -102,7 +102,7 @@ export function validate(target: CompatTarget, { result = null, error = null }: 
     missing.length ? `Missing: ${missing.join(', ')} (renamed or removed)` : want.length ? `${want.length} of ${tools.length} present` : `${tools.length} tools; none turned on yet`);
 
   // Required arguments: a search tool must be callable from searches and a country alone.
-  const odd = want.filter((n) => byName.has(n) && SEARCH.test(n)).flatMap((n) => (byName.get(n)!.required ?? []).filter((a) => !FILLABLE.test(a)).map((a) => `${n}.${a}`));
+  const odd = want.filter((n) => SEARCH.test(n)).flatMap((n) => (byName.get(n)?.required ?? []).filter((a) => !FILLABLE.test(a)).map((a) => `${n}.${a}`));
   add('arguments', 'Required arguments', odd.length ? 'warn' : 'ok', odd.length ? `Search needs ${odd.join(', ')}` : 'Search runs from your searches alone');
 
   terms();

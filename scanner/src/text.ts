@@ -1,6 +1,8 @@
 // Minimal HTML → text helpers. Good enough for job descriptions and careers pages;
 // no DOM parser needed.
 
+import { itemAt } from './sure.ts';
+
 // The named characters of Latin-1 from 160 (nbsp) to 255, in order: the accented letters, £ and ¥ (#488).
 const LATIN1 = `nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest
   Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig
@@ -17,8 +19,8 @@ const named = (e: string) => (Object.hasOwn(NAMED, e) ? NAMED[e] : undefined);
 
 export function decodeEntities(s: unknown): string {
   return String(s ?? '').replace(/\u0000/g, '').replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (m: string, e: string) => {
-    if (e[0] === '#') {
-      const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    if (e.startsWith('#')) {
+      const code = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : m;
     }
     // &Uuml; and &uuml; are two letters; &AMP; is only a loud &amp;.
@@ -69,7 +71,7 @@ export interface Element { name: string; attrs: string; inner: string }
 export function* elements(html: string, names: string, want: (name: string, attrs: string) => boolean = () => true): Generator<Element> {
   const find = ahead(html), open = new RegExp(`<(${names})\\b`, 'gi');
   for (let m; (m = open.exec(html));) {
-    const name = m[1].toLowerCase(), end = find('>', open.lastIndex);
+    const name = itemAt(m, 1).toLowerCase(), end = find('>', open.lastIndex);
     if (end < 0) return;
     const attrs = html.slice(open.lastIndex, end), close = find(`</${name}>`, open.lastIndex = end + 1);
     if (close < 0 || !want(name, attrs)) continue;
@@ -81,7 +83,7 @@ export function* elements(html: string, names: string, want: (name: string, attr
 export function htmlToText(html: unknown): string {
   if (!html) return '';
   let text = String(html).replace(/\u0000/g, '');
-  text = without(text, /<(script|style|noscript|svg|template)/gi, (m) => `</${m[1].toLowerCase()}>`);
+  text = without(text, /<(script|style|noscript|svg|template)/gi, (m) => `</${itemAt(m, 1).toLowerCase()}>`);
   text = without(text, /<!--/g, () => '-->');
   text = replaceTags(text, /<\s*(br|\/p|\/div|\/li|\/h[1-6]|\/tr|li|h[1-6])\b[^>]*>/gi, '\n');
   return decodeEntities(stripTags(text))
@@ -109,7 +111,8 @@ export function jobsLinks(html: string, baseUrl: string): string[] {
   const link = (attrs: string) => [...attrs.matchAll(/href\s*=\s*["']([^"'#]+)["']/gi)].at(-1)?.[1];
   for (const a of elements(String(html), 'a', (_, attrs) => !!link(attrs))) {
     const label = htmlToText(a.inner).toLowerCase();
-    const href = link(a.attrs)!;
+    const href = link(a.attrs);
+    if (!href) continue;
     if (/\bopening[- ]keynote\b/i.test(`${href} ${label}`)) continue;
     if (!/\b(jobs?|careers?|openings?|open[- ]roles?|positions?|vacanc\w*|join[- ]us|join[- ]our[- ]team|hiring|work[- ]with[- ]us)\b/i.test(`${href} ${label}`)) continue;
     try {

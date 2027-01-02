@@ -87,10 +87,11 @@ export async function publicAddress(host: string, { lookup = (h) => dns.lookup(h
   // Not resolving may be this network's DNS, not the server: such a check stays unverified (#163).
   const unresolved = () => Object.assign(new UnsafeUrl('That hostname does not resolve'), { kind: 'unreachable' });
   try { addrs = await lookup(host); } catch { throw unresolved(); }
-  if (!addrs?.length) throw unresolved();
+  const first = addrs?.[0];
+  if (!first) throw unresolved();
   // Every address must be public: a mix could be used to reach an internal one.
   if (addrs.some((a) => blockedAddress(a.address))) throw new UnsafeUrl('That hostname points to a private or reserved address');
-  return addrs[0];
+  return first;
 }
 
 // ---------- one guarded HTTPS POST ----------
@@ -115,8 +116,9 @@ function post(url: URL, addr: LookupAddress, body: string, headers: Record<strin
       lookup: (_h, opts, cb) => (opts?.all ? cb(null, [{ address: addr.address, family: addr.family }]) : cb(null, addr.address, addr.family)),
       timeout: CONNECT_MS, signal,
     }, (res) => {
-      const status = res.statusCode!;
+      const { statusCode: status } = res;
       res.on('error', fail);
+      if (status === undefined) { res.resume(); return fail(new McpError('The reply was not valid MCP')); }
       if (status >= 300 && status < 400) { res.resume(); return fail(new McpError(`The server redirected (HTTP ${status}); redirects are not followed`, { status })); }
       const done = (out: { reply: RpcReply | null }) => { settle(resolve, { status, headers: res.headers, sse: /text\/event-stream/i.test(res.headers['content-type'] ?? ''), ...out }); res.resume(); req.destroy(); };
       if (id === null || status !== 200) {
@@ -212,10 +214,11 @@ export async function discover(rawUrl: unknown, { lookup, request, timeoutMs = T
   let sessionId: string | null = null, version = PROTOCOL_VERSION, id = 0, transport: McpTransport | null = null, challenge: Discovery['challenge'] = null;
 
   const call = async (method: string, params: Record<string, unknown>, { notify = false } = {}): Promise<any> => {
-    const msg = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: ++id, method, params };
+    const asked = notify ? null : ++id;
+    const msg = { jsonrpc: '2.0', ...(asked === null ? {} : { id: asked }), method, params };
     const headers: Record<string, string> = { 'mcp-protocol-version': version };
     if (sessionId) headers['mcp-session-id'] = sessionId;
-    const r = await post(url, addr, JSON.stringify(msg), headers, { signal, id: notify ? null : msg.id!, ...(request ? { request } : {}) });
+    const r = await post(url, addr, JSON.stringify(msg), headers, { signal, id: asked, ...(request ? { request } : {}) });
     if (r.status === 401 || r.status === 403) {
       // Only the scheme is kept (Bearer, or OAuth metadata), never the challenge's text.
       const wa = String(r.headers['www-authenticate'] ?? '');

@@ -1,5 +1,6 @@
 // Small fetch helpers: timeouts, a polite user agent, SSRF checks, and a concurrency pool.
 
+import { itemAt } from './sure.ts';
 import type { LookupAddress } from 'node:dns';
 import dns from 'node:dns/promises';
 import http from 'node:http';
@@ -49,10 +50,11 @@ export async function assertPublicUrl(rawUrl: string): Promise<PublicUrl> {
     return u;
   }
   const records = await dns.lookup(host, { all: true });
-  if (!records.length || records.some((r) => isPrivateIp(r.address))) {
+  const [first] = records;
+  if (!first || records.some((r) => isPrivateIp(r.address))) {
     throw new Error(`Blocked non-public address for ${host}`);
   }
-  u.address = records[0];
+  u.address = first;
   return u;
 }
 
@@ -75,7 +77,7 @@ export function sendPinned(u: PublicUrl, { method = 'GET', body, headers = {}, s
     const req = mod.request(u, { method, headers: hdrs, signal, lookup }, (res) => {
       const out = new Headers();
       for (const [k, v] of Object.entries(res.headers)) out.set(k, Array.isArray(v) ? v.join(', ') : String(v));
-      if (method === 'HEAD' || NULL_BODY.has(res.statusCode!)) {
+      if (method === 'HEAD' || NULL_BODY.has(res.statusCode ?? 0)) {
         res.resume();
         return resolve(new Response(null, { status: res.statusCode, headers: out }));
       }
@@ -128,9 +130,10 @@ async function request(url: string, { timeoutMs = 20000, headers = {}, method = 
       signal: AbortSignal.timeout(remaining),
       headers: { 'user-agent': USER_AGENT, ...headers },
     });
-    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+    const to = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && to) {
       await res.body?.cancel().catch(() => {});
-      const next = new URL(res.headers.get('location')!, current).href;
+      const next = new URL(to, current).href;
       ({ method, headers = {}, body } = afterRedirect({ method, headers, body }, res.status, current, next));
       current = next;
       continue;
@@ -205,7 +208,7 @@ export async function pool<T, R>(items: readonly T[], limit: number, fn: (item: 
   async function worker() {
     while (next < items.length) {
       const i = next++;
-      results[i] = await fn(items[i], i);
+      results[i] = await fn(itemAt(items, i), i);
     }
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));

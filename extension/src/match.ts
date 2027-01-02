@@ -21,7 +21,7 @@ export const stillThere = (now: string, f: PacketField): Took => (typeof f.value
 
 /** What is said of the form. A field nobody looked at is never counted as filled. */
 export function reportOf(p: Packet, why: Map<PacketField, Took>, at: string): FillReport {
-  const of = (f: PacketField): Took => why.has(f) ? why.get(f)! : DID_NOT_TAKE;
+  const of = (f: PacketField): Took => { const took = why.get(f); return took === undefined ? DID_NOT_TAKE : took; };
   return { key: p.key, at, left: p.left, filled: p.fields.filter((f) => of(f) === null).map((f) => f.label),
     failed: p.fields.flatMap((f) => { const w = of(f); return w === null ? [] : [{ label: f.label, why: w }]; }) };
 }

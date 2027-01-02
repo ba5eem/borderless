@@ -42,11 +42,11 @@ export interface Quality {
 
 const waveOf = (n: number) => {
   const fits = WAVES.map((w, i) => [w, i] as const).filter(([w]) => w.from !== undefined && n >= w.from && (w.to === undefined || n <= w.to));
-  return fits.length ? fits.at(-1)![1] : null;
+  return fits.at(-1)?.[1] ?? null;
 };
 
-const median = (list: number[]) => { const s = [...list].sort((a, b) => a - b), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
-const took = (list: IssueRow[]) => { const m = median(list.filter((i) => i[2]).map((i) => (Date.parse(i[2]!) - Date.parse(i[1])) / 36e5)); return m === null ? null : Math.round(m * 10) / 10; };
+const median = (list: number[]) => { const s = [...list].sort((a, b) => a - b), high = s[s.length >> 1], low = s[(s.length - 1) >> 1]; return high === undefined || low === undefined ? null : (low + high) / 2; };
+const took = (list: IssueRow[]) => { const m = median(list.flatMap(([, opened, closed]) => (closed ? [(Date.parse(closed) - Date.parse(opened)) / 36e5] : []))); return m === null ? null : Math.round(m * 10) / 10; };
 
 /** The page's data from GitHub's list of issues. `old` keeps the waves already given. */
 export function count(list: GitHubIssue[], old: Pick<Quality, 'issues'>, asOf: string): Quality {

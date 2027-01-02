@@ -222,10 +222,11 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
       // A check that could not read anything keeps the last board or page that worked, with a
       // warning, rather than dropping a company that was fine yesterday (#162).
       const last = await lastEntry(record);
-      if (!followable(entry) && entry.errors!.length && followable(last)) {
-        entry = { ...last, failed_check: { on: scanDay(), errors: entry.errors!.slice(0, 6) } };
+      const errors = entry.errors?.slice(0, 6) ?? [];
+      if (!followable(entry) && errors.length && followable(last)) {
+        entry = { ...last, failed_check: { on: scanDay(), errors } };
         state.warning = 'The re-check could not read anything; the last board or page that worked is kept.';
-        await note('recheck_failed', company, { errors: entry.failed_check!.errors });
+        await note('recheck_failed', company, { errors });
       }
       await edit(company, { discovery: entry });
       await sync(db);
@@ -245,7 +246,7 @@ export function createAdmin(db: Pool, { log = console.error, discover = discover
   }
   /** The hand-checked correction of a company's boards, or null. */
   function overrideFor(id: string): BoardOverride | null {
-    try { const all = overrides(); return Object.hasOwn(all, id) ? all[id] : null; } catch { return null; }
+    try { const all = overrides(); return Object.hasOwn(all, id) ? all[id] ?? null : null; } catch { return null; }
   }
 
   async function recordFor(id: string): Promise<SeedCompany | null> {
