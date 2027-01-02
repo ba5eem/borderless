@@ -3,14 +3,15 @@
 //   kv 'quickApply' { details: { firstName, email, … },                      what you typed once (details.ts)
 //                     answers: { [question]: { q, a, at } },                  answers you approved, to use again
 //                     prepared: { [job key]: { job, system, url, form, resume, cover, answers, approved?, submitted?, log } }
-//                     out: { [job key]: when } }                              roles you took out of Quick apply
+//                     out: { [job key]: when }                                roles you took out of Quick apply
+//                     quiet: ['fill', 'hand'] }                               the steps you asked not to see again (#506)
 //
 // Read again before each write, so that two tabs keep each other's. It is part of a backup file.
 
 import * as store from '../store.ts';
 import { keep } from '../keeper.ts';
 import { cleanData, cleanDetails, qKey } from './details.ts';
-import type { Details, LogEntry, Prepared, QuickApplyData } from './types.ts';
+import type { Details, HowTo, LogEntry, Prepared, QuickApplyData } from './types.ts';
 
 /** The newest this many prepared applications are kept; the ones you sent longest ago go first. */
 export const MAX_PREPARED = 300;
@@ -55,6 +56,8 @@ export function createApplyStore() {
     remove: (key: string) => write((x) => { delete x.prepared[key]; x.out[key] = now(); }),
     /** Undoes that. */
     putBack: (key: string, p?: Prepared) => write((x) => { delete x.out[key]; if (p) x.prepared[key] = p; }),
+    /** Shows the steps before a form opens, or not any more. */
+    setQuiet: (k: HowTo, on: boolean) => write((x) => { x.quiet = [...(x.quiet ?? []).filter((q) => q !== k), ...(on ? [k] : [])]; }),
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
   };
 }

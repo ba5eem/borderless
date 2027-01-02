@@ -8,6 +8,18 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.20.0', date: '2027-01-02', title: 'Remote roles only, and by how new they are', items: [
+    ['new', 'Choose how old a role may be: posted in the last day, 2 to 6 days, one to three weeks, or a month. It is beside the filters, in Opportunities, in ✦ Matches and in each company’s own page. A role with no known date is left out while you use it.'],
+    ['better', 'Roles in an office and hybrid ones no longer count anywhere: numbers, charts and lists are about remote roles.'],
+    ['better', 'The Where choice on a company’s page is for that page only, so looking around no longer changes your lists. “Use it in every list” keeps it.'],
+    ['new', 'Customize résumé: choose at most one, two or three pages. The AI shortens to fit, and you are told if it came out longer.'],
+    ['fixed', 'Web and email addresses in résumés and letters made here are links you can press, in Word and in the PDF. The ones you made before have them too.'],
+    ['new', 'Quick apply shows the steps before a form opens, and why a form opens empty. You can turn this off. The browser extension’s button now says what it can do on the page you are on.'],
+    ['fixed', 'Careers pages on Zoho Recruit: only the remote roles are listed, each with its date, and roles posted over a year ago are left out.'],
+    ['fixed', 'A role that says in its title where you must live, such as “(Remote, Ireland)”, is no longer shown as open worldwide. Nor is one “open only to residents of” a country.'],
+    ['fixed', 'Stripe roles that name no workplace count as hybrid, as Stripe’s own jobs page says.'],
+    ['new', 'For the signed-in owner: hiding a company asks why and can report it, and “✦ Refine with AI” tidies a new issue before you file it.'],
+  ] },
   { version: '1.19.0', date: '2027-01-02', title: 'Is it worth applying?', items: [
     ['new', 'The matrix shows how hard it is to apply to each company, from 1 (easy) to 100 (very hard). It is read from what the postings ask: years, degree, skills, cover letter, tests and interview stages. Company size counts only a little.'],
     ['new', 'Six estimates for each company and each open role: application difficulty, time to apply, match with you, hiring competitiveness, how likely a person reads it, and the overall opportunity. Open one to see every factor, the posting’s own words, and what is not known.'],

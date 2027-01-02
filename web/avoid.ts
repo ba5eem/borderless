@@ -108,7 +108,7 @@ function askWhy(tracker: Pick<Tracker, 'setAway'>, c: Named, after: () => void) 
             h('input', { type: 'radio', name: 'hide-reason', value: k, checked: F.reason === k, onchange: () => { F.reason = k; F.error = ''; draw(); dialog.querySelector<HTMLInputElement>('input:checked')?.focus(); } }),
             h('span', null, h('span', { class: 'rl' }, label), h('span', { class: 'mut rh' }, hint))))),
         wrong ? h('label', { class: 'fld' }, h('span', { class: 'lbl h' }, 'What is wrong?'),
-          h('textarea', { class: 'inp rnote', rows: '3', maxlength: '1000', disabled: busy, placeholder: 'e.g. “Every posting is from 2021 and the links are dead”', value: F.note, oninput: (e: Event & { target: HTMLTextAreaElement }) => { F.note = e.target.value; } })) : null,
+          h('textarea', { class: 'inp rnote', rows: '3', maxlength: '1000', disabled: busy, placeholder: 'e.g. “Every posting is from 2021 and the links are dead”', value: F.note, oninput: (e: Event & { target: HTMLTextAreaElement }) => { F.note = e.target.value; if (F.error) { F.error = ''; dialog.querySelector('.rmsg')?.remove(); } } })) : null,
         F.error ? h('p', { class: 'rmsg bad', role: 'alert' }, F.error) : null,
         h('div', { class: 'row' }, h('button', { class: 'sg on', type: 'submit', disabled: busy }, busy ? 'Filing…' : wrong ? 'Hide and report' : 'Hide'),
           h('button', { class: 'sg', type: 'button', onclick: close }, 'Cancel'),

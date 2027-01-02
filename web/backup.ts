@@ -227,7 +227,8 @@ export function mergeKv(local: Obj | null | undefined, incoming: Obj | null | un
     }
     // Quick apply (apply/store.ts, #415): your details box by box, answers question by question, applications role by role.
     if (k === 'quickApply' && isObj(cur) && isObj(v)) {
-      out[k] = {};
+      const quiet = cur.quiet ?? v.quiet;
+      out[k] = quiet ? { quiet } : {};
       let c = 0;
       for (const f of ['details', 'answers', 'prepared', 'out']) {
         const a = isObj(cur[f]) ? cur[f] : {}, b = isObj(v[f]) ? v[f] : {};

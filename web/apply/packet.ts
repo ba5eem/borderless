@@ -76,7 +76,7 @@ export const sameValue = (a: string, b: string, phone = false) => (phone ? a.rep
 export function cannotFill(p: Prepared, approved: boolean): string | null {
   if (p.submitted) return 'It is marked as sent.';
   if (!approved) return 'Read it first and press “Looks right”: only what you approved is filled in.';
-  if (!p.form) return 'Its questions are not read here, so there is nothing to match to its boxes.';
+  if (!p.form) return p.system && !(FILLS as readonly string[]).includes(p.system) ? 'The extension does not fill this hiring system’s form.' : 'Its questions are not read here, so there is nothing to match to its boxes.';
   if (!(FILLS as readonly string[]).includes(p.form.platform)) return 'The extension does not fill this hiring system’s form.';
   if (!boardOf(p)) return 'Prepare it again: it was prepared before Borderless kept which form it is.';
   return null;

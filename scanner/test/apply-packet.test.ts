@@ -107,22 +107,25 @@ test('the extension takes a message only for what it can be shown to be', () => 
   for (const b of [null, { ...report, filled: [1] }, { ...report, failed: [{ label: 'x' }] }, { ...report, key: 5 }, { ...report, left: 'none' }]) assert.equal(isReport(b), false);
 });
 
-test('the built extension: three parts, the app’s version, no request of its own, and only the sites it was built for', async () => {
+test('the built extension: its parts, the app’s version, no request of its own, and only the sites it was built for', async () => {
   assert.equal(sitePattern('http://127.0.0.1:8787'), 'http://127.0.0.1/*');
   assert.equal(sitePattern('https://jobs.my.example/'), 'https://jobs.my.example/*');
   for (const not of ['ftp://x.example', 'https://x.example/app', 'https://user:pw@x.example', 'https://x.example/?a=1', 'chrome://extensions']) assert.throws(() => sitePattern(not), /Not a site address/, not);
   const to = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-ext-test-')), 'extension');
   try {
     const { manifest } = await buildExtension({ to, sites: ['http://127.0.0.1:8787'] });
-    assert.deepEqual(fs.readdirSync(to).sort(), ['background.js', 'bridge.js', 'filler.js', 'manifest.json']);
+    assert.deepEqual(fs.readdirSync(to).sort(), ['background.js', 'bridge.js', 'filler.js', 'manifest.json', 'popup.html', 'popup.js']);
     assert.equal(manifest.version, /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(import.meta.dirname, '../../web/version.js'), 'utf8'))![1]);
     assert.deepEqual(manifest.content_scripts[0].matches, ['https://borderless.cyclebyte.dev/*', 'http://127.0.0.1/*']);
     // It asks the browser for memory of its own and nothing else: no reading of your tabs, no access to other sites.
     assert.deepEqual(manifest.permissions, ['storage']);
     assert.equal(manifest.host_permissions, undefined);
     assert.deepEqual(manifest.content_scripts[1].matches, ['https://job-boards.greenhouse.io/*', 'https://boards.greenhouse.io/*', 'https://jobs.lever.co/*', 'https://jobs.eu.lever.co/*']);
+    // Its button opens a page that says what it does here (#506), with no script written in it.
+    assert.equal(manifest.action.default_popup, 'popup.html');
+    assert.deepEqual([...fs.readFileSync(path.join(to, 'popup.html'), 'utf8').matchAll(/<script[^>]*>([^<]*)/g)].map((m) => m[0]), ['<script src="popup.js">']);
     // Nothing in it can send anything anywhere, and nothing presses a form's button.
-    for (const part of ['background.js', 'bridge.js', 'filler.js']) {
+    for (const part of ['background.js', 'bridge.js', 'filler.js', 'popup.js']) {
       const code = fs.readFileSync(path.join(to, part), 'utf8');
       assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\.submit\s*\(|requestSubmit|storage\.local|storage\.sync/, part);
     }

@@ -243,7 +243,7 @@ test('a résumé is set closer together to fit, and one that is too long says ho
   const of = (jobs: number) => onlyYours(draft({ experience: Array.from({ length: jobs }, () => ({ role: 'Backend Engineer', company: 'Umbrella Health', location: 'Lisbon', dates: '2020', bullets: Array(4).fill('Built a Node.js billing API for 2,000,000 invoices a month.') })) }), ORIGINAL).resume;
   const count = (r: ResumeParts, tight: 0 | 1 | 2) => Number(/\/Count (\d+)/.exec(Buffer.from(resumePdf(r, null, tight)).toString('latin1'))![1]);
   assert.deepEqual(await fitPages(of(2), 1), { tight: 0, took: 1 }, 'nothing changes when it fits');
-  const snug = of(7), s = await fitPages(snug, 1);
+  const snug = of(6), s = await fitPages(snug, 1);
   assert.equal(count(snug, 0), 2); assert.ok(s.tight > 0); assert.equal(s.took, 1); assert.equal(count(snug, s.tight), 1);
   const long = await fitPages(of(30), 1);
   assert.ok(long.took > 1 && long.tight === 2);

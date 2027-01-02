@@ -803,7 +803,7 @@ export async function startMobile(ctx: MobileContext) {
       const claude = ai.pageRoles(c);
       const list: { title: string; url?: string | null }[] | null | undefined = claude?.roles?.length ? claude.roles.map((r) => ({ title: r.title, url: claude.url })) : pr;
       rolesSec = sec('Open roles', tagUnk(claude ? 'Read by Claude' : 'Careers page'), list?.length ? list.map((r) => h('div', { class: 'role' }, h('a', { class: 'rt', href: safeUrl(r.url) ?? safeUrl(d?.page?.finalUrl) ?? safeUrl(d?.page?.url) ?? safeUrl(c.page?.url) ?? safeUrl(c.careers) ?? '#', target: '_blank', rel: 'noopener noreferrer' }, r.title, icon('ext'))))
-        : h('p', { class: 'src' }, d?.page?.none ? 'The careers page says there are no openings right now.' : 'The roles on this page could not be read without AI. Open the careers page to see them.'));
+        : h('p', { class: 'src' }, d?.page?.none ? 'The careers page says there are no openings right now.' : pr ? 'No open remote roles on its careers page right now. Ones in an office, and ones posted over a year ago, are left out.' : 'The roles on this page could not be read without AI. Open the careers page to see them.'));
     }
 
     const season = whenTheyHire(c, companies(), p);

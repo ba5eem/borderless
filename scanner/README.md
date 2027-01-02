@@ -209,6 +209,7 @@ Admin (`src/admin.ts`), owner only:
 
 How changes last:
 
+- A posting that names no workplace is taken as remote, unless its board is in `data/office_policies.json`: employers whose own pages say their roles are tied to an office, each with the quote, the address and the day it was checked.
 - `companies.json` and `data/job_boards.json` are reloaded on every scan, so the owner's changes are kept in `company_edits` and applied on top of them (`src/catalog.ts`) by both the hourly job and the admin.
 - A removed company keeps its rows and history, marked `removed_at`, and drops out of the public API. Its board stops being scanned unless another company shares it.
 - The weekly re-check also re-checks companies the owner added. For a board, the newer of the weekly check and the owner's check wins, unless the weekly one could not read the site or the board: then what the owner's check found stays.

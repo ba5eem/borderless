@@ -94,7 +94,7 @@ export function createPrefs(ctx: PrefsContext) {
         places.length ? h('p', { class: 'mut hint' }, 'Counts as open to you now: ', places.join(', ')) : null,
         h('div', { class: 'fld' }, h('span', { class: 'lbl' }, 'Which roles to list'),
           whereControl(pf, async (patch: Partial<Profile>) => { await ctx.update(patch); if (dialog.open) draw(); }),
-          h('span', { class: 'mut hint' }, 'Worldwide only lists roles open from anywhere. The + buttons add US-only roles, roles limited to your country and roles that do not say where. Saved as soon as you click; Opportunities, Matches, company panels and New jobs all use it.')),
+          h('span', { class: 'mut hint' }, 'Worldwide only lists roles open from anywhere. The + buttons add US-only roles, roles limited to your country and roles that do not say where. Saved as soon as you click; Opportunities, Matches and New jobs use it, and a company’s own page starts with it.')),
         h('p', { class: 'mut hint' }, 'Borderless lists remote roles only; office and hybrid roles are always left out of matches.')),
       h('section', null,
         h('h3', { class: 'h' }, 'Roles you want'),

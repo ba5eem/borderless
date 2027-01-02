@@ -364,6 +364,7 @@ div.qa-pick[role="status"] { display: flex; gap: 12px; align-items: center; flex
 .qa-fill .hint { flex: 1 1 320px; max-width: 72ch; }
 .qa-tail { margin-top: 10px; gap: 6px 16px; font-size: 12px; }
 /* One application, step by step (#430). */
+dialog.settings.qa-how { width: min(520px, 94vw); } .qa-how .sform { padding: 14px 18px 16px; } .qa-how a.sg { text-decoration: none; display: inline-flex; align-items: center; } .qa-how .qa-why { margin: 0 0 10px; } .qa-how .qa-todo { margin: 0 0 14px; padding-left: 22px; } .qa-how .qa-todo li { margin: 6px 0; } .qa-how .row { gap: 14px; } .qa-how .chk { margin: 0; }
 dialog.settings.qa-dlg { width: min(860px, 94vw); }
 .qa-dlg > :not(.shead) { margin-left: 18px; margin-right: 18px; }
 .qa-for { margin: 10px 0 8px; font-size: 14px; overflow-wrap: anywhere; }

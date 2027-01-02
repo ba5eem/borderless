@@ -1,12 +1,16 @@
 // What the parts of the extension say to each other. The page never sees these: it talks to the
 // bridge with window messages (web/apply/packet.ts).
 
-import type { FillReport, Packet } from '../../web/apply/packet.ts';
+import type { FillReport, FillSystem, Packet } from '../../web/apply/packet.ts';
 
 export type ToBackground = { type: 'fill'; packet: Packet } | { type: 'take' } | { type: 'done'; report: FillReport };
 export type FillAnswer = { ok: true } | { ok: false; why: string };
 export type TakeAnswer = { packet: Packet } | { none: true };
 export type ToBridge = { type: 'filled'; report: FillReport };
+
+/** From the toolbar popup to the page in front, and what the extension's part there says. Any other page has no such part and does not answer. */
+export type ToPage = { type: 'where' } | { type: 'again' };
+export type WhereAnswer = { at: 'borderless' } | { at: 'form'; system: FillSystem; title: string | null };
 
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;

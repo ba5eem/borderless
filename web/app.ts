@@ -532,9 +532,11 @@ function pageRolesBlock(c: Company, d: CompanyDetail | null | undefined) {
     const jobs = free.map((r) => ({ r, job: { id: null, title: r.title, company: c.id, companyName: c.name, url: r.url || page!.finalUrl || page!.url, sharedUrl: !r.url, cats: r.cats ?? [] } }));
     const hidden = jobs.filter((x) => tracker.isHidden(x.job)).length;
     out.push(h('div', { class: 'lbl', style: { marginTop: '6px' }, title: 'Read from the page’s links and headings every hour, no AI. Titles only: open the page for details.' }, `${free.length} role${free.length === 1 ? '' : 's'} listed on the careers page`),
-      jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job', 'data-job': `${r.title} ${r.url ?? ''}` }, h('div', null, h('div', { class: 'jt' }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, catChips(r.cats))),
+      jobs.filter((x) => S.showReported || !tracker.isHidden(x.job)).map(({ r, job }) => h('div', { class: 'job', 'data-job': `${r.title} ${r.url ?? ''}` }, h('div', null, h('div', { class: 'jt' }, ext(job.url, r.title) ?? r.title), h('div', { class: 'meta mut' }, r.posted ? `posted ${fmtDay(r.posted)} ` : null, catChips(r.cats))),
         h('div', { class: 'jbs' }, jobActions(job, { tracker, onChange: onTracked })))),
       reportedNote(hidden));
+  } else if (free) {
+    out.push(h('p', { class: 'none-note' }, 'No open remote roles on its careers page right now. Ones in an office, and ones posted over a year ago, are left out.'));
   } else if (d) {
     out.push(h('p', { class: 'mut note' }, 'The roles on this page could not be read without AI (they may load with JavaScript). Open the page to see them.'));
   }
@@ -729,7 +731,7 @@ function drawAside() {
         // Above the roles: it says why there are so many or so few (#441).
         all.length ? h('div', { class: 'mut note where-top', title: 'Read from the location line and the description, no AI: e.g. “Remote within the United States”.' },
           whereControl(pf, (patch) => { panelPick.set(ai?.profile, patch.where); renderAside(); }, where.hidden, { compact: true }), wNote ? h('span', { class: 'wnote' }, wNote) : null,
-          panelPick.own() ? h('span', { class: 'wnote' }, 'For this panel only. ', h('button', { class: 'lk', type: 'button', onclick: () => { const own = panelPick.own(); panelPick.clear(); if (own) void ai?.updateProfile({ where: own }).then(() => render()); } }, 'Use it in every list')) : null) : null,
+          panelPick.own() ? h('span', { class: 'wown' }, 'For this panel only. ', h('button', { class: 'lk', type: 'button', onclick: () => { const own = panelPick.own(); panelPick.clear(); if (own) void ai?.updateProfile({ where: own }).then(() => render()); } }, 'Use it in every list')) : null) : null,
         open.slice(0, S.roleLim ?? ROLES_FIRST).map((j) => jobRow(j, c)),
         open.length > (S.roleLim ?? ROLES_FIRST) ? h('button', { class: 'sg more', onclick: () => { S.roleLim = (S.roleLim ?? ROLES_FIRST) + 50; renderAside(); } }, `Show more (${open.length - (S.roleLim ?? ROLES_FIRST)})`) : null,
         open.length ? null : h('p', { class: 'mut' }, all.length ? 'No roles match these filters.' : 'No remote roles open right now.'),
