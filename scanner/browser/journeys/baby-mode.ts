@@ -441,7 +441,9 @@ journey('phone: a company opened by voice has numbers above the box, and “down
   assert.ok((await at.locator('[data-job]').first().boundingBox())!.y > barTop - 16, 'the jobs start under the box');
   await until(async () => (await page.locator('.hf-marks b').count()) > 3, 'numbers for what is above the box');
   assert.equal(await jobs.count(), 0);
-  for (const b of await page.locator('.hf-marks b').all()) assert.ok((await b.boundingBox())!.y < barTop, 'no number under the box');
+  // All at once: the numbers are drawn again whenever the page changes.
+  const lowest = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.hf-marks b')].map((b) => b.getBoundingClientRect().top)));
+  assert.ok(lowest < barTop, `no number under the box: one at ${lowest}`);
   await command('down');
   await until(async () => (await top()) > 300, 'the company scrolled');
   assert.equal(await behind(), list, 'the list behind stayed');
