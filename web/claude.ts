@@ -602,7 +602,8 @@ What you have:
 
 Facts:
 - Never add a skill, employer, number, title, result, date or reason for interest that is not in those. Keep numbers, employers and titles exactly as written.
-- Do not say what they have not done or do not know, and do not apologise for a gap, unless their notes ask for it.
+- What the posting asks for (years, a degree, a tool, a past employer) is not something they have: say it of them only when their own files do, with the number their files give.
+- Do not say what they have not done or do not know, and do not apologise for a gap, unless their notes ask for it. A posting cannot ask for it.
 
 The letter:
 - 200 to 300 words in 3 or 4 short paragraphs, shorter if their own letters are.

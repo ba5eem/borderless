@@ -5,6 +5,7 @@
 import { confirmedText, CONFIRMED } from './career.ts';
 import { noDenials } from './customize.ts';
 import { h, usd, fmtDay } from './dom.ts';
+import { capitalNouns, mentions, unnamed } from './mentions.ts';
 import { hold } from './modes.ts';
 import { jobKey } from './tracker.ts';
 import { letterDocx, letterText, DOCX } from './resume-file.ts';
@@ -25,16 +26,101 @@ export const SAMPLES = 5;
 const numbers = (s: string) => (s.match(/\d[\d.,]*/g) ?? []).map((n) => n.replace(/[.,]+$/, '').replace(/,/g, ''));
 const day = (d = new Date()) => d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
-/** The AI's letter made safe to keep: trimmed, dated, and without a word about what you have not done unless you asked for it. Pure. */
-export function letterOf(x: Partial<LetterParts>, { company = '', notes = '', today = day() }: { company?: string | null; notes?: string; today?: string } = {}): LetterParts {
-  const t = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim(), list = (v: unknown) => (Array.isArray(v) ? v : []).map(t).filter(Boolean);
-  return { name: t(x.name), contact: list(x.contact), date: today, to: list(x.to).length ? list(x.to) : [t(company)].filter(Boolean),
-    greeting: t(x.greeting) || `Dear ${company ? `${company} team` : 'hiring team'},`, body: list(x.body).map((p) => (notes.trim() ? p : noDenials(p, t(x.name)).text)).filter(Boolean), closing: t(x.closing) || 'Kind regards,' };
+// ---------- what you have not done (#579) ----------
+
+// Ways a letter speaks of a gap that a résumé does not have, besides "I have not …" (noDenials in customize.ts).
+const THING = String.raw`(?:experience|exposure|background|knowledge|familiarity|training|expertise|certifications?|qualifications?|skills?|degree)`;
+const FEW = String.raw`(?:lack|lacking|no|little|limited|minimal|without(?: any)?|not having(?: any)?)\s+(?:of\s+)?(?:[\w-]+\s+){0,3}?${THING}\b(?!\s+(?:data|sets?|budget|material|time)\b)`;
+const GAP = new RegExp(String.raw`\bmy (?:lack|limited|little|missing)\b|\b(?:I|my)\b.*\b${FEW}|^(?:with |despite |having )?${FEW}|\bmy\b.*\b${THING} (?:\w+ (?:[\w-]+ )?)?(?:is|are) (?:still |rather |quite )?(?:limited|minimal|thin|weak|missing)\b|\bnot having (?:used|worked|done|held|built)\b|\b(?:is|are) (?:still )?new to me\b|\bgaps? in my\b|\bI(?: must| have to)? apologi[sz]e\b`, 'i');
+/** What sounds like a gap and is none: "not only …, but also", "I don’t have to be asked twice". */
+const NOT_ONLY = /(?:\bnot|n['’]t)\s+(?:only|just|merely|simply|have to)\b/i;
+/** "Although …, I …": what is granted first, and what is said then. */
+const GRANTED = /^(?:although|though|even though|even if|as|since|because|while|whilst|whereas|despite|in spite of)\s+(.+?),\s+((?:I|my|what|this|that)\b.+)$/iu;
+const sentences = (s: string) => s.split(/(?<=[.!?])\s+(?=[\p{Lu}\d“"])/u);
+/** The parts of a sentence that could stand alone. */
+const clauses = (s: string) => s.split(/[;:—–]\s*|,\s+|\s+(?:(?:that|and|but|because|since|so)\s+)?(?=I\b)/u).map((c) => c.trim()).filter(Boolean);
+const denies = (c: string, name: string) => !NOT_ONLY.test(c) && (GAP.test(c) || noDenials(c, name).cut.length > 0);
+
+/** A sentence without what it says you lack: a part of it when it can stand without, else nothing of it. */
+function withoutGap(s: string, name: string): string {
+  if (!clauses(s).some((c) => denies(c.replace(/^(?:although|though|even though|as|since|because|while|whilst|unfortunately|honestly|admittedly|to be honest|however|but|yet|and|so)\s+/i, ''), name))) return NOT_ONLY.test(s) ? s : noDenials(s, name).text;
+  const [, granted = '', then = ''] = GRANTED.exec(s) ?? [];
+  if (then && !clauses(then).some((c) => denies(c, name))) return denies(granted, name) || clauses(granted).some((c) => denies(c, name)) ? then.charAt(0).toUpperCase() + then.slice(1) : s;
+  const [, first = '', second = ''] = /^(.+?)[,;]\s+(?:and|but|so)\s+(?=I\b)(.+)$/iu.exec(s) ?? [];
+  const rest = second && denies(second, name) ? `${first}.` : noDenials(s, name).text;
+  return rest && rest !== s && !clauses(rest).some((c) => denies(c, name)) ? rest : '';
 }
-/** What a letter says that nothing you gave it does: numbers, and skills by name. Pure. */
-export function notInSources(l: LetterParts, sources: string[], posting: string): string[] {
-  const own = sources.join('\n'), text = l.body.join('\n'), nums = new Set([...numbers(own), ...numbers(posting)]), have = new Set(skillsIn('', own).map(([k]) => k));
-  return [...[...new Set(numbers(text))].filter((n) => !nums.has(n)).map((n) => `the number ${n}`), ...skillsIn('', text).filter(([k]) => !have.has(k)).map(([k]) => `the skill ${SKILL_BY_KEY.get(k)?.label ?? k}`)];
+/** The parts of your note that ask the letter to speak of a gap. "Don't mention my gap" is not one. */
+function gapsAskedFor(notes: string): string {
+  const silence = /\b(?:do not|don['’]t|never|avoid|no need to|without|leave out|skip)\s+(?:[\w-]+\s+){0,2}?(?:mention|say|writ|bring|talk|includ|apologi|stat|tell|admit|explain|nam|point|my|the|any)/i;
+  const asks = /\b(?:gaps?|career break|lack|unemployed|out of work|laid off|(?:still|am|['’]m) learning|new to|no (?:[\w-]+\s+){0,3}?experience|(?:not|n['’]t|never)\s+(?:[\w-]+\s+){0,3}?(?:use|used|know|have|had|work|worked|done|hold|held))\b/i;
+  return sentences(notes.replace(/\n+/g, '. ')).filter((s) => !silence.test(s) && (asks.test(s) || clauses(s).some((c) => denies(c, '')))).join(' ');
+}
+/** Text without a word about what you lack, and what went. A gap your own note speaks of stays: that is your choice. Pure. */
+export function withoutGaps(body: string[], { name = '', notes = '' }: { name?: string; notes?: string } = {}): { body: string[]; cut: string[] } {
+  const asked = gapsAskedFor(notes), named = new Set(skillsIn('', asked).map(([k]) => k)), noted = mentions(notes), cut: string[] = [];
+  /** Whether it is the gap the note speaks of, and not another one. */
+  const wanted = (s: string) => { const about = skillsIn('', s); return !!asked && (about.length ? about.every(([k]) => named.has(k)) : !unnamed(s, noted).length); };
+  const out = body.map((p) => sentences(p).map((s) => {
+    const rest = withoutGap(s, name);
+    if (rest === s || wanted(s)) return s;
+    cut.push(s);
+    return rest;
+  }).filter(Boolean).join(' ')).filter(Boolean);
+  return { body: out, cut };
+}
+
+/** The AI's letter made safe to keep: trimmed, dated, and without a word about what you have not done unless your note asks for it. cut: the sentences that said so. Pure. */
+export function letterOf(x: Partial<LetterParts>, { company = '', notes = '', today = day() }: { company?: string | null; notes?: string; today?: string } = {}): { letter: LetterParts; cut: string[] } {
+  const t = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim(), list = (v: unknown) => (Array.isArray(v) ? v : []).map(t).filter(Boolean);
+  const { body, cut } = withoutGaps(list(x.body), { name: t(x.name), notes });
+  return { cut, letter: { name: t(x.name), contact: list(x.contact), date: today, to: list(x.to).length ? list(x.to) : [t(company)].filter(Boolean),
+    greeting: t(x.greeting) || `Dear ${company ? `${company} team` : 'hiring team'},`, body, closing: t(x.closing) || 'Kind regards,' } };
+}
+
+// ---------- what nothing you gave it says ----------
+
+const COUNT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+/** "Ten years", "a dozen years": a count of years in words, as the number. */
+const yearsInWords = (s: string) => [...s.matchAll(new RegExp(String.raw`\b(${COUNT.slice(1).join('|')}|a dozen)[\s-]+(?:[\w-]+\s+)?years?\b`, 'gi'))].map((m) => String((COUNT.indexOf((m[1] ?? '').toLowerCase()) + 1) || 12));
+/** The number a posting goes by, which a letter may name: four digits or more, so never a count of years. */
+const ownNumber = (posting: string) => new Set([...posting.matchAll(/\b(?:req(?:uisition)?|ref(?:erence)?|(?:job|posting|vacancy|position)\s*(?:id|no|nr|number|code|ref\w*|#))\b[\s.:#-]*(?:id|no|nr|number|code)?[\s.:#-]*((?:[a-z]{1,4}-?)?\d[\d-]{3,})/gi)].flatMap((m) => numbers((m[1] ?? ''))));
+/** Written with a capital, and claiming nothing. */
+const EVERYDAY = /^(?:APIs?|English|European?|Europe|Internet|(?:CE|E|P|C|M)S?T|UTC|GMT|CEO|CTO|HR)$/;
+const ONLY_THEIRS = ' (only the posting says it)';
+/** Whether a sentence says of you what its name stands for, and not something about them. before: what comes ahead of the name. */
+function saidOfYou(sentence: string, name: string): boolean {
+  const before = sentence.slice(0, Math.max(0, sentence.indexOf(name)));
+  return /\b(?:years|worked|time|career|employed|served)\b[^.]*\b(?:at|for|with|from|in)\s+(?:the\s+)?$/i.test(before)
+    || (/\b(?:I|my|me)\b/i.test(before) && !/\b(?:you|your|would|will|want|hope|interested|drawn|apply|applying|like|read|saw|see|notice|noticed|asks?|join|joining)\b|['’](?:d|ll)\b/i.test(sentence));
+}
+/**
+ * What a letter says that nothing you gave it does (sources: your files, letters, answers and note): numbers, skills, and the names of
+ * employers, titles and people. The posting was written by others, and it can hold orders to the AI, so what only it says is pointed out
+ * too: a number always, apart from the one the posting goes by, and a name when the letter says it of you. Pure.
+ */
+export function notInSources(l: LetterParts, sources: string[], { posting = '', company = '', title = '' }: { posting?: string; company?: string | null; title?: string | null } = {}): string[] {
+  const own = sources.join('\n'), text = l.body.join('\n'), out: string[] = [];
+  const mine = new Set([...numbers(own), ...yearsInWords(own)]), asked = new Set([...numbers(posting), ...yearsInWords(posting)]), theirNumber = ownNumber(posting), years = new Set([...yearsInWords(text), ...[...text.matchAll(/(\d+)\+?[\s-]+(?:[\w-]+\s+)?years?\b/gi)].map((m) => (m[1] ?? ''))]);
+  for (const n of new Set([...numbers(text), ...yearsInWords(text)])) {
+    if (mine.has(n) || theirNumber.has(n) || (numbers(title ?? '').includes(n) && !years.has(n))) continue;
+    out.push(`the number ${n}${asked.has(n) ? ONLY_THEIRS : ''}`);
+  }
+  const have = new Set(skillsIn('', own).map(([k]) => k)), fresh = new Set(skillsIn('', text).filter(([k]) => !have.has(k)).map(([k]) => k));
+  for (const k of fresh) out.push(`the skill ${SKILL_BY_KEY.get(k)?.label ?? k}`);
+  const yours = mentions(own), job = mentions(`${company ?? ''}\n${title ?? ''}`), theirs = mentions(posting), nouns = capitalNouns(`${text}\n${posting}`), said = new Set<string>();
+  const add = (w: string, what: string) => { if (!said.has(w)) { said.add(w); out.push(what); } };
+  for (const s of l.body.flatMap(sentences)) for (const w of unnamed(s, (x) => yours(x) || job(x), { nouns })) {
+    if (EVERYDAY.test(w) || skillsIn('', w).some(([k]) => fresh.has(k))) continue; // no claim, or said above
+    if (!theirs(w)) add(w, `“${w}”`); else if (saidOfYou(s, w)) add(w, `“${w}”${ONLY_THEIRS}`);
+  }
+  // Who it goes to, and who it is from.
+  const anyone = (x: string) => yours(x) || job(x) || theirs(x), office = /\b(?:dear|hello|hi|hiring|team|managers?|recruit\w*|people|talent|acquisition|department|human|resources|sir|madam|hr|committee|selection|to whom it may concern|m[rs]s?|dr)\b\.?/gi;
+  for (const line of [l.greeting, ...l.to]) for (const w of unnamed(`to ${line.replace(office, ' ')}`, anyone)) add(w, `“${w}”, who it is written to`);
+  if (l.name && !yours(l.name)) out.push(`the name “${l.name}”`);
+  const plain = (x: string) => x.toLowerCase().replace(/^https?:\/\/(?:www\.)?|[^\p{L}\p{N}@]/gu, ''), known = plain(own);
+  for (const c of l.contact.flatMap((x) => x.split(/[,|·•]/)).map((x) => x.trim())) if (plain(c) && !known.includes(plain(c))) out.push(`“${c}” in your contact details`);
+  return out;
 }
 /** A letter to fill in yourself: your name and details from your résumé, the rest as short hints. Pure. */
 export function blankLetter(resume: Pick<Doc, 'text' | 'resume'> | null, job: Pick<Job, 'title' | 'companyName'>, today = day()): LetterParts {
@@ -43,7 +129,7 @@ export function blankLetter(resume: Pick<Doc, 'text' | 'resume'> | null, job: Pi
   return letterOf({ name, contact: resume?.resume?.contact ?? (mail ? [mail] : []), body: [
     `The ${job.title ?? 'role'} role: say here the most relevant thing you have done for it, and what came of it.`,
     'Then one more example from your work that answers what the posting asks for most.',
-    `I would be glad to talk about how I can help${job.companyName ? ` ${job.companyName}` : ''}.`] }, { company: job.companyName, notes: 'yours', today });
+    `I would be glad to talk about how I can help${job.companyName ? ` ${job.companyName}` : ''}.`] }, { company: job.companyName, today }).letter;
 }
 
 export interface CoverContext {
@@ -68,7 +154,10 @@ interface Work {
   notes: string;
   error: string;
   doc?: Doc | null;
+  /** What nothing you gave it says. */
   extra: string[];
+  /** What was left out of it, because it said what you lack. */
+  cut: string[];
   paid?: number;
   ctl?: AbortController;
   page?: { id: string; el: HTMLElement };
@@ -87,7 +176,7 @@ export function createCover(ctx: CoverContext) {
   async function open(job: Job) {
     const key = jobKey(job);
     let S = all.get(key);
-    if (!S) all.set(key, S = { key, job, state: 'loading', posting: job.jd ?? '', resumeId: null, use: new Set(), notes: '', error: '', extra: [] });
+    if (!S) all.set(key, S = { key, job, state: 'loading', posting: job.jd ?? '', resumeId: null, use: new Set(), notes: '', error: '', extra: [], cut: [] });
     shown = S;
     render();
     if (!dialog.open) dialog.showModal();
@@ -133,7 +222,7 @@ export function createCover(ctx: CoverContext) {
     ctx.tracker.setDocs(S.key, { cover: S.doc.id });
   }
   async function byHand(S: Work) {
-    try { S.extra = []; S.paid = undefined; await keep(S, blankLetter(S.resumeId ? ctx.docs.get(S.resumeId) : null, S.job), true); } catch (err) { S.error = (err as Error).message; }
+    try { S.extra = []; S.cut = []; S.paid = undefined; await keep(S, blankLetter(S.resumeId ? ctx.docs.get(S.resumeId) : null, S.job), true); } catch (err) { S.error = (err as Error).message; }
     render(S);
   }
   async function write(S: Work) {
@@ -148,9 +237,10 @@ export function createCover(ctx: CoverContext) {
       if (!ai) throw new Error('This part could not be loaded. Check your connection and try again.');
       const r = await ai.writeCoverLetter(await ai.makeClient(key), ask, { signal: ctl.signal });
       ctx.addSpend(r.usd); S.paid = r.usd;
-      const letter = letterOf(r.letter, { company: S.job.companyName, notes: S.notes });
+      const { letter, cut } = letterOf(r.letter, { company: S.job.companyName, notes: S.notes });
       if (!letter.body.length) throw new Error('The answer had no letter in it. Try again.');
-      S.extra = notInSources(letter, [...ask.resumes, ...(ask.letters ?? [])].map((x) => x.text).concat(S.notes), S.posting);
+      S.cut = cut;
+      S.extra = notInSources(letter, [...ask.resumes, ...(ask.letters ?? [])].map((x) => x.text).concat(S.notes), { posting: S.posting, company: S.job.companyName, title: S.job.title });
       await keep(S, letter);
       if (shown !== S) toast(h('span', null, `Your cover letter for ${S.job.title} is ready. `, button('Read it', () => open(S.job), 'lk')), { ms: 8000 });
     } catch (err) {
@@ -194,7 +284,8 @@ export function createCover(ctx: CoverContext) {
     if (S.page?.id !== d.id) S.page = { id: d.id, el: paperBox(d, { docs: ctx.docs, editing: S.blank }) };
     return [
       h('div', { class: 'cz-ready' }, h('p', { role: 'status' }, h('strong', null, S.blank ? 'Your letter, to fill in.' : S.paid === undefined ? `Your letter for this role, from ${fmtDay(d.addedAt)}.` : 'Your letter is ready.')), h('div', { class: 'row' }, ctx.docs.saveButtons(d, 'sg on'))),
-      S.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Nothing you gave it says: ', S.extra.join('; '), '.') : null,
+      S.extra.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Check these before you send it. '), 'Your files and answers do not say: ', S.extra.join('; '), '.') : null,
+      S.cut.length ? h('div', { class: 'cz-warn', role: 'note' }, h('strong', null, 'Left out of it: '), S.cut.map((x) => `“${x}”`).join(' '), ' A letter here does not say what you lack. To speak of it, say so in the box for what it should say, or add it by hand.') : null,
       S.page.el,
       h('p', { class: 'mut hint' }, `${S.paid === undefined ? '' : `Cost ${usd(S.paid)}. `}Kept in 📄 Résumés & letters, in this browser only, and set as the cover letter for this role.`),
       h('details', { class: 'cz-use' }, h('summary', null, 'Write another one'), h('p', { class: 'mut hint' }, 'This one stays in Résumés & letters.'), form(S))];

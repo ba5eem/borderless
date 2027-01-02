@@ -241,7 +241,8 @@ journey('a cover letter: in your way of writing, changed by hand, saved with the
   assert.deepEqual([sent.resumes[0].name, sent.letters[0].name, sent.company], ['General', 'Letter to Initech', 'Globex']);
   const p = d.locator('.paper');
   assert.match(await p.innerText(), /Dear Globex team,/); assert.doesNotMatch(await p.innerText(), /do not have experience/);
-  await d.getByText(/Nothing you gave it says: the number 70/).waitFor();
+  await d.getByText(/Your files and answers do not say: the number 70/).waitFor();
+  await d.getByText(/Left out of it: “I do not have experience with Kubernetes\.”/).waitFor();
   await d.getByRole('button', { name: 'Edit by hand' }).click();
   await d.getByRole('textbox', { name: 'Paragraph' }).nth(1).fill('I would like to talk.');
   if (shots) await page.screenshot({ path: path.join(shots, 'cover.png') });
