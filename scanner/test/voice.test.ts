@@ -1,7 +1,7 @@
 // What people say, as commands (web/voice.ts, #447).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchNames, needsYes, numberOf, parseCommand } from '../../web/voice.ts';
+import { jobAction, keepNumbers, matchNames, needsYes, numberOf, parseCommand } from '../../web/voice.ts';
 
 test('numbers, as digits and as words', () => {
   for (const [said, n] of [['12', 12], ['twelve', 12], ['twenty one', 21], ['Twenty-one', 21], ['one hundred and four', 104], ['two hundred thirty', 230], ['zero', 0]] as const) assert.equal(numberOf(said), n, said);
@@ -19,7 +19,7 @@ test('the other commands', () => {
   assert.deepEqual(parseCommand('panel down'), { kind: 'scroll', to: 'down', where: 'panel' });
   assert.deepEqual(parseCommand('scroll to the top'), { kind: 'scroll', to: 'top', where: null });
   assert.deepEqual(parseCommand('Type: remote support, please.'), { kind: 'type', text: 'remote support, please.' });
-  for (const [said, kind] of [['Close.', 'close'], ['Go back', 'back'], ['Stop.', 'stop'], ['What can I say?', 'help'], ['Yes.', 'yes'], ['No', 'no'], ['done', 'done'], ['hide numbers', 'numbers']]) assert.equal(parseCommand(said)?.kind, kind, said);
+  for (const [said, kind] of [['Close.', 'close'], ['Go back', 'back'], ['Stop.', 'stop'], ['What can I say?', 'help'], ['Yes.', 'yes'], ['No', 'no'], ['done', 'done'], ['Show available commands.', 'help'], ['Show commands', 'help']]) assert.equal(parseCommand(said)?.kind, kind, said);
   assert.equal(parseCommand(' … '), null);
 });
 
@@ -40,6 +40,49 @@ test('names: the same words first, then names that start with them, then names t
 });
 
 test('what takes something away or sends it on is asked about first', () => {
-  for (const n of ['Erase everything', '✕ Clear 2 filters', 'Delete', 'I sent it', 'Looks right: fill the form for me', 'Sign out']) assert.equal(needsYes(n), true, n);
+  for (const n of ['Erase everything', '✕ Clear 2 filters', 'Delete', 'I sent it', 'Looks right: fill the form for me', 'Sign out', 'Send report', 'Submit application', 'Yes, sent']) assert.equal(needsYes(n), true, n);
   for (const n of ['Read', 'Open posting ↗', '⚡ Quick apply', 'Profile', '☆ Save']) assert.equal(needsYes(n), false, n);
+});
+
+test('a job by its number, alone or with what to do with it (#500)', () => {
+  for (const said of ['job 2', 'Job two.', 'select job 2', 'go to job number 2', 'Show actions for job 2', 'job to', 'role 2']) assert.deepEqual(parseCommand(said), { kind: 'job', n: 2, words: '' }, said);
+  for (const [said, words, n] of [
+    ['Open job 2', 'open', 2], ['Save job 3.', 'save', 3], ['Read job one', 'read', 1], ['Quick apply to job 2', 'quick apply', 2], ['Check requirements for job 3', 'check requirements', 3],
+    ['customize job twenty one', 'customize', 21], ['please save the job 4', 'save', 4], ['save job for', 'save', 4], ['mark job 3 as applied', 'mark applied', 3], ['job 3 save', 'save', 3],
+  ] as const) assert.deepEqual(parseCommand(said), { kind: 'job', n, words }, said);
+  // Words that only look like it stay names.
+  for (const said of ['job boards', 'new jobs', 'job']) assert.equal(parseCommand(said)?.kind, 'name', said);
+});
+
+test('numbers and actions are shown and hidden by saying so, not only flipped (#500)', () => {
+  assert.deepEqual(parseCommand('numbers'), { kind: 'numbers', show: null });
+  assert.deepEqual(parseCommand('Show numbers.'), { kind: 'numbers', show: true });
+  assert.deepEqual(parseCommand('hide numbers'), { kind: 'numbers', show: false });
+  assert.deepEqual(parseCommand('Show actions'), { kind: 'actions', show: true });
+  assert.deepEqual(parseCommand('hide actions'), { kind: 'actions', show: false });
+});
+
+test('what was asked for a job, among the buttons it has (#500)', () => {
+  const names = ['Backend Engineer', 'Open posting ↗', '⚡ Quick apply', 'Read', '☆ Save', '⏱ Prep', 'Customize résumé', 'Mark applied', '⚑ Report'];
+  for (const [words, hit] of [['open', 1], ['quick apply', 2], ['apply', 2], ['read', 3], ['check requirements', 3], ['save', 4], ['prep', 5], ['customize', 6], ['customise', 6], ['mark applied', 7], ['report', 8]] as const) assert.deepEqual(jobAction(names, words), [hit], words);
+  assert.deepEqual(jobAction(names, 'fly'), []);
+  // No link to the employer's page: open reads it here. One that is saved is not unsaved by “save”.
+  assert.deepEqual(jobAction(['No link', 'Read'], 'open'), [1]);
+  assert.deepEqual(jobAction(['★ Saved'], 'save'), []);
+});
+
+test('a number stays with what it was given to (#500)', () => {
+  const first = keepNumbers(new Map(), ['a', 'b', 'c']);
+  assert.deepEqual([...first], [['a', 1], ['b', 2], ['c', 3]]);
+  // Scrolled: what is still there keeps its number, what is new goes on counting, and what comes back has its old one.
+  const then = keepNumbers(first, ['b', 'c', 'd']);
+  assert.deepEqual(['b', 'c', 'd'].map((k) => then.get(k)), [2, 3, 4]);
+  assert.equal(keepNumbers(then, ['a', 'b']).get('a'), 1);
+  // One gone from the middle moves nobody.
+  assert.equal(keepNumbers(first, ['a', 'c']).get('c'), 3);
+  // While the list is being drawn there is nothing, and that forgets nothing.
+  assert.equal(keepNumbers(keepNumbers(first, []), ['c']).get('c'), 3);
+  // Another list starts at one, and so does one that has counted past the limit.
+  assert.deepEqual([...keepNumbers(first, ['x', 'y'])], [['x', 1], ['y', 2]]);
+  assert.deepEqual([...keepNumbers(first, ['c', 'd'], 3)], [['c', 1], ['d', 2]]);
 });

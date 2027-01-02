@@ -434,3 +434,6 @@ h1 .startup-mk svg { width: 19px; height: 19px; }
 /* Filters by what applying asks (#501). */
 .fmore > summary { cursor: pointer; min-height: 44px; line-height: 44px; font-size: 13px; color: var(--fg2); } .ef-dot { margin-right: 3px; }
 .ef-m > summary, .ef-w > summary { min-height: 44px; } .ef-w > summary { line-height: 44px; } .ef-role > summary { min-height: 36px; line-height: 36px; }
+/* Hands-free (#500): a gutter for each job's number, and room beside a button for its own; as in app.css. */
+:host([data-hands]) :is([data-job], .job, .match, .arow-app) { padding-left: 36px; }
+[data-hf-room] { margin-left: 32px !important; } :is(input, textarea, select)[data-hf-room] { max-width: calc(100% - 32px) !important; }
