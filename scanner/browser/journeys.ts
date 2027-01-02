@@ -4473,6 +4473,17 @@ journey('Refine with AI: the words go in to read and change, can be put back, an
   await file.click();
   await until(() => fx.filed.length === n + 2, 'filed as written');
   assert.equal(fx.filed[n + 1].title, 'Another thing');
+  // Without a title there is nothing to file it under: it asks for one, and then files without another try (#525).
+  await page.keyboard.press('Alt+Shift+KeyI');
+  await body.fill('no title yet'); await file.click();
+  await d.getByText(/Claude could not refine it: .*Write a title yourself, then file it\./).waitFor();
+  await until(() => title.evaluate((e) => e === document.activeElement), 'on the title');
+  await file.click();
+  assert.equal(await title.evaluate((e) => (e as HTMLInputElement).validity.valueMissing), true);
+  assert.equal(fx.filed.length, n + 2, 'nothing sent without one');
+  await title.fill('My own title'); await file.click();
+  await until(() => fx.filed.length === n + 3, 'filed with the title');
+  assert.equal(fx.filed[n + 2].title, 'My own title');
   problems.errors = problems.errors.filter((e) => !/status of 400/.test(e)); // the failure made above
   clean(problems);
 });
