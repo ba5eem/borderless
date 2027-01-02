@@ -2,6 +2,7 @@
 // scan (/api/pulse, the same payload the app uses). Nothing else is fetched. When the API cannot
 // be reached, or has too little history to draw, the page keeps the screenshot it shipped with.
 
+import { liftTitles, tipsOn } from './tips.ts';
 import type { Pulse } from './types.ts';
 
 const ROWS = 14;
@@ -78,6 +79,7 @@ async function main() {
     const P = await r.json();
     if (!Array.isArray(P?.companies) || !Array.isArray(P?.months)) return;
     drawMatrix(P);
+    liftTitles(document, () => !tipsOn()); // off in Preferences is off here too (#565)
     drawDepts(P);
   } catch { /* offline or no API: the screenshot stays */ }
 }

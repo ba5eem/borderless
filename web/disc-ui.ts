@@ -31,13 +31,13 @@ export const dimTip = (r: DiscResult, d: Dim): string => [
   r.dims[d].lines ? `From ${lines(r.dims[d].lines)}, ${SURE[r.dims[d].confidence]}. Its traits, from 0 to 100:` : 'No line speaks of it.',
   ...(r.dims[d].lines ? TRAIT_KEYS.filter((t) => TRAITS[t][0] === d).map((t) => `${TRAITS[t][1]}: ${r.traits[t].lines ? `${r.traits[t].score}, ${lines(r.traits[t].lines)}` : 'not enough evidence'}`) : []),
 ].join('\n');
-/** One bar for the four, for a list. Each part says more when pointed at; the keyboard gets all four at once. */
+/** One bar for the four, for a list. Each part says more when pointed at or clicked; the keyboard gets all four at once. */
 const stack = (r: DiscResult) => { const of = r.shares; return of
-  ? h('span', { class: 'dx-stack', role: 'img', tabindex: '0', 'data-tip-always': '', 'aria-label': DIM_KEYS.map((d) => `${DIMS[d]} ${of[d]}%`).join(', '), title: DIM_KEYS.map((d) => dimTip(r, d).split('\n').slice(0, 2).join('\n')).join('\n\n') },
-    DIM_KEYS.filter((d) => of[d]).map((d) => h('i', { class: d, title: dimTip(r, d), 'data-tip-always': '', style: { width: `${of[d]}%` } }, of[d] >= 14 ? `${d} ${of[d]}` : '')))
+  ? h('span', { class: 'dx-stack', role: 'img', tabindex: '0', 'data-tip-ask': '', 'aria-label': DIM_KEYS.map((d) => `${DIMS[d]} ${of[d]}%`).join(', '), title: DIM_KEYS.map((d) => dimTip(r, d).split('\n').slice(0, 2).join('\n')).join('\n\n') },
+    DIM_KEYS.filter((d) => of[d]).map((d) => h('i', { class: d, title: dimTip(r, d), 'data-tip-ask': '', style: { width: `${of[d]}%` } }, of[d] >= 14 ? `${d} ${of[d]}` : '')))
   : h('span', { class: 'mut' }, 'Not enough evidence for percentages'); };
 /** The four, each with its share and what is behind it. */
-const bars = (r: DiscResult) => h('ul', { class: 'dx-bars' }, DIM_KEYS.map((d) => h('li', { title: dimTip(r, d), 'data-tip-always': '' }, letter(d), h('div', null,
+const bars = (r: DiscResult) => h('ul', { class: 'dx-bars' }, DIM_KEYS.map((d) => h('li', { title: dimTip(r, d), 'data-tip-ask': '' }, letter(d), h('div', null,
   h('div', { class: 'dx-n' }, h('strong', null, DIMS[d]), h('span', { class: 'm' }, r.shares ? `${r.shares[d]}%` : '–')),
   h('span', { class: 'dx-bar' }, h('i', { class: d, style: { width: `${r.shares?.[d] ?? 0}%` } })),
   h('p', { class: 'mut' }, `${DIM_ABOUT[d]} · ${r.dims[d].lines ? `${lines(r.dims[d].lines)}, ${SURE[r.dims[d].confidence]}` : 'nothing found'}`)))));

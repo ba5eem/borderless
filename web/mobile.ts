@@ -41,6 +41,7 @@ import { SORTS as LIST_SORTS } from './listing.ts';
 import { startDrawing, useShell } from './shell.ts';
 import { startupEl, startupLine, STARTUP_LABEL } from './startup.ts';
 import { summaryControl } from './summary.ts';
+import { liftTitles, tipsOn } from './tips.ts';
 import type { AppState, Company, DetailPosting, Filters, Job, JobFacts, OpenRole, PlacedJob, Profile } from './types.ts';
 import type { Area, Handoff } from './nav.ts';
 import type { Boot, Services } from './services.ts';
@@ -774,6 +775,8 @@ async function startMobile(app: HTMLElement, parts: Services, hand: Handoff | nu
   const opensOn = hand?.view ?? hand?.area ?? (location.hash.slice(1) || landing.start() || 'discover'), first = opensOn === 'opportunities' && !hand ? U.opp : opensOn === 'intelligence' && !hand ? U.intel : opensOn;
   await Promise.all([cssReady, parts.ready(first), first === 'matches' ? inTime(matches.load()) : null]);
   root.append(shell, tabbar, profEl, scrim, sheet);
+  // A mouse in a narrow window: with hover tips off the browser's own tooltips stay away too (#565).
+  for (const r of [document, root]) liftTitles(r, () => !tipsOn());
   // The browser's own bar has the colour of the theme too (#528).
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) meta.content = getComputedStyle(hostEl).getPropertyValue('--status').trim() || getComputedStyle(hostEl).getPropertyValue('--bg').trim();

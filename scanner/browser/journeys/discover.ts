@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { RETURNING } from '../harness.ts';
-import { fx, app, clean, shots, journey, until, pick, aside, watchBtn, preferences, limitedNote, accessible, kvOf, usable, atRest } from '../journey.ts';
+import { fx, app, clean, shots, journey, until, more, lull, pick, aside, watchBtn, preferences, limitedNote, accessible, kvOf, usable, atRest } from '../journey.ts';
 import type { Box, Locator, Page } from '../harness.ts';
 
 const whereCtl = (page: Page) => aside(page).locator('.where-ctl');
@@ -579,5 +579,101 @@ journey('sorting by an estimate does not count every role again for each company
   await sort.selectOption('worth');
   const looked = await page.evaluate(() => (window as unknown as { looked: number }).looked);
   assert.ok(looked < 1000, `${looked} looks at a role's score for two sorts of 11 companies`);
+  clean(problems);
+});
+
+/** What the browser would show by itself where the pointer is: the nearest title, in the phone's shadow root and in a drawing too. */
+const nativeTitle = (page: Page, x: number, y: number) => page.evaluate(([x, y]) => {
+  let at = document.elementFromPoint(x, y);
+  while (at?.shadowRoot?.elementFromPoint(x, y) && at.shadowRoot.elementFromPoint(x, y) !== at) at = at.shadowRoot.elementFromPoint(x, y);
+  for (let el: Element | null = at; el; el = el.parentElement ?? ((el.getRootNode() as ShadowRoot).host ?? null)) {
+    const drawn = el instanceof SVGElement ? [...el.children].find((c) => c.localName === 'title')?.textContent : null;
+    if (el.getAttribute('title') || drawn) return el.getAttribute('title') || drawn;
+  }
+  return null;
+}, [x, y]);
+const middle = async (l: Locator) => { await l.scrollIntoViewIfNeeded(); const b = await l.boundingBox() as Box; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+
+journey('hover tips: on, a tip waits until the pointer rests; off, nothing pops up by itself, a click on a month says it (#565)', async () => {
+  const { page, context, problems } = await app({ kv: RETURNING });
+  const tip = page.locator('#tip'), row = page.locator('tr[data-co="globex"]'), square = row.locator('td.mc').nth(10), size = row.locator('td').nth(1);
+  await row.waitFor();
+  await atRest(page);
+  // On: crossing things shows nothing, resting does, and the browser's own never comes: not that of the row around it either.
+  await row.evaluate((el) => { el.title = 'The row'; });
+  const at = await middle(square);
+  for (let i = 0; i < 8; i++) { await page.mouse.move(at[0] - 200 + i * 25, at[1]); await lull(40, 'the pointer crosses the row'); assert.equal(await tip.isVisible(), false, 'nothing while crossing'); }
+  await page.mouse.move(...at);
+  await tip.filter({ hasText: /roles? posted/ }).waitFor();
+  assert.equal(await nativeTitle(page, ...at), null);
+  await page.mouse.move(5, 5);
+  await tip.waitFor({ state: 'hidden' });
+  assert.match(await square.getAttribute('title') ?? '', /roles? posted/, 'given back for screen readers');
+
+  const d = await preferences(page);
+  const box = d.getByRole('checkbox', { name: /^Show explanations/ });
+  await box.click();
+  await d.getByRole('button', { name: 'Close' }).click();
+  /** Rests on it longer than any tip takes, ours or the browser's. */
+  const quiet = async (l: Locator, what: string, p = page) => {
+    const xy = await middle(l);
+    await p.mouse.move(xy[0] - 1, xy[1]); await p.mouse.move(...xy);
+    assert.equal(await nativeTitle(p, ...xy), null, `${what}: at once`);
+    await lull(800, 'a tip comes after half a second');
+    assert.equal(await p.locator('#tip').isVisible().catch(() => false), false, `${what}: ours`);
+    assert.equal(await nativeTitle(p, ...xy), null, `${what}: the browser's`);
+    return xy;
+  };
+  await quiet(square, 'a month');
+  await quiet(size, 'a cell in a row with a title');
+  await page.locator('.growth').evaluate((el) => { el.insertAdjacentHTML('beforeend', '<svg width="20" height="16"><rect width="20" height="16"><title>Dec 1: 2 companies</title></rect></svg>'); });
+  await quiet(page.locator('.growth rect'), 'a part of a drawing');
+  await quiet(page.locator('.nav .sg').first(), 'a button');
+  // Scrolling, Escape and a redraw under the pointer do not bring it back.
+  const xy = await quiet(size, 'again');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => dispatchEvent(new Event('resize')));
+  assert.equal(await nativeTitle(page, ...xy), null, 'after Escape and a resize');
+  await size.evaluate((el) => { el.title = 'Set anew'; });
+  await until(async () => await nativeTitle(page, ...xy) === null, 'a title given meanwhile');
+  // A click is asking: the company opens as before, and the square says what it is, drawn anew or not.
+  const there = await middle(square);
+  await page.mouse.move(...there); await page.mouse.click(...there);
+  await tip.filter({ hasText: /roles? posted/ }).waitFor();
+  await aside(page).getByRole('heading', { name: 'Globex Anywhere' }).waitFor();
+  await until(async () => await nativeTitle(page, ...there) === null, 'no title under the pointer after the redraw');
+  await page.mouse.move(5, 5);
+  await tip.waitFor({ state: 'hidden' });
+  // In a dialog, and in another tab, where it can be put on again.
+  await more(page).click();
+  await page.getByRole('button', { name: '⚙ Preferences', exact: true }).click();
+  await d.evaluate((el) => { el.querySelector('h2')!.title = 'In a dialog'; });
+  await quiet(d.locator('h2'), 'in a dialog');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other.locator('tr[data-co="globex"]').waitFor();
+  await atRest(other);
+  await quiet(other.locator('tr[data-co="globex"] td.mc').nth(10), 'another tab', other);
+  await box.check();
+  await other.mouse.move(5, 5);
+  await other.mouse.move(...await middle(other.locator('tr[data-co="globex"] td.mc').nth(10)));
+  await other.locator('#tip').filter({ hasText: /roles? posted/ }).waitFor();
+  clean(problems);
+});
+
+journey('hover tips: off is off in a narrow window too (#565)', async () => {
+  const { page, problems } = await app({ kv: RETURNING, width: 390, height: 844 });
+  const op = page.locator('.mxctl button[title]').first();
+  await op.waitFor();
+  await atRest(page);
+  const xy = await middle(op);
+  await page.mouse.move(...xy);
+  assert.ok(await nativeTitle(page, ...xy), 'on: the browser shows it');
+  await page.mouse.move(5, 400);
+  await page.evaluate(() => localStorage.setItem('borderless.tips', 'off'));
+  await page.mouse.move(...xy);
+  assert.equal(await nativeTitle(page, ...xy), null);
+  await page.mouse.move(5, 400);
+  await until(async () => await op.count() === 1, 'its title back once the pointer left');
   clean(problems);
 });

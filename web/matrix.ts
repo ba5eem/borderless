@@ -29,7 +29,6 @@ export function freshness(c: Company) {
 export const pips = (on: number, n: number, cls = '') => Array.from({ length: n }, (_, i) => h('span', { class: `pp ${cls} ${i < on ? 'on' : ''}` }));
 
 const RAMP_TEXT = ['0', '1', '2', '3–4', '5–8', '9–16', '17–32', '33–64', '65+'];
-// The month squares (.mc) keep their hover text even with hover tips off (tips.ts, #263).
 /** How hard it is to apply there, or the estimate you sort by (#501). */
 function effortCell(c: Company) {
   const x = effort.cell(c, S.sort);
@@ -79,9 +78,9 @@ export function matrix(list: Company[]) {
     list.length ? null : h('p', { class: 'empty' }, 'No companies match. ', activeFilters().length ? h('button', { class: 'lk', type: 'button', onclick: () => set({ ...FILTERS, lim: 60 }) }, 'Clear all filters') : null),
     h('div', { class: 'mfoot' },
       list.length > S.lim ? h('button', { class: 'sg', onclick: () => set({ lim: S.lim + 60 }) }, `Show 60 more of ${list.length - S.lim}`) : null,
-      h('span', { class: 'ramp', title: 'Roles posted in the month' }, 'Roles posted per month: ', RAMP_TEXT.map((t, i) => h('i', { class: 'r' + i, title: t })), ' 0 → 65+'),
+      h('span', { class: 'ramp', title: 'Roles posted in the month' }, 'Roles posted per month (point at a square or click it for its number): ', RAMP_TEXT.map((t, i) => h('i', { class: 'r' + i, title: t })), ' 0 → 65+'),
       h('span', { class: 'ramp', title: 'Companies without a readable job board: the months are not known' }, h('i', { class: 'hc unk' }), ' unknown (no readable job board)'),
-      h('span', null, 'Grey row: open roles, but none to list for you with your Where choice. Point at it to see why.'),
+      h('span', null, 'Grey row: open roles, but none to list for you with your Where choice. Point at it, or open it, to see why.'),
       h('span', null, `Months before ${monLabel(tm)} count only roles still open when tracking began.`)),
   ];
 }
