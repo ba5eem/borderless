@@ -20,6 +20,7 @@
 //      which provider found an employer are not sent.
 
 import { h, usd, fmtDay, num } from '../dom.ts';
+import { hold } from '../build.ts';
 import * as store from '../store.ts';
 import { keep } from '../keeper.ts';
 import * as vault from '../vault.ts';
@@ -456,6 +457,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
     if (pre && pl.run.length) { ask = { only, high: pl.high, low: pl.low, spent: base, reason: base >= R.dailyCap ? pre.reason : `This run could pass your daily limit of ${usd(R.dailyCap)}` }; preview = false; note = ''; releaseLock(lock); render(); return; }
     ask = null;
     running = true; cancel = false; note = 'Getting run tickets…'; render(); button.classList.add('busy');
+    const letGo = hold();
     const totals: RunTotals = { found: 0, kept: 0, fresh: 0, usd: 0, drops: {}, providers: [], errors: [] };
     const pending = new Map<string, RunTicket>(); // runId → ticket not yet started: given back if the run ends early
     const startKeys = new Map(providers.map((p) => [p.id, sealedAs(p.id)])), startTab = new Map(providers.map((p) => [p.id, tab.get(tokenSlot(p.id))]));
@@ -581,7 +583,7 @@ export function createResearch({ getKey, profile, newJobs, onSpend = () => {}, o
       // Tickets never started go back, so their slots stay free for a real attempt (#164).
       await Promise.all([...pending.values()].map((t) => release(t, stopped ? 'signed out' : cancel ? 'stopped' : 'run ended early')));
       for (const x of progress) if (x.state === 'waiting' || x.state === 'searching') Object.assign(x, { state: 'skipped', note: 'not contacted' });
-      running = false; cancel = false; releaseLock(lock); button.classList.remove('busy');
+      running = false; cancel = false; releaseLock(lock); letGo(); button.classList.remove('busy');
       await Promise.all([loadProviders(), loadRuns()]); render();
     }
   }

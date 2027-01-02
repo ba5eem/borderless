@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { webBuild } from '../src/server.ts';
-import { repeat, safeToReload } from '../../web/build.ts';
+import { hold, repeat, safeToReload } from '../../web/build.ts';
 
 test('the build id changes with any script, stylesheet or page in web/, and only with those', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-build-'));
@@ -37,6 +37,25 @@ test('a reload waits while a dialog is open or a field is being typed in', () =>
   assert.equal(safeToReload(doc(false, 'TEXTAREA')), false);
   assert.equal(safeToReload(doc(false, 'DIV', true)), false);
   assert.equal(safeToReload(doc(false, 'BUTTON')), true);
+});
+
+test('a reload waits for what the phone layout has open or typed in, for the tour, a pick and Baby mode, and for an AI at work (#544)', () => {
+  interface Here { open?: string; sheet?: boolean; inner?: string }
+  const doc = ({ open = '', sheet = false, inner }: Here) => ({
+    querySelector: (sel: string) => (sel === '.mb-host' ? { shadowRoot: { querySelector: () => (sheet ? {} : null) } } : open && sel.includes(open) ? {} : null),
+    activeElement: inner ? { tagName: 'DIV', shadowRoot: { activeElement: { tagName: inner, id: 'field' } } } : null,
+  }) as unknown as Document;
+  assert.equal(safeToReload(doc({})), true);
+  assert.equal(safeToReload(doc({ sheet: true })), false, 'a sheet');
+  assert.equal(safeToReload(doc({ inner: 'TEXTAREA' })), false, 'a field in the shadow root');
+  assert.equal(safeToReload(doc({ inner: 'TEXTAREA' }), (el) => el.id === 'field'), true, 'a field that goes along');
+  assert.equal(safeToReload(doc({ inner: 'BUTTON' })), true);
+  for (const open of ['.tour:not([hidden])', '.picker', '.hf']) assert.equal(safeToReload(doc({ open })), false, open);
+  const one = hold(), two = hold();
+  one(); one();
+  assert.equal(safeToReload(doc({})), false, 'one is still at work');
+  two();
+  assert.equal(safeToReload(doc({})), true);
 });
 
 test('open tabs do not ask the server in step: each wait is up to a fifth shorter or longer (#347)', (t) => {

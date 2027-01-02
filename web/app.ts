@@ -12,7 +12,7 @@ import { flagEl } from './flags.ts';
 import { startupEl, startupLine, STARTUP_LABEL, STARTUP_TIP } from './startup.ts';
 import { h, safeUrl, ext, host, fmtDay } from './dom.ts';
 import { VERSION, RELEASED } from './version.js';
-import { watchBuild } from './build.ts';
+import { safeToReload, watchBuild } from './build.ts';
 import { currentId, mergeMine } from './merged.ts';
 import { fetchPulse, keptPulse, markDrawn } from './pulse.ts';
 import { usLine, ABROAD_LABEL, ABROAD_TIP } from './uscitizen.ts';
@@ -54,6 +54,7 @@ import { createSetup, startingWatch } from './setup.ts';
 import { createPrefs } from './prefs.ts';
 import { createLanding } from './landing.ts';
 import { createHelpMode } from './helpmode.ts';
+import { modes } from './modes.ts';
 import { createIssueForm, toast } from './issue.ts';
 import { setReportsAllowed } from './report.ts';
 import { createSearches } from './searches.ts';
@@ -833,8 +834,10 @@ const landing = createLanding({ kind: 'desktop', label: viewName, valid: (v) => 
 // "How is this worked out?" (#175): ? then click any chart.
 const helpMode = createHelpMode({ view: () => (mobile ? mobile.view() : S.view), roots: () => (mobile ? [mobile.root] : []), guide: () => setup?.openHelp() });
 // Baby mode (#447): say a number or a name instead of pressing. Loaded when it is first turned on.
-let hands: Promise<HandsFree> | null = null;
-const babyMode = (on?: boolean) => { (hands ??= import('./handsfree.ts').then((m) => m.createHandsFree({ roots: () => (mobile ? [mobile.root] : []) }))).then((x) => x.toggle(on)).catch((err) => { hands = null; console.warn('Baby mode:', err); toast('Baby mode could not be loaded. Check your connection and try again.', { ms: 6000 }); }); };
+let hands: Promise<HandsFree> | null = null, handsNow: HandsFree | null = null, babyBack: Handoff['baby'];
+const babyMode = (on?: boolean, { listen = false } = {}) => { (hands ??= import('./handsfree.ts').then((m) => m.createHandsFree({ roots: () => (mobile ? [mobile.root] : []) }))).then((x) => { handsNow = x; x.toggle(on); if (listen) x.listen(); }).catch((err) => { hands = null; console.warn('Baby mode:', err); toast('Baby mode could not be loaded. Check your connection and try again.', { ms: 6000 }); }); };
+/** At the start: when you set it so, or when it was on before the page loaded itself again (#544). */
+const startBaby = () => { if (startsInBabyMode() || babyBack) babyMode(true, { listen: babyBack === 'listening' }); };
 // Before the box for what you say, which keeps its keys to itself.
 document.addEventListener('keydown', (e) => { if (!isBabyShortcut(e) || e.repeat) return; e.preventDefault(); e.stopPropagation(); babyMode(); }, true);
 const prefs = createPrefs({ profile: () => ai?.profile, update: (p) => ai!.updateProfile(p), startField: () => landing.field(START_PAGES) });
@@ -897,7 +900,7 @@ let nudge: Nudge | null = null;
 /** After the page is up: nothing here is needed to show it. */
 async function startNudge() {
   const [m, insights] = await Promise.all([import('./nudge.ts'), insightsStore()]);
-  nudge = m.createNudge({ insights, tracker, drafts, asking: () => !apps!.banner.hidden, covered: () => !!document.querySelector('dialog[open]') || !!mobile?.root.querySelector('.sheet.open'),
+  nudge = m.createNudge({ insights, tracker, drafts, asking: () => !apps!.banner.hidden, covered: () => !!document.querySelector('dialog[open]') || chat.isOpen || modeOn(),
     choose: () => chooser.open(), stand: (job) => chooser.open(job), work: (job) => work.open(job), saved: () => apps!.open('saved'), settings: openInsights, changed: () => focus!.look() });
   nudge.init();
 }
@@ -969,13 +972,28 @@ let handoff: Handoff | null = null, picked = false, build: ReturnType<typeof wat
 async function flushSaves() {
   await Promise.race([Promise.all([writeMine(), tracker.flush?.()]).catch(() => {}), new Promise((r) => setTimeout(r, LOCAL_MS))]);
 }
+/** Loads the page again with this tab's filters, view and place: in the other layout after a crossing, or onto a new build. */
 async function crossBreakpoint() {
   // A note being typed is in `mine` already; a debounced save would be lost by the reload.
   (document.activeElement as HTMLElement | null)?.blur?.();
   const state = mobile ? mobile.handoff() : desktopHandoff();
-  keepHandoff({ f: Object.fromEntries(KEEP.map((k) => [k, S[k]])), ...state });
+  keepHandoff({ f: Object.fromEntries(KEEP.map((k) => [k, S[k]])), ...state, ...(handsNow?.on() ? { baby: handsNow.listening() ? 'listening' : 'on' } : {}) });
   await flushSaves();
   location.reload();
+}
+// What is under way is not thrown away because the window changed its size (#544): then a bar offers the other layout, and
+// this one stays as long as you like. It waits under an open dialog, so what you do there comes first.
+let phoneHere = false;
+const layoutBar = h('div', { class: 'build-bar', role: 'status', style: { bottom: 'auto', top: '56px' } }, h('span'),
+  h('button', { class: 'jb', type: 'button', onclick: () => { crossBreakpoint(); } }, 'Switch layout'), h('button', { class: 'lk', type: 'button', onclick: () => { layoutBar.remove(); } }, 'Not now'));
+/** A field that loses nothing: the search goes along, and a choice was taken when it was made. */
+const carried = (el: HTMLElement) => el.matches('select, [type=search], header .search, [type=checkbox], [type=radio], [type=range]');
+function breakpointCrossed() {
+  layoutBar.remove();
+  if (MOBILE_Q.matches === phoneHere) return; // back to the width this layout is for
+  if (safeToReload(document, carried) && !layout?.editing) { crossBreakpoint(); return; }
+  layoutBar.firstElementChild!.textContent = `The window is ${phoneHere ? 'wide enough for the full layout' : 'narrow enough for the phone layout'}. Switching loads the page again, which ends what is open or under way.`;
+  document.body.append(layoutBar);
 }
 /** What the desktop was showing: the company only if you opened it, the first row in view. */
 function desktopHandoff() {
@@ -987,6 +1005,7 @@ function desktopHandoff() {
 }
 function restoreFilters() {
   handoff = takeHandoff();
+  babyBack = handoff?.baby;
   // Before areas the handoff was the filters alone.
   const f = handoff?.f ?? handoff;
   Object.assign(S, filtersFrom(f, S, KEEP));
@@ -1045,10 +1064,19 @@ function sharedHiring(id: string, platform: string | null = null) {
     if (mobile) mobile.openIntel('platforms'); else goView('platforms');
   });
 }
-/** When a break must wait (#413): a dialog, the tour or a question is open, the layout is being changed, or you typed just now. */
+/** The tour, explaining a chart, picking parts for an issue, or a sheet of the phone layout is over the page (#545). */
+const modeOn = () => modes.on('tour', 'help', 'pick') || !!mobile?.root.querySelector('.sheet.open');
+/**
+ * In the middle of a conversation in Chat. Chat can be open all day, so it alone does not hold a break back for ever: a
+ * break waits until you have not pressed or typed anything there for a minute.
+ */
+let touchedAt = 0;
+for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { touchedAt = Date.now(); }, { capture: true, passive: true });
+const chatting = () => chat.isOpen && Date.now() - touchedAt < 60_000;
+/** When a break must wait (#413): a dialog, a mode or a question is open, you are in a conversation, the layout is being changed, or you typed just now. */
 let typedAt = 0;
 document.addEventListener('input', (e) => { if (!(e.target instanceof HTMLInputElement && /^(?:checkbox|radio|range)$/.test(e.target.type))) typedAt = Date.now(); }, true);
-const underWay = () => !!document.querySelector('dialog[open]') || !!tour?.open || !!layout?.editing || !!build?.stale || apps?.banner.hidden === false || typing();
+const underWay = () => !!document.querySelector('dialog[open]') || modeOn() || chatting() || !!layout?.editing || !!build?.stale || apps?.banner.hidden === false || typing();
 /** You are writing: nothing may open by itself now and take what you type (#475). */
 const typing = () => Date.now() - typedAt < 20_000;
 /** The first-visit setup, once no one is typing and nothing else is open. */
@@ -1211,11 +1239,12 @@ async function start() {
   restoreFilters();
   // Desktop opens on employer data, in the Discover view you used last (#147).
   S.view = viewFor('discover', loadPrefs());
-  MOBILE_Q.addEventListener('change', () => { crossBreakpoint(); });
+  phoneHere = MOBILE_Q.matches;
+  MOBILE_Q.addEventListener('change', breakpointCrossed);
   // A tab left open across a deploy reloads onto the new code, the same way (build.ts).
   build = watchBuild({ reload: crossBreakpoint });
   document.body.append(build.bar);
-  if (MOBILE_Q.matches) { await startPhone(app); catchUp(); return; }
+  if (phoneHere) { await startPhone(app); catchUp(); return; }
   if (handoff?.view) S.view = handoff.view;
   else if (landing.start() && S.view !== 'compare') S.view = landing.start()!;
   installTips();
@@ -1255,7 +1284,7 @@ async function start() {
   tour = lazyTour(() => ({ S, set, select, companies: () => C, isWatched: (id) => !!mine.watch[id] }));
   setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set, select, startTour: () => tour!.start(), openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
   newJobs = createNewJobs({
-    busy: () => build?.stale || chat.isOpen || tour!.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
+    busy: () => build?.stale || chat.isOpen || modeOn() || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
     typing, companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => { syncApplied(); renderAside(); },
   });
@@ -1270,7 +1299,7 @@ async function start() {
   app.replaceChildren(buildHeader(), noteEl, nav.el, apps.banner, focus.banner, layout.editBar, topEl, h('div', { class: 'body' }, mainEl, layout.splitter, asideEl), footer(), newJobs.dialog, apps.dialog, stats.dialog, focus.dialog, ownerDialogs, ai.dialog, ai.dataDialog, ai.postingDialog, owner.dialog, layout.dialog, themes.dialog, ...personalDialogs());
   drawn = true;
   markDrawn();
-  if (startsInBabyMode()) babyMode(true);
+  startBaby();
   if (beginsInChat) chat.enter({ push: false });
   render();
   restoreView();
@@ -1420,7 +1449,7 @@ async function startPhone(app: HTMLElement) {
   stats = createStats({ tracker, companyName, selectCompany: openCompany, companyOf });
   focus.onChange(goals.draw);
   newJobs = createNewJobs({
-    busy: () => build?.stale || chat.isOpen || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
+    busy: () => build?.stale || chat.isOpen || modeOn() || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
     typing, companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
     openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => { syncApplied(); mobile?.update(); },
   });
@@ -1441,7 +1470,7 @@ async function startPhone(app: HTMLElement) {
   app.append(apps.dialog, stats.dialog, focus.dialog, newJobs.dialog, ownerDialogs, askBtn, ...personalDialogs());
   drawn = true;
   markDrawn();
-  if (startsInBabyMode()) babyMode(true);
+  startBaby();
   if (beginsInChat) chat.enter({ push: false });
   apps.init().catch(() => {});
   focus.init().then(startNudge).catch((err) => { if (!store.isReset(err)) console.warn('Suggestions:', err); });

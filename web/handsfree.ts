@@ -621,5 +621,5 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     }
     ctx.onToggle?.(on);
   }
-  return { toggle, hearing, on: () => on };
+  return { toggle, hearing, on: () => on, listening: () => listening, listen: () => { if (on && !listening) void hear(); } };
 }

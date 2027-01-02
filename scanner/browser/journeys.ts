@@ -1931,7 +1931,9 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   await d.waitFor({ state: 'hidden' });
   // Remembered after a reload, and on a phone width.
   // Crossing 820 px makes the app reload itself: a second reload from here would race with it.
-  await Promise.all([page.waitForEvent('load'), page.setViewportSize({ width: 390, height: 844 })]);
+  // It asks before, because the conversation is kept nowhere else (#544).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Switch layout' }).click()]);
   await askBtn.click();
   await d.getByText('go to OpenAI.').waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits a phone');
@@ -3014,6 +3016,27 @@ journey('a break: articles by the employers, and from one to the company it is f
 const ROLE = (id: number, title: string, x: object = {}) => ({ key: String(id), id, title, company: 'northwind', companyName: 'Northwind Remote', opened: '2026-12-10T10:00:00Z', prepMs: 0, ...x });
 const READ_NINE = { jobs: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [String(i + 1), ROLE(i + 1, `Role ${i + 1}`)])), opens: Array.from({ length: 9 }, (_, i) => ({ key: String(i + 1), at: '2026-12-17T09:30:00Z', kind: 'read' })), browse: {} };
 
+journey('a break waits while you are in a conversation in Chat, and comes in the first pause (#545)', async () => {
+  const { page, problems } = await app({ kv: { ...RETURNING, focus: { breaks: false }, tracker: { ...trackerOf([]), browse: { '2026-12-17': 1600 } } } });
+  await page.locator('button.area', { hasText: 'Applications' }).click();
+  await page.locator('.chat-btn').click();
+  await page.locator('html.chat-on .ct').waitFor();
+  // Breaks are turned on behind Chat, so one is due now.
+  await page.locator('.focus-btn').evaluate((b) => (b as HTMLButtonElement).click());
+  const f = page.getByRole('dialog', { name: 'Focus' });
+  await f.getByLabel(/Start breaks by themselves/).check();
+  await f.getByRole('button', { name: 'Save' }).click();
+  await f.getByRole('button', { name: 'Close' }).click();
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await look();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('dialog.brk').count(), 0, 'not in the middle of it');
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await look();
+  await page.locator('dialog.brk').getByText('Minute 1 of 5').waitFor();
+  clean(problems);
+});
+
 journey('many roles read, none applied to: one suggestion, then one role with its reasons and steps, on desktop and phone (#414)', async () => {
   for (const size of [{}, { width: 390, height: 844 }]) {
     const { page, problems } = await app({ ...size, kv: { ...RETURNING, tracker: READ_NINE } });
@@ -4075,6 +4098,75 @@ journey('baby mode: numbers on everything, by number and by name, in dialogs too
   clean(problems);
 });
 
+journey('crossing the width of the phone layout asks first while something is under way, and Baby mode comes along (#544)', async () => {
+  const { page, problems } = await app({ width: 1300, height: 900, kv: RETURNING });
+  const wide = { width: 1300, height: 900 }, narrow = { width: 700, height: 900 }, bar = page.getByRole('button', { name: 'Switch layout' });
+  await page.evaluate(() => { (window as any).same = true; });
+  await pick(page, 'Northwind Remote');
+  const note = aside(page).locator('#note');
+  await aside(page).locator('[data-sec="note"] summary').click();
+  await note.fill('Ask about the time zone');
+  await page.setViewportSize(narrow);
+  await bar.waitFor();
+  assert.equal(await page.evaluate(() => (window as any).same), true, 'nothing is thrown away');
+  await page.setViewportSize(wide);
+  await until(async () => !(await bar.isVisible()), 'back to the width it is for');
+  await page.keyboard.type('!');
+  assert.equal(await note.inputValue(), 'Ask about the time zone!', 'still writing');
+  // Nothing under way: at once, as before. Nothing is lost by it.
+  await note.evaluate((el) => (el as HTMLElement).blur());
+  await Promise.all([page.waitForEvent('load'), page.setViewportSize(narrow)]);
+  await page.locator('.mb-host').waitFor();
+  // A sheet of the phone layout is under way too. Baby mode is on again after.
+  await page.keyboard.press('Alt+Shift+V');
+  const box = page.getByRole('textbox', { name: 'Say or type a command' });
+  await box.waitFor();
+  await page.setViewportSize(wide);
+  await bar.waitFor();
+  await Promise.all([page.waitForEvent('load'), speaker(page)('switch layout').catch(() => {})]);
+  await page.locator('button.rn').first().waitFor();
+  await box.waitFor();
+  clean(problems);
+});
+
+journey('the tour walks through the real page: it leaves Chat, opens the folded note, and looks only when something moves (#543, #545)', async () => {
+  const { page, problems } = await app({ width: 1500, height: 950, kv: RETURNING });
+  await page.locator('button.rn').first().waitFor();
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.locator('html.chat-on .ct').waitFor();
+  // Help has the tour, and can be opened over Chat.
+  await page.locator('.tour-btn').evaluate((b) => (b as HTMLButtonElement).click());
+  await page.getByRole('button', { name: /^Take the tour/ }).click();
+  const card = page.getByRole('dialog', { name: 'Welcome to Borderless' }), at = page.locator('.tcount'), ring = page.locator('.tring');
+  await card.waitFor();
+  assert.equal(await page.locator('html.chat-on').count(), 0, 'Chat is left');
+  const next = page.locator('.tcard').getByRole('button', { name: 'Show me around' }).or(page.locator('.tcard').getByRole('button', { name: 'Next', exact: true }));
+  const step = async (title: string) => { for (let i = 0; i < 15; i++) { if ((await page.locator('#tour-title').innerText()) === title) return; const was = await at.innerText(); await next.click(); await until(async () => (await at.innerText()) !== was, 'the next step'); } assert.fail(`no step ${title}`); };
+  /** The ring lies around it, once what moved has settled. */
+  const around = (sel: string) => until(async () => { const [r, t] = [await ring.boundingBox(), await page.locator(sel).first().boundingBox()]; return !!r && !!t && Math.abs(r.x + 6 - t.x) < 3 && Math.abs(r.y + 6 - t.y) < 3; }, `the ring around ${sel}`);
+  await step('The company panel');
+  await around('aside .hdr');
+  // It follows what moves without asking all the time.
+  await page.evaluate(() => { const w = window as any, real = window.requestAnimationFrame; w.asked = 0; window.requestAnimationFrame = (fn) => { w.asked++; return real.call(window, fn); }; });
+  await page.waitForTimeout(700);
+  await page.evaluate(() => { (window as any).asked = 0; });
+  await page.waitForTimeout(1000);
+  assert.ok(await page.evaluate(() => (window as any).asked) < 30, 'no frame after frame while nothing moves');
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await around('aside .hdr');
+  await step('Private notes');
+  await page.locator('aside #note').waitFor();
+  await around('aside #note');
+  if (shots) await page.screenshot({ path: path.join(shots, 'tour-note.png') });
+  await step('Claude is optional');
+  await page.locator('.tcard').getByText('☰ More → ⚙ Preferences').waitFor();
+  // Chat ends it, and explaining a chart does too.
+  await page.locator('.chat-btn').evaluate((b) => (b as HTMLButtonElement).click());
+  await page.locator('html.chat-on .ct').waitFor();
+  assert.equal(await page.locator('.tcard').isVisible(), false);
+  clean(problems);
+});
+
 journey('baby mode in a dialog: the box survives a redraw, the numbers stay outside, and a field you chose by hand keeps the keys (#542)', async () => {
   const { page, problems } = await app({ height: 1000, kv: RETURNING });
   await page.locator('button.rn').first().waitFor();
@@ -4110,6 +4202,12 @@ journey('baby mode in a dialog: the box survives a redraw, the numbers stay outs
   await until(async () => !(await d.isVisible()), 'closed');
   await until(boxed, 'the box on the page');
   await until(async () => (await page.locator('.hf-marks b').count()) > 3, 'the numbers of the page');
+  // While charts are explained its own buttons still work, and are not explained (#545).
+  await page.locator('.helpmode-btn').first().click();
+  await page.getByText('Tap or click any chart to see how it is worked out.').waitFor();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await until(async () => (await page.locator('.hf').count()) === 0, 'off');
+  assert.equal(await page.locator('dialog.helpmode-dlg').isVisible(), false);
   clean(problems);
 });
 

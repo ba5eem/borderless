@@ -1,6 +1,7 @@
 // Opens and leaves Chat (#418) over the rest of the page, and remembers which of the two you use. Small, because every
 // visit loads it; Chat itself (ui.ts) loads when it is first opened.
 
+import { modes } from '../modes.ts';
 import type { Chat } from './ui.ts';
 
 const MODE_KEY = 'borderless.mode';
@@ -26,13 +27,14 @@ export interface HostContext {
   failed(): void;
 }
 export function createChatHost(ctx: HostContext) {
-  let chat: Chat | null = null, ready: Promise<Chat> | null = null, on = false, hash = '', state: unknown = null;
+  let chat: Chat | null = null, ready: Promise<Chat> | null = null, on = false, hash = '', state: unknown = null, out: (() => void) | null = null;
   const html = document.documentElement;
   const get = () => (ready ??= Promise.all([ctx.load(), loadStyle()]).then(([c]) => { document.getElementById('app')!.append(c.el); return chat = c; }).catch((err) => { ready = null; throw err; }));
   /** push: Back leads to where you were. */
   async function enter({ push = true } = {}) {
     if (on) return;
     on = true;
+    out = modes.enter('chat', () => leave());
     try {
       // The outline stays until Chat is here on a visit that begins in it.
       if (!push) html.classList.add('chat-on');
@@ -45,11 +47,12 @@ export function createChatHost(ctx: HostContext) {
       html.classList.add('chat-on');
       html.removeAttribute('data-chat');
       await c.open();
-    } catch (err) { console.warn('Chat:', err); on = false; html.classList.remove('chat-on'); ctx.redraw(); ctx.failed(); }
+    } catch (err) { console.warn('Chat:', err); on = false; out?.(); html.classList.remove('chat-on'); ctx.redraw(); ctx.failed(); }
   }
   function leave({ push = true } = {}) {
     if (!on) return;
     on = false;
+    out?.();
     setMode('advanced');
     html.classList.remove('chat-on');
     chat?.close();

@@ -8,6 +8,7 @@ import { CATEGORIES } from '../categories.ts';
 import { jobOfRole, optionsOf, rankOptions, reasonsFor, stageFor } from '../choose.ts';
 import { DETAIL_FIELDS, detailsMissing, suggestDetails } from '../apply/details.ts';
 import { h, fmtDay, host, safeUrl, usd } from '../dom.ts';
+import { hold } from '../build.ts';
 import { whereReason } from '../explain.ts';
 import { reachKind } from '../filters.ts';
 import { usualKinds } from '../insights.ts';
@@ -304,6 +305,7 @@ export function createChat(ctx: ChatContext) {
   async function askAi(key: string, question: string) {
     const ctl = new AbortController(), apiKey = ctx.getKey(), mine = { ctl, step: 'Thinking…' };
     pending.set(key, mine);
+    const release = hold();
     draw();
     let paid = 0, m: typeof import('../claude.ts') | null = null, out: Said[] = [];
     try {
@@ -323,7 +325,7 @@ export function createChat(ctx: ChatContext) {
       out = [{ t: ctl.signal.aborted ? 'Stopped.' : `${redact(m ? (await m.describeError(err)).text : 'That part of the page could not be loaded.', [apiKey])} The set questions still work.` }];
     }
     if (paid) ctx.addSpend(paid);
-    pending.delete(key);
+    pending.delete(key); release();
     say(key, out);
   }
 

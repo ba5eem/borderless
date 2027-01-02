@@ -4,6 +4,7 @@
 // The conversation is kept in memory only and is gone when you reload.
 
 import { h, usd, num } from './dom.ts';
+import { hold } from './build.ts';
 import { createLookups, ask, readAnswer, CONTEXT, MAX_TURNS } from './copilot-tools.ts';
 import { redact } from './redact.ts';
 import type { AiTurn, PaidError } from './claude.ts';
@@ -69,7 +70,10 @@ export function createCopilot(ctx: CopilotContext) {
     const c = ctx.selected(), list = history.length || ctl ? [] : starters(ctx.area(), c?.name);
     chips.replaceChildren(...list.map((q) => h('button', { class: 'chip', type: 'button', onclick: () => send(q) }, q)));
   }
+  /** A conversation is kept nowhere but here, so a reload asks first while there is one. */
+  let release: (() => void) | null = null;
   function busy(on: boolean, text = '') {
+    if (on || history.length) release ??= hold(); else { release?.(); release = null; }
     status.hidden = !on; status.textContent = text;
     go.textContent = on ? 'Stop' : 'Ask';
     total.textContent = spent ? `${usd(spent)} this conversation` : '';

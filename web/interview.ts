@@ -6,6 +6,7 @@
 //   kv 'interviewPrep' { <job key>: { at, resumeHash, resumeName, model, usd, prep } }   the newest 60
 
 import { h, usd, fmtDay } from './dom.ts';
+import { hold } from './build.ts';
 import * as store from './store.ts';
 import { jobKey } from './tracker.ts';
 import { aiName, sentTo } from './llm/providers.ts';
@@ -133,6 +134,7 @@ export function createInterview(ctx: InterviewOptions) {
     const { context, hash, doc } = s;
     Object.assign(s, { state: 'running', error: '', ctl: new AbortController() });
     busy.set(s.key, s);
+    const release = hold();
     render();
     const ai = await import('./claude.ts').catch(() => null);
     try {
@@ -149,7 +151,7 @@ export function createInterview(ctx: InterviewOptions) {
       s.state = s.had ? 'done' : 'ask';
       if (!s.ctl!.signal.aborted) s.error = redact(ai ? (await ai.describeError(err)).text : (err as Error).message, [key]);
     }
-    busy.delete(s.key);
+    busy.delete(s.key); release();
     if (S === s) render();
     else if (!s.ctl!.signal.aborted) toast(s.error ? `Interview prep for ${s.job.title} could not be made: ${s.error}` : `Interview prep for ${s.job.title} is ready: Applications → ✦ Interview prep.`, { ms: 8000 });
   }
