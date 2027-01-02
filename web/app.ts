@@ -72,7 +72,7 @@ import type { Handoff } from './nav.ts';
 import type { HandsFree } from './handsfree.ts';
 import { BABY_SHORTCUT, isBabyShortcut, startsInBabyMode } from './babymode.ts';
 import type { LookupSource } from './copilot-tools.ts';
-import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, JobRecord, Mine, PostingText, Pulse, PulseCompany } from './types.ts';
+import type { Job, AppState, Company, CompanyDetail, DetailPosting, Filters, JobRecord, LegacyMine, Mine, PostingText, Pulse, PulseCompany } from './types.ts';
 
 type InputEv = Event & { target: HTMLInputElement };
 type SelectEv = Event & { target: HTMLSelectElement };
@@ -103,25 +103,26 @@ const FLAGS: Record<string, string> = {
   merged_duplicate_rows: 'Merged from duplicate rows in the source list',
   website_uses_http: 'Website uses a legacy http:// URL',
 };
-const DEFAULT_STACK: string[] = []; // set yours in ⚙ Preferences; Borderless is not only for programmers (issue #62)
 
 // ---------- personal state, this browser only ----------
 const LEGACY = 'borderless.pulse.v1'; // milestone 4 kept these in localStorage
 // Maps without a prototype, so a company id like "constructor" is never found by accident.
 const dict = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(Object.create(null), o);
 // Nothing is watched for you: sample employers are suggestions until chosen (setup.ts, #148).
-const mine: Mine = { watch: dict(), applied: dict(), notes: dict(), hidden: dict(), stack: DEFAULT_STACK };
+const mine: Mine = { watch: dict(), notes: dict(), hidden: dict() };
+// Your applications are in the tracker and your skills in the profile, and nowhere else (#553). What an older version
+// or a backup kept of them here stays stored until it is safely over there.
+let legacy: LegacyMine = {};
 // An unread store is no empty one: nothing is written over it, and a failed write is tried again (#459, #460).
 // Another tab's stars, notes and hidden roles are kept and shown here as well (#535).
-const mineKeeper = createKeeper('mine', { take: takeMine, value: () => ({ ...mine }), sync: { depth: 2, adopt: adoptMine } });
-function adoptMine(now: Partial<Mine>) {
-  mine.watch = dict(now.watch); mine.applied = dict(now.applied); mine.notes = dict(now.notes); mine.hidden = dict(now.hidden);
-  mine.stack = now.stack ?? [];
+const mineKeeper = createKeeper('mine', { take: takeMine, value: () => ({ ...mine, ...legacy }), sync: { depth: 2, adopt: adoptMine } });
+function adoptMine(now: Partial<Mine> & LegacyMine) {
+  mine.watch = dict(now.watch); mine.notes = dict(now.notes); mine.hidden = dict(now.hidden);
+  legacy = { ...(now.applied && { applied: now.applied }), ...(now.stack && { stack: now.stack }) };
   if (!P) return;
-  C = P.companies.map(derive);
   if (drawn) render();
 }
-async function takeMine(saved: Partial<Mine> | null | undefined) {
+async function takeMine(saved: (Partial<Mine> & LegacyMine) | null | undefined) {
   if (!saved) {
     try { saved = JSON.parse(localStorage.getItem(LEGACY)!); } catch { saved = null; }
     if (saved) mineKeeper.save().then(() => { if (!mineKeeper.dirty) localStorage.removeItem(LEGACY); });
@@ -135,34 +136,39 @@ async function takeMine(saved: Partial<Mine> | null | undefined) {
   if (saved && typeof saved === 'object') {
     // What you did before a slow store answered goes on top of what it holds (#394).
     if (saved.watch && typeof saved.watch === 'object') mine.watch = dict({ ...saved.watch, ...mine.watch });
-    if (saved.applied && typeof saved.applied === 'object') mine.applied = dict({ ...saved.applied, ...mine.applied });
+    if (saved.applied && typeof saved.applied === 'object') legacy.applied = dict(saved.applied);
     if (saved.notes && typeof saved.notes === 'object') mine.notes = dict({ ...saved.notes, ...mine.notes });
     if (saved.hidden && typeof saved.hidden === 'object') mine.hidden = dict({ ...saved.hidden, ...mine.hidden });
-    if (Array.isArray(saved.stack)) mine.stack = saved.stack;
+    if (Array.isArray(saved.stack)) legacy.stack = saved.stack;
     mergeMine(mine);
   }
 }
 async function loadMine() {
   await mineKeeper.load();
-  const profile = await store.get('kv', 'profile').catch(() => null);
-  if (profile?.stack?.length) mine.stack = profile.stack;
+  const old = legacy.stack ?? [];
+  try {
+    firstStack = (await store.get('kv', 'profile'))?.stack ?? [];
+    if (!firstStack.length && old.length) { firstStack = old; await store.update('kv', 'profile', (p) => (p?.stack?.length ? p : { ...p, stack: old })); }
+    delete legacy.stack;
+    if (old.length) void mineKeeper.save(); // or skills you clear later would come back from here
+  } catch { if (!firstStack.length) firstStack = old; } // tried again on the next visit
 }
-// Applied marks live in the tracker (tracker.ts) with their dates; mine.applied mirrors them
-// for the filters that only need yes or no.
+/** Your skills, from the profile. Until the AI layer has read that, as they were when the page opened (#394). */
+let firstStack: string[] = [];
+const stack = () => ai?.stack ?? firstStack;
 const tracker = createTracker();
-function syncApplied() {
-  const a = dict<boolean>();
-  for (const r of Object.values(tracker.data.jobs)) if (r.appliedAt && r.id !== null && r.id !== undefined) a[r.id] = true;
-  // Written only when a mark came or went, not on every page load (#394).
-  // Your history could not be read yet: the marks kept here are all there is (#460).
-  if (!tracker.ready()) Object.assign(a, mine.applied);
-  const ids = Object.keys(a), same = ids.length === Object.keys(mine.applied).length && ids.every((id) => mine.applied[id]);
-  mine.applied = a;
-  if (!same) save();
+const isApplied = (id: number | null | undefined) => tracker.isApplied({ id });
+/** The applied marks kept here before the tracker: let go once the tracker has stored them, so none comes back after you remove it there (#553). */
+async function moveApplied() {
+  if (!legacy.applied || !tracker.ready()) return;
+  const some = Object.values(legacy.applied).some(Boolean);
+  if (some) { await tracker.flush(); if (!tracker.stored()) return; }
+  delete legacy.applied;
+  if (some) await mineKeeper.save();
 }
 /** What this browser keeps: read once at the start, before the first company is chosen (#394). */
 let localReady: Promise<unknown> = Promise.resolve();
-const loadLocal = () => (localReady = loadMine().catch(() => {}).then(() => tracker.load(mine.applied)).catch(() => {}).then(syncApplied));
+const loadLocal = () => (localReady = loadMine().catch(() => {}).then(() => tracker.load(legacy.applied)).catch(() => {}).then(moveApplied).catch(() => {}));
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 // Never before the saved copy is read: an almost empty one would go over it.
 const writeMine = () => { clearTimeout(saveTimer!); saveTimer = null; return localReady.then(() => mineKeeper.save()); };
@@ -171,9 +177,9 @@ const save = (opts?: { now?: boolean }) => { if (opts?.now) { writeMine(); retur
 addEventListener('pagehide', () => { if (saveTimer) writeMine(); });
 /** Reads your settings and results. When the store failed, it is done again once that works (#460). */
 let aiFailed = false;
-const startAI = () => { aiFailed = false; ai!.init(mine, () => { save(); C = C.map((c) => derive(c)); }).catch((e) => { aiFailed = true; if (!store.isReset(e)) console.error(e); }); };
+const startAI = () => { aiFailed = false; ai!.init(mine, save, () => { C = C.map((c) => derive(c)); }).catch((e) => { aiFailed = true; if (!store.isReset(e)) console.error(e); }); };
 // What this browser keeps could be read after all: the page is drawn again with it.
-keepNotice(() => { syncApplied(); if (aiFailed) startAI(); if (!P) return; C = P.companies.map(derive); if (drawn) render(); });
+keepNotice(() => { void moveApplied(); if (aiFailed) startAI(); if (!P) return; C = P.companies.map(derive); if (drawn) render(); });
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const monLabel = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
@@ -203,8 +209,8 @@ const activeFilters = () => (Object.keys(FILTERS) as (keyof Filters)[]).filter((
 
 function derive(c: PulseCompany): Company {
   const sizeIdx = SIZES.indexOf(c.size);
-  const overlap = c.tech.filter((t) => mine.stack.includes(t));
-  const fit = c.tech.length && mine.stack.length ? Math.min(100, 30 + overlap.length * 25 + (c.remote === 'fully_remote' || c.remote === 'remote_first' ? 15 : 0)) : null;
+  const overlap = c.tech.filter((t) => stack().includes(t));
+  const fit = c.tech.length && stack().length ? Math.min(100, 30 + overlap.length * 25 + (c.remote === 'fully_remote' || c.remote === 'remote_first' ? 15 : 0)) : null;
   const monthTotals = c.months ? c.months.map(sum) : null;
   return { ...c, sizeIdx: sizeIdx < 0 ? 7 : sizeIdx, overlap, fit, monthTotals, recent3: monthTotals ? sum(monthTotals.slice(-3)) : -1, ats: companyAts(c) };
 }
@@ -450,7 +456,7 @@ function matrix(list: Company[]) {
       h('th', { scope: 'row' }, h('button', { class: 'rn', onclick: () => select(c.id), title: `${c.name} · ${STATUS[c.status!]?.label ?? 'status unknown'}${c.conf ? `, ${c.conf} confidence` : ''}. ${none ? `${none} ` : ''}Click for details.` }, h('span', { class: 'cg' }), h('span', { class: 't' }, c.name), startupEl(c), flagEl(c.hq))),
       h('td', { class: 'pad', title: `${f.tip}. A longer bar is more recent. ${companyEvidence(c, P.asOf).notes.join(' ')}` }, h('div', { class: 'fr ' + f.cls }, h('span', { style: { width: f.w + '%' } }))),
       h('td', { class: 'c', title: c.size === 'unknown' ? 'Company size not known' : `Size: ${c.size} employees` }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7)),
-      h('td', { class: 'c', title: !mine.stack.length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
+      h('td', { class: 'c', title: !stack().length ? 'Add your skills in ⚙ Preferences to see the overlap' : c.tech.length ? `${c.overlap.length} of your stack tags: ${c.overlap.join(', ') || 'none'}` : 'No stack data for this company' }, pips(c.overlap.length, 4, 'op')),
       effortCell(c),
       P.months.map((ym, i) => {
         if (!c.months) return h('td', { class: 'mc', title: `${monLabel(ym)}: unknown. ${unknownTip(c)}` }, h('span', { class: 'hc unk' }));
@@ -506,7 +512,7 @@ function signal(label: string, val: number | null, w: number | null, how: string
 
 const catChips = (cats: string[] | null | undefined) => (cats?.length ? h('span', { class: 'cats' }, cats.slice(0, 3).map((k) => h('span', { class: 'cat', title: `Role type: ${CAT_LABEL[k]} (read from the title)` }, CAT_LABEL[k]))) : null);
 const jobOf = (j: DetailPosting, c: Company) => jobFrom(j, { company: c.id, companyName: c.name });
-const onTracked = () => { syncApplied(); renderAside(); newJobs?.rerender(); };
+const onTracked = () => { renderAside(); newJobs?.rerender(); };
 
 function jobRow(j: DetailPosting, c: Company) {
   const job = jobOf(j, c);
@@ -669,8 +675,8 @@ function drawAside() {
       h('div', { title: `${f.tip}. A longer bar is more recent.` }, h('div', { class: 'lbl' }, 'Evidence'), h('div', { class: 'm val' }, c.updated || 'no date'), h('div', { class: 'fr ' + f.cls, style: { marginTop: '3px' } }, h('span', { style: { width: f.w + '%' } }))),
       h('div', { title: 'Company size band (employees)' }, h('div', { class: 'lbl' }, 'Size'), h('div', { class: 'm val' }, c.size), h('div', { style: { marginTop: '2px' } }, pips(c.sizeIdx === 7 ? 0 : c.sizeIdx + 1, 7))),
       h('div', { title: 'How the company says it works. Remote-friendly: some roles are remote, others are not.' }, h('div', { class: 'lbl' }, 'Remote model'), h('div', { class: 'val' }, REMOTE[c.remote!] ?? 'Not collected'))),
-    h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Stack '), h('span', { class: 'm' }, c.tech.length ? c.tech.map((t, i) => [i ? ', ' : '', h('span', { class: mine.stack.includes(t) ? 'mine' : '', title: mine.stack.includes(t) ? 'In your stack' : null }, t)]) : 'Not collected')),
-    h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Overlap with you '), !mine.stack.length ? h('button', { class: 'lk', type: 'button', onclick: () => prefs.open() }, 'add your skills in ⚙ Preferences') : c.tech.length ? (c.overlap.join(', ') || 'none') : 'unknown, no stack data'));
+    h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Stack '), h('span', { class: 'm' }, c.tech.length ? c.tech.map((t, i) => [i ? ', ' : '', h('span', { class: stack().includes(t) ? 'mine' : '', title: stack().includes(t) ? 'In your stack' : null }, t)]) : 'Not collected')),
+    h('div', { class: 'line' }, h('span', { class: 'mut' }, 'Overlap with you '), !stack().length ? h('button', { class: 'lk', type: 'button', onclick: () => prefs.open() }, 'add your skills in ⚙ Preferences') : c.tech.length ? (c.overlap.join(', ') || 'none') : 'unknown, no stack data'));
 
   // Activity
   let activity: HTMLElement | null = null, roles: HTMLElement | null = null;
@@ -721,7 +727,7 @@ function drawAside() {
     const limitedOut = (j: DetailPosting) => !whereOk.get(j);
     const isReported = (j: DetailPosting) => tracker.isHidden(jobOf(j, c));
     const hiddenReported = all.filter(isReported).length;
-    const ofAge = all.filter((j) => !limitedOut(j) && (S.showReported || !isReported(j)) && (!S.hideApplied || !mine.applied[j.id]) && ageShows(j, age, P.asOf));
+    const ofAge = all.filter((j) => !limitedOut(j) && (S.showReported || !isReported(j)) && (!S.hideApplied || !isApplied(j.id)) && ageShows(j, age, P.asOf));
     // The role types count what the list would show, so none of them says 5 over an empty list.
     const roleCats: Record<string, number> = {};
     ofAge.forEach((j) => (j.cats ?? []).forEach((k) => { roleCats[k] = (roleCats[k] || 0) + 1; }));
@@ -781,7 +787,7 @@ function drawAside() {
 
   // Everything but the roles is one line until you open it (#436, #437, #438).
   foldSection(news, newsKey(d, wait));
-  foldSection(profile, profileKey(c, REMOTE[c.remote!], mine.stack.length > 0));
+  foldSection(profile, profileKey(c, REMOTE[c.remote!], stack().length > 0));
   if (activity) foldSection(activity, activityKey(c));
   foldSection(signals, signalsKey(c, intel!.months(c)));
   foldSection(prepare, hiringKey(c, C, P));
@@ -1255,9 +1261,9 @@ async function start() {
     if (pinned !== null && (!id || id === back?.id)) goBack();
     else if (C.some((c) => c.id === id) && id !== S.sel) select(id, { push: false });
   });
-  tracker.onChange(() => { syncApplied(); if (drawn && panelOf() === 'next') renderAside(); });
+  tracker.onChange(() => { if (drawn && panelOf() === 'next') renderAside(); });
   owner = createOwner({ companyName, selectCompany: (id) => select(id), reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
-  ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
+  ai = createAI({ closeness, companyName, selectCompany: (id) => select(id), onChange: () => render(), owner, tracker, openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
   ai.setPageHashLookup((id) => companyOf(id)?.page?.hash);
   opps = createOpportunities({
     closeness, choose: () => chooser.open(),
@@ -1274,7 +1280,7 @@ async function start() {
   newJobs = createNewJobs({
     busy: () => build?.stale || chat.isOpen || tour!.open || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
     typing, companyName, selectCompany: (id) => select(id), isWatched: (id) => !!mine.watch[id],
-    openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => { syncApplied(); renderAside(); },
+    openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => renderAside(),
   });
   stats = createStats({ tracker, companyName, selectCompany: (id) => select(id), companyOf });
   // Applications (#154) is its own area (#147); its reminders open it there.
@@ -1310,6 +1316,7 @@ function createDesktopNav() {
   const n = createNav({
     view: () => S.view,
     go: (v) => goView(v),
+    redraw: () => { if (drawn) render(); },
     subs: {
       ...Object.fromEntries(VIEWS.map(([k, t, tip]): [string, [string, string]] => [k, [t, tip]])),
       ...Object.fromEntries(INTEL_VIEWS.map(([k, t, tip]): [string, [string, string]] => [k, [t, tip]])),
@@ -1417,10 +1424,10 @@ async function ownerTools() {
  */
 async function startPhone(app: HTMLElement) {
   document.documentElement.classList.add('mb');
-  tracker.onChange(() => { syncApplied(); mobile?.tracked(); });
+  tracker.onChange(() => { mobile?.tracked(); });
   const openCompany = (id: string) => mobile?.open(id);
   owner = createOwner({ companyName, selectCompany: openCompany, reloadPulse, uploadLabels: () => ai!.uploadLabels(), onChange: () => { render(); ownerTools(); }, openResearch: () => openResearch() });
-  ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, onTracked: () => syncApplied(), openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
+  ai = createAI({ closeness, companyName, selectCompany: openCompany, onChange: () => render(), owner, tracker, openPrefs: (o) => prefs.open(o), openWork: (job) => work.open(job), sharedHiring });
   ai.setPageHashLookup((id) => companyOf(id)?.page?.hash);
   await inTime(startIntel(() => mobile?.update()));
   setup = createSetup({ companies: () => C, profile: () => ai!.profile, updateProfile: (p) => ai!.updateProfile(p), mine, save, set: (patch) => { Object.assign(S, patch); render(); }, select: openCompany, openPrefs: (o) => prefs.open(o), openChat: () => chat.enter() });
@@ -1429,7 +1436,7 @@ async function startPhone(app: HTMLElement) {
   opps = createOpportunities({
     closeness, choose: () => chooser.open(),
     ai, tracker, mine, save, companies: () => C, allowed: () => filtered(), companyName, outside: () => newJobs?.found() ?? [], outsideRow: (p) => newJobs!.row(p), openResearch: () => openResearch(), getCat: () => S.fCat, setCat: (k) => { S.fCat = k; mobile?.update(); }, getAge: () => S.fAge, setAge: (k) => { S.fAge = k; mobile?.update(); },
-    openCompany: (id) => openCompany(id), openPosting: (id) => ai!.openPosting(id), onTracked: syncApplied,
+    openCompany: (id) => openCompany(id), openPosting: (id) => ai!.openPosting(id), onTracked: () => {},
   });
   focus = createFocus({ tracker, motive, busy: underWay, editing: atResume, hint: () => nudge?.el() ?? null });
   const goals = goalsOf(focus);
@@ -1439,7 +1446,7 @@ async function startPhone(app: HTMLElement) {
   newJobs = createNewJobs({
     busy: () => build?.stale || chat.isOpen || [...document.querySelectorAll('dialog[open]')].some((d) => d !== newJobs!.dialog),
     typing, companyName, selectCompany: openCompany, isWatched: (id) => !!mine.watch[id],
-    openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => { syncApplied(); mobile?.update(); },
+    openPosting: (id) => ai!.openPosting(id), tracker, profile: () => ai?.profile, labelOf: (id) => ai?.labelOf(id) ?? null, updateProfile: (p) => ai!.updateProfile(p), onChange: () => mobile?.update(),
   });
   // The phone list asks for filtered() whenever a filter changes: the moment to note them for a reload.
   mobile = await (await phoneCode)!.startMobile({

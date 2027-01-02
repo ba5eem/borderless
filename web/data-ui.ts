@@ -42,7 +42,7 @@ export function createDataUI({ apiKey = () => '', getMine = () => null, restoreK
     if (withKey && apiKey() && !confirm('The backup file will hold your Claude API key in plain text. Anyone who gets the file can spend on your Anthropic account. Keep it private, or export without the key.\n\nExport with the key?')) return false;
     const data = await store.exportAll({ apiKey: withKey ? apiKey() : '' });
     const mine = getMine();
-    if (mine) data.kv.mine = { ...mine };
+    if (mine) data.kv.mine = { ...data.kv.mine, ...mine };
     const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })), download: `borderless-backup-${localDay()}.json` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);

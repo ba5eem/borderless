@@ -726,7 +726,7 @@ export function createTracker() {
 
   return {
     load, open, prep, setApplied, saveManual, setAbout, batch, setCompany, removeManual, setOutcome, removeEvent, settleApplyFix, reviewApplyFix, setReported, setHidden, setAway, setLimit, get, isHidden, isApplied, prepMs, forCompany, touch,
-    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, use, searched, viewCompany,
+    setSaved, setNote, setDocs, forgetDoc, setFollowUp, followedUp, clearAsk, setDecision, restore, reread, flush, ready: () => keeper.ready, /** Everything here is in the store. */ stored: () => keeper.ready && !keeper.dirty && !saveTimer, use, searched, viewCompany,
     onChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
     get data() { return T; },
   };

@@ -32,6 +32,8 @@ export type Searches = ReturnType<typeof createSearches>;
 
 export const SEARCH_KEYS: FilterKey[] = ['q', 'fStatus', 'fCat', 'fTech', 'fSize', 'fRemote', 'fAts', 'fWatch', 'fHiring', 'fListed', 'fAbroad', 'fStartup', 'fDiff', 'fDegree', 'fYears', 'fLetter', 'fTest', 'fTime', 'fMatch', 'fPlace', 'fAge', 'fDirect', 'sort'];
 const KEY = 'savedSearches';
+// The filters in use are each tab's own: what you narrow down in one must not change the list in another, so nothing listens
+// for this key. It only says what the next page to open starts with.
 const CURRENT = 'borderless.search';
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const NAMES: Record<string, string> = { q: 'Search', fStatus: 'Worldwide status', fCat: 'Role type', fTech: 'Stack', fSize: 'Company size', fRemote: 'Remote model', fAts: 'Job system', fWatch: 'Watchlist', fWarn: 'ATS warning', fHiring: 'Hiring now', fListed: 'Roles for me', fAbroad: 'US citizens abroad', fStartup: 'Startups', ...Object.fromEntries(EFFORT_FILTERS.map(([k, name]) => [k, name])), fDirect: 'Applies direct', sort: 'Sort' };

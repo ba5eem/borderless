@@ -56,6 +56,8 @@ export function loadPrefs() {
 export function savePrefs(p: NavPrefs) {
   try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* private mode: not remembered */ }
 }
+/** Notes the view last used in an area, and leaves the rest as another tab stored it (#553). */
+export function keepView(area: Area, view: string) { const was = loadPrefs(); savePrefs({ ...was, pick: { ...was.pick, [area]: view } }); }
 
 /**
  * A disclosure that pops over the page (a menu or the extra filters): closes on Escape, on a
@@ -82,6 +84,8 @@ export interface NavContext {
   tools?: (area: Area) => Kid;
   notify: Kid;
   menu: Kid;
+  /** The charts were shown or folded in another tab. */
+  redraw?: () => void;
 }
 export type Nav = ReturnType<typeof createNav>;
 /**
@@ -138,10 +142,13 @@ export function createNav(ctx: NavContext) {
     toolsEl.replaceChildren(...[ctx.tools?.(area)].flat().filter(Boolean) as Node[]);
   }
 
+  // Whether the charts show is one choice for every tab. The view last used in an area is each tab's own, and only the next
+  // page to open starts from it (#553).
+  addEventListener('storage', (e) => { if (e.key !== KEY) return; const { charts } = loadPrefs(); if (charts !== prefs.charts) { prefs.charts = charts; ctx.redraw?.(); } });
   return {
     el, render, prefs, menu,
-    remember(view: string) { prefs.pick[areaOf(view)] = view; savePrefs(prefs); },
-    setCharts(on: boolean) { prefs.charts = !!on; savePrefs(prefs); },
+    remember(view: string) { prefs.pick[areaOf(view)] = view; keepView(areaOf(view), view); },
+    setCharts(on: boolean) { prefs.charts = !!on; savePrefs({ ...loadPrefs(), charts: prefs.charts }); },
   };
 }
 

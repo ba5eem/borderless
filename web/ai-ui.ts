@@ -4,7 +4,7 @@
 import { h, ext, usd, num } from './dom.ts';
 import type { Kid } from './dom.ts';
 import * as store from './store.ts';
-import { createKeeper } from './keeper.ts';
+import { createKeeper, edited } from './keeper.ts';
 import * as vault from './vault.ts';
 import { tab, canSeal } from './browser-safe.ts';
 import { redact } from './redact.ts';
@@ -86,7 +86,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     lastVisit: null, spend: {}, lastRun: null,
     status: 'idle', plan: null, progress: null, message: '', abort: null,
   };
-  let mine: Mine | null = null, saveMine = () => {};
+  let mine: Mine | null = null, saveMine = () => {}, restack = () => {};
   /** Goes up when roles, checks or scores may be others than before. */
   let revision = 0;
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
@@ -167,7 +167,9 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       }
       A.llm.services[provider] = next;
     }
-    await store.put('kv', 'llm', A.llm);
+    // Only this service: another tab may have saved a key for one of the others since (#535).
+    const mine = A.llm.services[provider];
+    await store.update('kv', 'llm', (was) => ({ provider, services: { ...was?.services, ...(mine ? { [provider]: mine } : {}) } }));
     applyService();
     return why;
   }
@@ -177,7 +179,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   let early: Partial<Profile> = {};
   const profileKeeper = createKeeper('profile', { take: (saved) => { A.profile = upgradeProfile({ ...saved, ...early }); early = {}; }, value: () => A.profile,
     // Preferences set in another tab count here too, and are not written over (#535).
-    sync: { depth: 2, adopt: (now) => { A.profile = upgradeProfile(now); void rehash().then(rejudge); } } });
+    sync: { depth: 2, adopt: (now) => { A.profile = upgradeProfile(now); restack(); void rehash().then(rejudge); } } });
   /** The hash of the profile as it is now. Of two changes in a row, only the last one's counts (#536). */
   async function rehash() { const p = A.profile, hash = await profileHash(p); if (p === A.profile) A.profHash = hash; }
   async function setProfile(patch: Partial<Profile>) {
@@ -186,9 +188,12 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     await profileKeeper.save();
     await rehash();
   }
-  async function init(m: Mine, save: () => void) {
-    mine = m; saveMine = save;
-    if (!profileKeeper.ready) await profileKeeper.load();
+  /** Changes only these settings, in what is stored now: a key another tab saved meanwhile stays (#535). */
+  const saveSettings = (patch: Partial<Settings>) => { A.settings = { ...A.settings, ...patch }; return store.update('kv', 'settings', (was) => ({ ...was, ...patch })); };
+  /** onStack: your skills may be others than before. */
+  async function init(m: Mine, save: () => void, onStack: () => void = () => {}) {
+    mine = m; saveMine = save; restack = onStack;
+    if (!profileKeeper.ready) { await profileKeeper.load(); restack(); }
     const [settings, spend, lastVisit, lastRun] = await Promise.all((['settings', 'spend', 'lastVisit', 'lastRun'] as const).map((k) => store.get('kv', k)) as unknown as [Promise<Settings | undefined>, Promise<Record<string, number> | undefined>, Promise<Day | undefined>, Promise<LastRun | undefined>]);
     A.settings = { keyMode: 'device', ...settings };
     // Read to the end before anything may use it: a key that only some features see looks missing to the others.
@@ -395,13 +400,13 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     };
     // Where you work, roles, title words and skills are free preferences (prefs.ts, #148).
     const readDraft = () => ({ about: f.about.value, scoreUnclear: f.scoreUnclear.checked });
+    const saved = { about: A.profile.about, scoreUnclear: A.profile.scoreUnclear };
     const saveKey = async () => {
       const draft = readDraft();
       const k = keyInput.value.trim() || A.claudeKey;
       if (!k) return renderSettings('Paste a key first.', draft);
       const { sealed, why } = await vault.keepSecret(SESSION_KEY, k, mode.value !== 'session');
-      A.settings = { ...A.settings, keyMode: sealed ? 'device' : 'session', apiKey: undefined, apiKeySealed: sealed };
-      await store.put('kv', 'settings', A.settings);
+      await saveSettings({ keyMode: sealed ? 'device' : 'session', apiKey: undefined, apiKeySealed: sealed });
       A.claudeKey = k;
       await saveService({ provider: ANTHROPIC });
       renderSettings(`Saved. ${why} Checking it…`, draft);
@@ -411,13 +416,11 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     const removeKey = async () => {
       const draft = readDraft();
       tab.del(SESSION_KEY);
-      A.settings = { ...A.settings, apiKey: undefined, apiKeySealed: undefined };
-      await store.put('kv', 'settings', A.settings);
+      await saveSettings({ apiKey: undefined, apiKeySealed: undefined });
       A.claudeKey = ''; applyService(); renderSettings('Key removed from this browser.', draft); refresh();
     };
     const saveProfile = async () => {
-      await setProfile(readDraft());
-      mine!.stack = A.profile.stack; saveMine();
+      await setProfile(edited(readDraft(), saved));
       renderSettings('Profile saved. Scores made for an earlier version of it are kept but not shown.');
       refresh({ auto: false });
     };
@@ -458,7 +461,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
       h('section', null,
         h('h3', { class: 'h' }, 'Before a run'),
         h('p', { class: 'mut hint' }, 'The bar shows how many roles and what it will cost, and waits for you to press Run.'),
-        h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'k-auto', checked: A.settings.autoRun === true, onchange: (e: Event & { target: HTMLInputElement }) => { A.settings = { ...A.settings, autoRun: e.target.checked }; store.put('kv', 'settings', A.settings).catch((err) => console.warn('Saving the settings:', err)); } }),
+        h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'k-auto', checked: A.settings.autoRun === true, onchange: (e: Event & { target: HTMLInputElement }) => { saveSettings({ autoRun: e.target.checked }).catch((err) => console.warn('Saving the settings:', err)); } }),
           ` Start small runs by themselves when I open Borderless: up to ${usd(CONFIRM_USD)} and ${CONFIRM_JOBS} roles each, and never with a model whose price is not known`)),
       h('section', null,
         h('h3', { class: 'h' }, 'Spend'),
@@ -522,7 +525,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   /** Saves a change to the profile from elsewhere (the mobile settings sheet) and re-plans. */
   async function updateProfile(patch: Partial<Profile>) {
     await setProfile(patch);
-    if (mine && patch.stack) { mine.stack = A.profile.stack; saveMine(); }
+    if (patch.stack) restack();
     await rejudge();
   }
   /** Your profile changed: which roles pass, and what there is to check, are worked out again. */
@@ -551,5 +554,7 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
     openData: dataUI.open, dataDialog: dataUI.dialog,
     setPageHashLookup: (fn: NonNullable<AIState['currentPageHash']>) => { A.currentPageHash = fn; },
     get profile() { return A.profile; },
+    /** Your skills, or null until the profile is read. */
+    get stack() { return profileKeeper.ready ? A.profile.stack : null; },
   };
 }

@@ -44,6 +44,8 @@ function same(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
   return isObj(a) && isObj(b) && keysOf(a, b).every((k) => same(own(a, k), own(b, k)));
 }
+/** The fields of a form that are not as they were when it was drawn: only what you changed is saved over what another tab did meanwhile. */
+export const edited = <T extends object>(now: T, was: T): Partial<T> => Object.fromEntries(Object.entries(now).filter(([k, v]) => !same(v, was[k as keyof T]))) as Partial<T>;
 /** A list in the order of `mine`, without what the other side took out and with what it added. */
 function mergeList(base: unknown[], mine: unknown[], stored: unknown[]) {
   const set = (l: unknown[]) => new Set(l.map((x) => JSON.stringify(x))), was = set(base), here = set(mine), there = set(stored);

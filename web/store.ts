@@ -26,7 +26,7 @@ import type { DiscData } from './disc-store.ts';
 import type { Experiment, SavedIdeas, Snapshot } from './apps-insight-store.ts';
 import type { Insights } from './insights.ts';
 import type { SavedPrep } from './interview.ts';
-import type { AiLabel, Day, Doc, Draft, Fit, IsoTime, Job, Mine, PageRead, Profile, Sealed, Settings, TrackerData } from './types.ts';
+import type { AiLabel, Day, Doc, Draft, Fit, IsoTime, Job, LegacyMine, Mine, PageRead, Profile, Sealed, Settings, TrackerData } from './types.ts';
 
 /** The browser cache with the last hiring data (pulse.ts, #405). Named here because erasing everything deletes it. */
 export const PULSE_CACHE = 'borderless-pulse';
@@ -38,7 +38,7 @@ export interface KvSchema {
   vaultKey: CryptoKey;
   llm: LlmChoice;
   profile: Partial<Profile>;
-  mine: Partial<Mine>;
+  mine: Partial<Mine> & LegacyMine;
   tracker: Partial<TrackerData>;
   spend: Record<string, number>;
   lastVisit: Day;

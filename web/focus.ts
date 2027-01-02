@@ -22,7 +22,7 @@ import { createHabits, ownDue, planBreak, planOf } from './breaks.ts';
 import { countsOf, MAX_GOAL } from './goals.ts';
 import { h } from './dom.ts';
 import * as store from './store.ts';
-import { createKeeper, merge3 } from './keeper.ts';
+import { createKeeper, edited as changedIn, merge3 } from './keeper.ts';
 import { localDay } from './tracker.ts';
 import type { BreaksUI } from './breaks-ui.ts';
 import type { Goals } from './goals.ts';
@@ -290,10 +290,12 @@ export function createFocus({ tracker, motive = null, busy = () => false, editin
     const len = num('f-len', F.session?.minutes ?? 45, 10, 240);
     const week = num('f-week', F.weekGoal ?? 0, 0, MAX_GOAL.week), month = num('f-month', F.monthGoal ?? 0, 0, MAX_GOAL.month);
     const clamp = (el: HTMLInputElement, lo: number, hi: number, dflt: number) => { const n = Math.round(Number(el.value)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
+    const form = () => ({ quiet: quiet.checked, breaks: breaks.checked, goalOn: goalOn.checked, motivation: motiv.checked,
+      apps: clamp(perApps, 0, 50, 5), edit: clamp(perEdit, 0, 120, 20),
+      work: clamp(work, 5, 120, 25), rest: clamp(rest, 1, 60, 5), goal: clamp(goal, 1, 100, 5), weekGoal: clamp(week, 0, MAX_GOAL.week, 0), monthGoal: clamp(month, 0, MAX_GOAL.month, 0) });
+    const shown = form();
     const apply = () => {
-      F.quiet = quiet.checked; F.breaks = breaks.checked; F.goalOn = goalOn.checked; F.motivation = motiv.checked;
-      F.apps = clamp(perApps, 0, 50, 5); F.edit = clamp(perEdit, 0, 120, 20); plain = false;
-      F.work = clamp(work, 5, 120, 25); F.rest = clamp(rest, 1, 60, 5); F.goal = clamp(goal, 1, 100, 5); F.weekGoal = clamp(week, 0, MAX_GOAL.week, 0); F.monthGoal = clamp(month, 0, MAX_GOAL.month, 0);
+      Object.assign(F, changedIn(form(), shown)); plain = false;
       if (F.doneDay === localDay() && appliedToday() < F.goal) F.doneDay = null;
       save(); note = 'Saved.'; render(); tick();
     };

@@ -91,7 +91,7 @@ export function createMatches(ctx: MatchesContext) {
       const state = matchState({ label, fit, stale: old, profile: A.profile, p });
       counts[state] = (counts[state] ?? 0) + 1;
       if (M.state ? state !== M.state : (state === 'ineligible' ? !M.showInel : TIER[tier] && !TIER[tier]!.includes(state))) continue;
-      if (M.hideApplied && (mine.applied[p.id] || ctx.tracker.isApplied({ id: p.id }))) continue;
+      if (M.hideApplied && ctx.tracker.isApplied({ id: p.id })) continue;
       if (!M.showHidden && (mine.hidden[p.id] || ctx.tracker.isHidden({ id: p.id, companies: p.companies }))) { seen.hidden++; continue; }
       if (M.newOnly && A.lastVisit && p.firstSeen < A.lastVisit) continue;
       if (!ageShows(p, M.age)) continue;

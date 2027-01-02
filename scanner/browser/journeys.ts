@@ -2592,6 +2592,22 @@ journey('searches saved in two open tabs are all kept, and shown in both (#461)'
   clean(problems);
 });
 
+journey('two open tabs: a company watched in each, the second not reloaded, and both stay watched (#535)', async () => {
+  const { page: a, context, problems } = await app({ kv: RETURNING });
+  const b = await context.newPage();
+  await b.goto(a.url());
+  for (const p of [a, b]) await watchBtn(p).waitFor();
+  await pick(a, 'Northwind Remote');
+  await watchBtn(a).click();
+  await stored(a, 'northwind');
+  await pick(b, 'Globex Anywhere');
+  await watchBtn(b).click();
+  await stored(b, 'globex');
+  const { watch } = await kvOf(a, 'mine');
+  assert.ok(watch.northwind && watch.globex, Object.keys(watch).join(', '));
+  clean(problems);
+});
+
 journey('two open tabs: stars, notes and layout of both are kept, what is removed stays removed, and a restore wins (#535)', async () => {
   const { page: a, context, problems } = await app({ kv: { ...RETURNING, mine: { watch: { firworks: true }, notes: { firworks: 'Ask about the team' } } } });
   const b = await context.newPage();
@@ -2634,6 +2650,67 @@ journey('two open tabs: stars, notes and layout of both are kept, what is remove
   for (const p of [a, b]) { await pick(p, 'Northwind Remote'); await watching(p, false, 'as in the backup'); }
   assert.deepEqual((await kvOf(a, 'mine')).watch, { firworks: true, globex: true });
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
+  clean(problems);
+});
+
+journey('applied marks and skills an older version kept beside your stars are moved once, and do not come back once removed (#553)', async () => {
+  const { page, problems } = await app({ kv: RETURNING });
+  await pick(page, 'Globex Anywhere');
+  const row = aside(page).locator('.job').first(), id = (await row.getAttribute('data-job'))!;
+  await row.waitFor();
+  await page.evaluate(async (k) => {
+    // @ts-expect-error the page's own module, by its address there
+    const s = await import('/store.js');
+    await s.del('kv', 'tracker'); await s.del('kv', 'profile');
+    await s.put('kv', 'mine', { watch: { globex: true }, notes: {}, hidden: {}, applied: { [k]: true }, stack: ['cobol'] });
+  }, id);
+  await page.reload();
+  await pick(page, 'Globex Anywhere');
+  await row.getByRole('button', { name: 'Applied ✓' }).waitFor();
+  const mine = await until(async () => { const m = await kvOf(page, 'mine'); return !('applied' in m) && !('stack' in m) && m; }, 'moved');
+  assert.deepEqual(mine, { watch: { globex: true }, notes: {}, hidden: {} });
+  assert.equal((await kvOf(page, 'tracker')).jobs[id].appliedAt, 'unknown');
+  assert.deepEqual((await kvOf(page, 'profile')).stack, ['cobol']);
+  await page.evaluate(async (k) => {
+    // @ts-expect-error the page's own module, by its address there
+    const s = await import('/store.js');
+    await s.update('kv', 'tracker', (t: { jobs: Record<string, unknown> }) => { delete t.jobs[k]; return t; });
+    await s.update('kv', 'profile', (x: object) => ({ ...x, stack: [] }));
+  }, id);
+  await page.reload();
+  await pick(page, 'Globex Anywhere');
+  await row.getByRole('button', { name: 'Mark applied' }).waitFor();
+  assert.deepEqual((await kvOf(page, 'profile')).stack, []);
+  clean(problems);
+});
+
+journey('two open tabs: the theme, the charts and your skills are one choice; the filters in use are each tab’s own (#553)', async () => {
+  const { page: a, context, problems } = await app({ kv: RETURNING });
+  const b = await context.newPage();
+  await b.goto(a.url());
+  for (const p of [a, b]) await p.locator('button.rn').first().waitFor();
+  const theme = (p: Page) => p.evaluate(() => document.documentElement.getAttribute('data-theme'));
+  await more(a).click(); await a.getByRole('button', { name: '◐ Theme' }).click();
+  await a.getByRole('button', { name: /^Paper|Paper/ }).first().click();
+  await until(async () => (await theme(b)) === 'paper', 'the theme');
+  await a.getByRole('dialog', { name: 'Theme' }).getByRole('button', { name: 'Close' }).click();
+  const charts = (p: Page) => p.locator('.charts-btn').getAttribute('aria-expanded');
+  const was = await charts(b);
+  await a.locator('.charts-btn').click();
+  await until(async () => (await charts(b)) !== was, 'the charts');
+  await a.locator('header .search').fill('globex');
+  await a.getByText('Showing 1 of 11 companies').waitFor();
+  assert.equal(await b.locator('header .search').inputValue(), '');
+  // Preferences of both tabs, each changing something else.
+  const d = await preferences(a), other = await preferences(b); // both open before either is saved
+  await d.locator('#pr-stack').fill('sql');
+  await d.getByRole('button', { name: 'Save preferences' }).click();
+  await d.getByText('Saved in this browser.').waitFor();
+  await other.locator('#pr-lang').fill('spanish');
+  await other.getByRole('button', { name: 'Save preferences' }).click();
+  await until(async () => (await other.locator('#pr-stack').inputValue()) === 'sql', 'the other tab has it');
+  const p = await kvOf(a, 'profile');
+  assert.deepEqual([p.stack, p.languages], [['sql'], ['spanish']]);
   clean(problems);
 });
 
