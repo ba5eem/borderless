@@ -1,10 +1,10 @@
 // Keeps one value of the browser's store in step with what the page holds (#459, #460). The tracker, your
-// marks and notes (app.ts) and the watchlist each hold their value in memory and write all of it. Here is
-// what that needs to be safe:
+// marks and notes (app.ts), the watchlist, your profile, layout and focus each hold their value in memory. Here
+// is what that needs to be safe:
 //
 //   - A read that failed is not an empty store. Nothing is written until a read has worked.
 //   - A write that failed is not done. It is tried again, and the page says so until it worked.
-//   - Another tab may have changed the value since (#535). With `sync`, only what this tab changed is put into what
+//   - Another tab may have changed the value since (#535). Only what this tab changed is put into what
 //     is stored at that moment, and the other tabs are told and take it over, so none writes an old copy back.
 //
 // keep-notice.ts shows the trouble. No page is needed here, so the tests run it in Node.
@@ -83,29 +83,29 @@ export interface KeeperOptions<K extends keyof KvSchema> {
   /** Called after each write that worked. */
   stored?(): void;
   waits?: number[];
-  /** Changes made in several tabs at once are all kept. Without it the whole value is written over what is there. */
-  sync?: Sync<KvSchema[K]>;
+  /** Changes made in several tabs at once are all kept. */
+  sync: Sync<KvSchema[K]>;
 }
 export type Keeper = ReturnType<typeof createKeeper>;
 export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, stored, waits = WAITS, sync }: KeeperOptions<K>) {
   type V = KvSchema[K];
   /** What is stored, as this tab last knew it. */
   let base: V | undefined;
-  const channel = sync && typeof BroadcastChannel === 'function' ? new BroadcastChannel(`borderless-kv:${key}`) : null;
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(`borderless-kv:${key}`) : null;
   (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
   if (channel) channel.onmessage = () => { void reread(); };
   /** `now` is stored. What the page changed since it held `from` stays, on top of it. */
   function settle(from: V | undefined, now: V) {
     base = now;
-    const live = value(), next = merge3(from, live, now, sync!.depth, sync!.pick);
-    if (!same(live, next)) sync!.adopt(structuredClone(next));
+    const live = value(), next = merge3(from, live, now, sync.depth, sync.pick);
+    if (!same(live, next)) sync.adopt(structuredClone(next));
   }
   /** Puts what this tab changed into what is stored at that moment. */
   async function mergeIn() {
     let mine!: V, next!: V, news = true;
     await store.update('kv', key, ((was: V | undefined) => {
       mine = structuredClone(value());
-      next = merge3(base, mine, was, sync!.depth, sync!.pick) ?? mine;
+      next = merge3(base, mine, was, sync.depth, sync.pick) ?? mine;
       news = !same(next, was);
       return next;
     }) as never);
@@ -146,7 +146,7 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
     }
     ready = true;
     worked();
-    if (sync) base = structuredClone(saved);
+    base = structuredClone(saved);
     await take(saved);
     if (dirty) save();
   }
@@ -160,7 +160,7 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
     if (!ready) return; // the next read that works writes it
     if (typeof indexedDB === 'undefined') return mark(key, 'none');
     const n = ++asked;
-    try { await slow('write', sync ? mergeIn() : store.put('kv', key, value() as never)); } catch (err) { return failed(err, 'write'); }
+    try { await slow('write', mergeIn()); } catch (err) { return failed(err, 'write'); }
     if (n === asked) { dirty = false; worked(); }
     stored?.();
   }
@@ -171,8 +171,6 @@ export function createKeeper<K extends keyof KvSchema>(key: K, { take, value, st
     get ready() { return ready; },
     /** Something is not stored yet. */
     get dirty() { return dirty; },
-    /** What is stored moved on and could not be read: take() gets it before the next write. */
-    unread() { ready = false; failed(null, 'read'); },
   };
 }
 

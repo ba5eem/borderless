@@ -21,7 +21,6 @@
 import { createHabits, ownDue, planBreak, planOf } from './breaks.ts';
 import { countsOf, MAX_GOAL } from './goals.ts';
 import { h } from './dom.ts';
-import * as store from './store.ts';
 import { createKeeper, edited as changedIn, merge3 } from './keeper.ts';
 import { localDay } from './tracker.ts';
 import type { BreaksUI } from './breaks-ui.ts';

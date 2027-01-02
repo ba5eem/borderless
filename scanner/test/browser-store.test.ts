@@ -86,13 +86,13 @@ test('a failed read is no empty history: nothing goes over it, and it is there o
   assert.ok(now.jobs[7].savedAt && now.rev > 9);
   assert.equal(Object.keys(t.data.jobs).length, 41);
   assert.equal(trouble(), null);
-  // Another tab wrote, and this one could not read it: read first, then write, and nothing counts twice.
+  // Another tab wrote, and this one could not read it: what it writes next goes on top of that all the same, and nothing counts twice.
   await store.put('kv', 'tracker', { ...now, jobs: { ...now.jobs, other: { key: 'other', title: 'From the other tab', savedAt: 'x', prepMs: 1 } }, rev: now.rev + 5, by: 'other' });
   const again = breakStore('readonly', 1);
   await t.reread();
   t.setSaved({ id: 8 }, true);
   await t.flush();
-  assert.equal(kv().get('tracker').jobs[8], undefined);
+  assert.ok(kv().get('tracker').jobs[8].savedAt && kv().get('tracker').jobs.other);
   again();
   await retryNow(); await t.flush();
   const last = kv().get('tracker');
@@ -201,7 +201,7 @@ test('no store at all: the page goes on, and is told only when something would b
   try {
     (globalThis as any).indexedDB = undefined;
     let took = 0;
-    const k = createKeeper('mine', { take: () => { took++; }, value: () => ({}) });
+    const k = createKeeper('mine', { take: () => { took++; }, value: () => ({}), sync: { depth: 2, adopt() {} } });
     await k.load();
     assert.deepEqual([took, k.ready, trouble()], [1, true, null]);
     await k.save();
@@ -235,4 +235,24 @@ test('a backup with an employer called "constructor" is merged without a made-up
   assert.deepEqual(conflicts, {});
   assert.deepEqual(out.tracker.usage.cos[key], { n: 2, at: 'x' });
   assert.ok(out.mine.watch[key] && out.tracker.away[key] && out.watchlist.marks[key]);
+});
+
+test('two trackers: a save that was still waiting does not go over an application marked in the other tab (#535)', async () => {
+  const [a, b] = [createTracker(), createTracker()];
+  await Promise.all([a.load(), b.load()]);
+  const job = (id: number, title: string) => ({ id, title, company: 'acme', companyName: 'Acme', url: null, location: '' });
+  a.setApplied(job(7001, 'First'), true);
+  await until(() => b.isApplied({ id: 7001 }));
+  // Both at the same moment, and a note on the role the other one has just un-marked.
+  a.setApplied(job(7002, 'Second'), true); a.setApplied(job(7001, 'First'), false);
+  b.setApplied(job(7003, 'Third'), true); b.setNote('7001', 'Ann knows them');
+  await until(() => a.isApplied({ id: 7003 }) && b.isApplied({ id: 7002 }) && !b.isApplied({ id: 7001 }));
+  const { jobs } = kv().get('tracker');
+  assert.deepEqual([7001, 7002, 7003].map((id) => !!jobs[id].appliedAt), [false, true, true]);
+  assert.equal(jobs[7001].note, 'Ann knows them');
+  // Removed stays removed, whatever the other tab saves next.
+  a.setNote('7002', 'x');
+  await until(() => kv().get('tracker').jobs[7002].note === 'x');
+  assert.equal(a.isApplied({ id: 7001 }), false);
+  assert.equal(!!kv().get('tracker').jobs[7001].appliedAt, false);
 });

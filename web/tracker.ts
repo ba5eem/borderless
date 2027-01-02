@@ -28,7 +28,6 @@
 // A job record may also carry `reported: { reason, at, issue, number, manual }` (report.ts) and
 // `hiddenAt`, a role hidden here without reporting it. Either keeps it out of the roles lists.
 
-import * as store from './store.ts';
 import { createKeeper } from './keeper.ts';
 import { cleanSourceName, pruneExpiredJobs } from './sources.ts';
 import { localDay, newId } from './browser-safe.ts';
@@ -319,21 +318,19 @@ export function createTracker() {
   let T: TrackerData = { jobs: Object.create(null), opens: [], browse: {}, away: bare(), limits: bare() };
   const listeners = new Set<() => void>();
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  // Two tabs each hold the tracker; each save says so to the others, which read it back, so a
-  // tab left open in the background never writes its older copy over newer work (#157).
   const tabId = Math.random().toString(36).slice(2);
-  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('borderless-tracker') : null;
-  (channel as { unref?(): void } | null)?.unref?.(); // Node's, so a test can end
   const adopt = (saved: SomeData): TrackerData => mergeTracker({ jobs: Object.assign(Object.create(null), saved.jobs ?? {}), opens: Array.isArray(saved.opens) ? saved.opens : [], browse: saved.browse ?? {}, applyFix: saved.applyFix, usage: saved.usage, away: bare(saved.away), limits: bare(saved.limits), rev: saved.rev ?? 0, by: saved.by });
-  /** Whether T holds the stored history, or only what you did before it could be read. */
-  let whole = false, legacyIds: Record<string, unknown> = {};
+  let legacyIds: Record<string, unknown> = {};
   // Nothing is written before the saved history is read: an almost empty one would go over it (#394, #460).
   const keeper = createKeeper(KEY, {
     take,
-    value: () => { T.rev = (T.rev ?? 0) + 1; T.by = tabId; return T; },
-    stored: () => channel?.postMessage({ rev: T.rev, by: tabId }),
+    value: () => T,
+    // Several tabs each hold the tracker. Each writes only what it changed: role by role, field by field, event by
+    // event. So a tab left open never puts its older copy over newer work (#157, #535).
+    sync: { depth: 4, adopt: (now) => { T = adopt(now); for (const fn of listeners) fn(); } },
   });
-  const flush = (): Promise<unknown> => { clearTimeout(saveTimer!); saveTimer = null; return keeper.save(); };
+  // rev and by: what a tab still running a version from before that goes by, to see that there is something newer.
+  const flush = (): Promise<unknown> => { clearTimeout(saveTimer!); saveTimer = null; T.rev = (T.rev ?? 0) + 1; T.by = tabId; return keeper.save(); };
   const save = () => { clearTimeout(saveTimer!); saveTimer = setTimeout(flush, 400); };
   // Something you did (Mark applied, Save, an outcome, a note) is written at once rather than
   // after the 400 ms wait, so a reload right after the click keeps it. Changes made in the same
@@ -351,31 +348,20 @@ export function createTracker() {
     held++;
     try { return fn(); } finally { if (!--held && pending) { pending = false; changed(); } }
   }
-  /** Reads back what another tab saved, if it is newer. A change of ours not saved yet goes first. */
-  async function reread() {
-    if (saveTimer) await flush();
-    // What is not stored yet stays; it is written when that works again (#459).
-    if (!keeper.ready || keeper.dirty) return;
-    let saved: Partial<TrackerData> | undefined;
-    try { saved = await store.get('kv', KEY); } catch { return keeper.unread(); } // newer work may be there (#460)
-    if (!saved || typeof saved !== 'object' || (saved.rev ?? 0) <= (T.rev ?? 0) || saved.by === tabId) return;
-    T = adopt(saved);
-    for (const fn of listeners) fn();
-  }
-  if (channel) channel.onmessage = (e) => { if (e.data?.by !== tabId) reread(); };
+  /** Takes over what another tab saved. A change of ours not saved yet goes with it. */
+  const reread = (): Promise<unknown> => (saveTimer ? flush() : keeper.reread());
 
   async function load(legacyApplied: Record<string, unknown> = {}) {
     legacyIds = { ...legacyApplied };
     await keeper.load();
     startBrowseClock();
   }
-  /** What the store held, when it could be read: at the start, or later when it failed at first (#460). */
+  /** What the store held, once it could be read: at the start, or later when it failed at first (#460). */
   function take(saved: Partial<TrackerData> | undefined) {
-    const early = T, sum = (a = 0, b = 0) => (whole ? Math.max(a, b) : a + b);
+    const early = T, sum = (a = 0, b = 0) => a + b;
     if (saved && typeof saved === 'object') {
       T = adopt(saved);
-      // What you did before a slow store answered goes on top of what it holds (#394). If this tab had read it
-      // before, both have the same older part, which counts once.
+      // What you did before a slow store answered goes on top of what it holds (#394).
       const both = <X>(a: X[], b: X[]) => { const has = new Set(a.map((x) => JSON.stringify(x))); return [...a, ...b.filter((x) => !has.has(JSON.stringify(x)))]; };
       for (const [k, r] of Object.entries(early.jobs)) {
         const was = T.jobs[k];
@@ -386,7 +372,6 @@ export function createTracker() {
       Object.assign(T.away, early.away); Object.assign(T.limits, early.limits);
       T.rev = Math.max(T.rev ?? 0, early.rev ?? 0);
     }
-    whole = true;
     // Once: every application gets its dated events (#155), from what it holds.
     if (mapEvents(T)) save();
     // Roles a provider let us keep for a while, never acted on, go when that runs out (#156).
