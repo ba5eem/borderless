@@ -2,10 +2,13 @@
 // tested. handsfree.ts carries a command out.
 
 export type Command =
-  | { kind: 'number'; n: number }
+  /** `open` when it was said so: a job is then opened, not only chosen. */
+  | { kind: 'number'; n: number; open?: true }
   | { kind: 'name'; words: string; n: number | null }
   /** A job listing by its number, and what to do with it ('' chooses it) (#500). */
   | { kind: 'job'; n: number; words: string }
+  /** A company by its number, and what to do with it ('' opens it). */
+  | { kind: 'company'; n: number; words: string }
   /** `show` is null when it flips: “numbers” alone. */
   | { kind: 'numbers'; show: boolean | null }
   | { kind: 'actions'; show: boolean }
@@ -38,12 +41,22 @@ export function numberOf(text: string, { alone = false } = {}): number | null {
 /** Lower case, without the punctuation dictation adds. */
 export const plain = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f’']/g, '').replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
 
+/** What people put around a command: “okay, can you open job two for me”. */
+const BEFORE = /^(?:(?:um+|uh+|okay|ok|hey|please|(?:can|could|would|will) you|i want (?:you )?to|i would like to|id like to|lets|let me|go ahead and) )+(?=.)/;
+const AFTER = /(?<=.)(?: (?:please|for me|thanks|thank you))+$/;
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth'];
+const NTH = new RegExp(`\\b(?:the )?(?:(${ORDINALS.join('|')})|(\\d{1,2})(?:st|nd|rd|th)) (jobs?|roles?|compan(?:y|ies)|employers?|one)\\b`);
+/** The same said the short way: “can you open up the second job” is “open job 2”. */
+const short = (t: string) => t.replace(BEFORE, '').replace(AFTER, '').replace(/^(?:open|pull|bring) up (?=.)/, 'open ')
+  .replace(NTH, (_, word: string | undefined, digits: string | undefined, what: string) => { const n = word ? ORDINALS.indexOf(word) + 1 : Number(digits); return what === 'one' ? String(n) : `${what} ${n}`; });
+
 const VERB = /^(?:please )?(?:open|click|press|tap|select|choose|pick|hit|push|go to|show|read out)(?: on)?(?: the)? /;
 const WORDS: Record<string, Command> = {
   back: { kind: 'back' }, 'go back': { kind: 'back' },
   close: { kind: 'close' }, 'close this': { kind: 'close' }, 'close it': { kind: 'close' }, cancel: { kind: 'close' },
   help: { kind: 'help' }, 'what can i say': { kind: 'help' },
   stop: { kind: 'stop' }, 'stop listening': { kind: 'stop' }, 'hands free off': { kind: 'stop' }, 'turn off': { kind: 'stop' },
+  ...Object.fromEntries(['baby mode off', 'turn off baby mode', 'turn baby mode off', 'stop baby mode', 'exit baby mode', 'close baby mode'].map((t) => [t, { kind: 'stop' } as const])),
   yes: { kind: 'yes' }, 'yes please': { kind: 'yes' }, no: { kind: 'no' }, 'never mind': { kind: 'no' },
   done: { kind: 'done' },
   'show available commands': { kind: 'help' }, 'available commands': { kind: 'help' }, 'show commands': { kind: 'help' }, commands: { kind: 'help' },
@@ -53,9 +66,10 @@ const WORDS: Record<string, Command> = {
 
 /** Words that only choose a job, and do nothing with it yet. */
 const CHOOSE = /^(?:select|choose|pick|focus|click|press|tap|go(?: to)?|show|(?:show )?actions|number)$/;
-/** "save job 3", "quick apply to job two", "mark job 3 as applied", "job 2", or null. */
-function jobCommand(t: string): Command | null {
-  const m = /^(.*?)\b(?:job|role) (?:number )?(.+)$/.exec(t);
+const NUMBERED = { job: /^(.*?)\b(?:jobs?|roles?) (?:number )?(.+)$/, company: /^(.*?)\b(?:compan(?:y|ies)|employers?) (?:number )?(.+)$/ };
+/** "save job 3", "quick apply to job two", "mark job 3 as applied", "job 2", "open company two", or null. */
+function numbered(kind: 'job' | 'company', t: string): Command | null {
+  const m = NUMBERED[kind].exec(t);
   if (!m) return null;
   const said = m[2].split(' ');
   for (let k = Math.min(said.length, 5); k > 0; k--) {
@@ -63,25 +77,28 @@ function jobCommand(t: string): Command | null {
     if (!n) continue;
     const before = m[1].trim().replace(/^please /, '').replace(/(?:^| )(?:(?:to|for|on|of|with|from) )?(?:the|this)?$/, '').replace(/ (?:to|for|on|of|with|from)$/, '');
     const words = `${before} ${said.slice(k).join(' ').replace(/^(?:as|to|please)\b/, '').trim()}`.trim();
-    return { kind: 'job', n, words: CHOOSE.test(words) ? '' : words };
+    return { kind, n, words: CHOOSE.test(words) ? '' : words };
   }
   return null;
 }
 
-/** What to do for what was said, or null for nothing. */
-export function parseCommand(said: string): Command | null {
+/**
+ * What to do for what was said, or null for nothing. `exact` takes the words as they are: while an answer is dictated,
+ * “I want to close” is an answer and not “close”.
+ */
+export function parseCommand(said: string, { exact = false } = {}): Command | null {
   const typed = /^\s*(?:type|write|enter)[\s,:]+(.+)$/is.exec(said);
   if (typed) return { kind: 'type', text: typed[1].trim() };
-  const t = plain(said);
+  const t = exact ? plain(said) : short(plain(said));
   if (!t) return null;
   if (Object.hasOwn(WORDS, t)) return WORDS[t];
   const roll = /^(?:scroll |page |go )?(?:the )?(?:(list|panel|side|jobs) )?(down|up|top|bottom|to the top|to the bottom)(?: (?:in |on )?(?:the )?(list|panel|side|jobs))?$/.exec(t);
   if (roll) { const w = roll[1] ?? roll[3]; return { kind: 'scroll', to: roll[2].replace('to the ', '') as 'down', where: !w ? null : w === 'list' ? 'list' : 'panel' }; }
-  const job = jobCommand(t);
-  if (job) return job;
+  const one = numbered('job', t) ?? numbered('company', t);
+  if (one) return one;
   const rest = t.replace(VERB, '').replace(/^(?:number|item) /, '');
   const n = numberOf(rest, { alone: true });
-  if (n !== null) return { kind: 'number', n };
+  if (n !== null) return /^(?:please )?open /.test(t) ? { kind: 'number', n, open: true } : { kind: 'number', n };
   // "read two": the second Read. The words stay whole too, for a name that ends in a number.
   const m = /^(.+?) (?:number )?(\S+(?: \S+)?)$/.exec(t), last = t.split(' ');
   for (const k of [2, 1]) if (m && last.length > k) { const v = numberOf(last.slice(-k).join(' ')); if (v) return { kind: 'name', words: last.slice(0, -k).join(' ').replace(/ number$/, ''), n: v }; }
@@ -105,9 +122,13 @@ export function matchNames(names: string[], words: string): number[] {
   return [];
 }
 
+/** The posting on the employer's own site: what people call it, and the buttons that open it. */
+export const EMPLOYER_PAGE = /^(?:(?:open|show|go to) )?(?:the )?(?:employers?|company|companys) (?:page|site|website|posting)$/;
+export const AT_EMPLOYER = ['open posting', 'open the posting to apply'];
 /** What people call an action, and the buttons that do it, the best one first. */
 const CALLED: [words: RegExp, names: string[]][] = [
-  [/^(?:open|view)$/, ['open posting', 'read']],
+  [/^(?:open|view)$/, ['read', 'open posting']],
+  [EMPLOYER_PAGE, AT_EMPLOYER],
   [/^(?:(?:check|read|show|see) )?(?:the )?(?:requirements|details|description)$/, ['read']],
   [/^apply$/, ['quick apply', 'open posting']],
   [/^customi[sz]e(?: (?:the |my )?resume)?$/, ['customize resume', 'customize']],

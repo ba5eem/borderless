@@ -8,6 +8,14 @@ export type Kind = keyof typeof KINDS;
 export interface Release { version: string; date: string; title: string; items: [kind: Kind, text: string][] }
 
 export const CHANGES: Release[] = [
+  { version: '1.21.0', date: '2027-01-02', title: 'Baby mode', items: [
+    ['better', 'Hands-free is now called 🍼 Baby mode: use Borderless by voice when your hands are full. “Baby mode off” turns it off.'],
+    ['new', 'Baby mode: companies have numbers too. Say “open company 2”.'],
+    ['better', 'Baby mode: “open job 2” opens the posting here, in Borderless. “Open employer page” goes to the employer’s site.'],
+    ['better', 'Baby mode understands more ways to say it, such as “can you open up job two” and “open the second job”.'],
+    ['fixed', 'Baby mode: the numbers of companies and jobs no longer disappear when you open a company or choose a job. They stay until you say “hide numbers”.'],
+    ['new', 'Turn Baby mode on and off with Alt+Shift+V (⌥⇧V on a Mac), or let it start with Borderless: see Display in Preferences.'],
+  ] },
   { version: '1.20.1', date: '2027-01-02', title: 'Sorting no longer freezes the page', items: [
     ['fixed', 'Sorting or filtering by easiest to apply, best opportunity, match and the other estimates froze the page, and a reload froze it again because the sort is remembered. It now takes about a second the first time.'],
   ] },
