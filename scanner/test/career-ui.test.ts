@@ -3,7 +3,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, settled } from './fake-idb.ts';
-import { page, seen } from './fake-dom.ts';
+import { answer, page, seen } from './fake-dom.ts';
 import type { FakeElement } from './fake-dom.ts';
 import { idle, job, until } from './make.ts';
 import type { CareerViewContext } from '../../web/career-ui.ts';
@@ -30,7 +30,7 @@ const fetched: string[] = [], realFetch = globalThis.fetch;
 beforeEach(async () => {
   await settled();
   for (const k of ['career', 'disc', 'insights']) data.get('kv')?.delete(k);
-  page(); globalThis.confirm = () => true; fetched.length = 0;
+  page(); fetched.length = 0;
   globalThis.fetch = async (u) => { fetched.push(String(u)); return Response.json({ description: 'Requirements\nNode.js and Kubernetes.' }); };
 });
 test.after(() => { globalThis.fetch = realFetch; });
@@ -153,8 +153,7 @@ test('DISC on the page: reading twice changes nothing, a deleted reading is gone
   await until(() => part().textContent.includes('Nothing changed since the last time'));
   assert.equal(all().length, 1);
   assert.notEqual(p.draw().get('.cp-glance b').textContent, 'Not read yet');
-  globalThis.confirm = () => false;
-  part().button('Delete all readings').click(); await idle();
+  part().button('Delete all readings').click(); answer(false); await idle();
   assert.equal(all().length, 1, 'asked first');
   part().get('.dx-hist').querySelectorAll('button').find((b) => b.textContent === 'Delete')!.click();
   await until(() => !all().length);
@@ -175,7 +174,7 @@ test('DISC: LinkedIn text is kept when you save it, set beside the résumé, and
   assert.match(part().get('.dx-cmp').textContent, /Two side by side/);
   part().button('Change LinkedIn text').click();
   assert.match(part().get('#dx-li').value, /^About/);
-  part().button('Remove it and its readings').click();
+  part().button('Remove it and its readings').click(); answer(true);
   await until(() => !p.disc.data.linkedin);
   assert.deepEqual(newest(p.disc.data).map((s) => s.ref), ['d1']);
   assert.deepEqual(fetched, [], 'none of it left the browser');

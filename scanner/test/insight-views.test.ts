@@ -3,7 +3,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, settled } from './fake-idb.ts';
-import { page, seen } from './fake-dom.ts';
+import { answer, page, seen } from './fake-dom.ts';
 import { idle, job, part, until } from './make.ts';
 import type { InsightViewContext } from '../../web/apps-insight-ui.ts';
 import type { Doc, JobRecord, OutcomePick } from '../../web/types.ts';
@@ -26,7 +26,7 @@ const sent = (n: number, back: '' | 'rejected' | 'interview' | 'no_reply' = '', 
   events: [{ type: 'submitted', at: at(day(n)) }, ...(back ? [{ type: back, at: at(day(n + 4)) }] : [])], ...more });
 const many = (n: number, back: Parameters<typeof sent>[1] = '', from = 0) => Array.from({ length: n }, (_, i) => sent(from + i, back));
 const resume = (text: string, more: Partial<Doc> = {}): Doc => ({ id: 'r1', name: 'Main', kind: 'resume', size: 1, text, addedAt: at('2026-01-01'), updatedAt: at('2026-01-01'), ...more });
-beforeEach(async () => { await settled(); for (const k of data.get('kv')?.keys() ?? []) if (k !== 'dbGeneration') data.get('kv')!.delete(k); page(); globalThis.confirm = () => true; });
+beforeEach(async () => { await settled(); for (const k of data.get('kv')?.keys() ?? []) if (k !== 'dbGeneration') data.get('kv')!.delete(k); page(); });
 
 // ---------- Application insights ----------
 async function insightPage(records: JobRecord[], more: Partial<InsightViewContext> = {}) {
@@ -83,11 +83,9 @@ test('insights: an experiment is saved, compared from its first day, ended and r
   row.button('End Shorter résumé today').click();
   await until(() => p.store.experiments[0].end);
   assert.equal(p.store.experiments[0].end, localDay());
-  globalThis.confirm = () => false;
-  p.draw().button('Remove Shorter résumé').click(); await idle();
+  p.draw().button('Remove Shorter résumé').click(); answer(false); await idle();
   assert.equal(p.store.experiments.length, 1, 'asked first');
-  globalThis.confirm = () => true;
-  p.draw().button('Remove Shorter résumé').click();
+  p.draw().button('Remove Shorter résumé').click(); answer(true);
   await until(() => !p.store.experiments.length);
 });
 

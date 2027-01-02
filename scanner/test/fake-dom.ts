@@ -193,6 +193,12 @@ export function page({ visible = true } = {}): FakeDocument {
 /** What web/ built, as the element of this page it really is. */
 export function seen(el: unknown): FakeElement { if (!(el instanceof FakeElement)) throw new Error('not an element of this page'); return el; }
 
+/** Answers the question the page is asking (web/ask.ts), and fails when it asks none. */
+export function answer(yes: boolean) {
+  const q = (document as unknown as FakeDocument).body.get('dialog.ask-dlg');
+  if (yes) q.get('form').fire('submit'); else q.get('[data-answer="no"]').click();
+}
+
 /** localStorage and sessionStorage, empty. */
 export function storage(): Storage {
   const m = new Map<string, string>();

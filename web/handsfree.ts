@@ -140,7 +140,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
     return (open.length > 1 ? open.find((d) => { const r = d.getBoundingClientRect(); return document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).includes(d); }) : null) ?? open.at(-1) ?? null;
   };
   /** The buttons of a question the page is asking (ask.ts, #541). It is the question, so its buttons are not asked about again. */
-  const question = () => { const d = front(), b = (a: string) => d!.querySelector<HTMLButtonElement>(`[data-answer="${a}"]`)!; return d?.matches('.ask-dlg') ? { yes: b('yes'), no: b('no'), text: nameOf(d.querySelector('h2')!) } : null; };
+  const question = () => { const d = front(), b = (a: string) => d!.querySelector<HTMLButtonElement>(`[data-answer="${a}"]`)!; return d?.querySelector('[data-answer]') ? { yes: b('yes'), no: b('no'), text: nameOf(d.querySelector('h2')!) } : null; };
   const mine = (el: Node) => layer.contains(el) || marks.contains(el);
   /** What stays the same about something on the page when it is drawn again: what it is, and which one of those. */
   function keyOf(el: Element, what: string, used: Set<string>): string {
@@ -368,7 +368,7 @@ export function createHandsFree(ctx: HandsFreeContext = {}) {
   function press(el: HTMLElement, sure = false, of = '') {
     const name = nameOf(el);
     if (!el.isConnected) { tell('That is no longer on the page. Look at the numbers again.'); soon(); return; }
-    if (!sure && !el.closest('.ask-dlg') && needsYes(name)) { asking = { el, of }; tell(`${of}Press “${name}”? Say yes or no.`); return; }
+    if (!sure && !el.matches('[data-answer]') && needsYes(name)) { asking = { el, of }; tell(`${of}Press “${name}”? Say yes or no.`); return; }
     lastPressed = el;
     if (el instanceof HTMLSelectElement) {
       choose(`${name}: say a number`, [...el.options].filter((o) => !o.disabled).map((o) => ({ text: o.label, run: () => { el.value = o.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); tell(`${name}: ${o.label}`); } })));
