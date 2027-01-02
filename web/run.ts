@@ -11,7 +11,15 @@ import { worthScoring, locationExcerpt, fitExcerpt } from './filters.ts';
 import { TOP } from './semantic/closeness.ts';
 import { HAIKU, SONNET, WW_VERSION, checkWorldwide, scoreFit, readCareersPage, estimate, priceKnown, describeError, Refused, TooLong } from './claude.ts';
 import type { AiClient, PaidError } from './claude.ts';
-import type { AiLabel, CareersPage, CareersPageText, Fit, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
+import type { AiLabel, CareersPage, CareersPageText, Fit, IsoTime, LabelList, OpenList, OpenRole, OpenRoles, PageRead, PostingText, Profile, Settings } from './types.ts';
+
+export interface LastRun { at: IsoTime; usd: number; counts: { labels: number; fits: number; pages: number }; skipped: number; stopped: string | null }
+declare module './store.ts' {
+  interface KvSchema {
+    spend: Record<string, number>;
+    lastRun: LastRun;
+  }
+}
 
 /** What this browser has already paid for, by labelKey, fitKey and company:pageHash. */
 export interface Paid { labels: Map<string, AiLabel>; fits: Map<string, Fit>; pages: Map<string, PageRead> }

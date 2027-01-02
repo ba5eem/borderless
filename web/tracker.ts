@@ -35,6 +35,10 @@ import { localDay, newId } from './browser-safe.ts';
 import { mergeTracker } from './merged.ts';
 import type { AppAbout, ApplyLimit, CompanyLinks, Day, IsoTime, Job, JobEvent, JobRecord, OpenKind, Outcome, OutcomePick, RejectWhy, Reported, Seniority, TrackerData, Usage } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { tracker: Partial<TrackerData>; }
+}
+
 /** A tracker as saved data may hold it: any part may be missing. */
 type SomeData = Partial<TrackerData>;
 type MaybeRecord = JobRecord | null | undefined;

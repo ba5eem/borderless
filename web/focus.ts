@@ -30,6 +30,10 @@ import type { Day } from './types.ts';
 import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
 
+declare module './store.ts' {
+  interface KvSchema { focus: Partial<FocusData>; }
+}
+
 /** A day and the active seconds counted on it by then. */
 export interface FocusMark { day: Day; s: number }
 export interface FocusSession extends FocusMark { kind: string; minutes: number; paused?: number; doneDay?: Day | null }

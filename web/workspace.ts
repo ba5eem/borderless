@@ -18,6 +18,10 @@ import type { Documents } from './documents.ts';
 import type { Tracker } from './tracker.ts';
 import type { DocKind, Draft, DraftPart, Job, PostingDetail } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { workspace: Record<string, Draft>; }
+}
+
 export const MAX_DRAFTS = 40;
 
 const draftsIn = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, Draft> : {});

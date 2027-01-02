@@ -1907,7 +1907,7 @@ journey('another AI service, and asking questions about the page (#303, #304)', 
   const kept = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).get('kv', 'llm')));
   assert.ok(!kept.includes('sk-openai-test-9876'), 'the key is sealed');
   // @ts-expect-error the page's own module, by its address there
-  const saved = await page.evaluate(async () => JSON.stringify(await (await import('/store.js')).exportAll())), sealed = JSON.parse(kept).services.openai.sealed;
+  const saved = await page.evaluate(async () => JSON.stringify(await (await import('/backup-io.js')).exportAll())), sealed = JSON.parse(kept).services.openai.sealed;
   assert.ok(saved.includes('gpt-6.2-sol'), 'the service and its models are in a backup (#395)');
   assert.ok(sealed && !saved.includes(JSON.stringify(sealed)) && !saved.includes('sk-openai-test-9876') && !saved.includes('"sealed"'), 'its key is not, sealed or readable');
   await s.getByRole('button', { name: 'Close' }).click();

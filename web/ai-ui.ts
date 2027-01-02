@@ -15,15 +15,24 @@ import { loadOpen, shortlistPlan, plan as makePlan, run as runPlan, costText, ma
 import { makeClient, testKey, describeError, useProvider } from './claude.ts';
 import { PROVIDERS, ANTHROPIC, NO_KEY, aiName, sentTo, isClaude } from './llm/providers.ts';
 import { providerPicker } from './llm/settings.ts';
-import { createDataUI } from './data-ui.ts';
+import { onDemand } from './ondemand.ts';
 import type { createOwner } from './admin.ts';
 import type { ProviderId } from './llm/providers.ts';
 import type { ServicePatch } from './llm/settings.ts';
 import type { RunPlan } from './run.ts';
 import type { Closeness } from './semantic/closeness.ts';
-import type { LastRun, LlmChoice, LlmService } from './store.ts';
+import type { LastRun } from './run.ts';
+import type { LlmChoice, LlmService } from './llm/settings.ts';
 import type { AiLabel, Company, Day, Fit, Job, Mine, OpenRole, OpenRoles, PageRead, PlacedJob, PostingDetail, Profile, Settings, StatusError } from './types.ts';
 import type { Tracker } from './tracker.ts';
+
+declare module './store.ts' {
+  interface KvSchema {
+    settings: Settings;
+    profile: Partial<Profile>;
+    lastVisit: Day;
+  }
+}
 
 /** Where a dialog returns to when it is left. */
 export interface BackTo { label: string; go: () => void }
@@ -90,7 +99,8 @@ export function createAI({ companyName, selectCompany, onChange, owner = null, t
   /** Goes up when roles, checks or scores may be others than before. */
   let revision = 0;
   const bar = h('div', { class: 'runbar', role: 'status', 'aria-live': 'polite' });
-  const dataUI = createDataUI({ apiKey: () => A.claudeKey, getMine: () => mine, restoreKey });
+  // With the merging of backups, chats included: loads when it is first opened (#554).
+  const dataUI = onDemand(() => import('./data-ui.ts').then((m) => m.createDataUI({ apiKey: () => A.claudeKey, getMine: () => mine, restoreKey })));
   const dialog = h('dialog', { class: 'settings', 'aria-label': 'AI settings' });
   // Erase everything ran in another tab (#118): drop what this tab holds and start again empty.
   // A restore in another tab (#158) keeps this tab's own key; a reset does not.

@@ -1,7 +1,11 @@
 // Employers that were listed twice and are one entry now (#497), by the id that is gone. What you saved under that
 // one (a ★, a note, a hidden employer, a role, a link) is read as the one that stays. companies.json has the same list
 // under `duplicates`, with the reasons; a test keeps the two in step.
-import type { Mine, TrackerData } from './types.ts';
+import type { LegacyMine, Mine, TrackerData } from './types.ts';
+
+declare module './store.ts' {
+  interface KvSchema { mine: Partial<Mine> & LegacyMine; }
+}
 
 export const MERGED_IDS: Record<string, string> = {
   'bird-formerly-messagebird': 'messagebird',

@@ -6,6 +6,10 @@ import * as store from '../store.ts';
 import type { Profile } from '../types.ts';
 import type { PersonRank, Question, RankMessage, RankReply, RolePair, WhyLine, WordsRank } from './worker.ts';
 
+declare module '../store.ts' {
+  interface KvSchema { closeness: { on: boolean }; }
+}
+
 export interface ClosenessContext {
   profile(): Pick<Profile, 'about' | 'stack' | 'categories'>;
   /** The text of your main résumé. */

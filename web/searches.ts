@@ -14,6 +14,10 @@ import * as store from './store.ts';
 import type { AppState, Company, Filters, IsoTime } from './types.ts';
 import type { Layout } from './layout.ts';
 
+declare module './store.ts' {
+  interface KvSchema { savedSearches: Record<string, SavedSearch>; }
+}
+
 type FilterKey = keyof Filters;
 /** A named search. `filters` holds what differed from the defaults, and may come from an older version. */
 export interface SavedSearch { id: string; name: string; filters: Partial<Filters>; layout: string | null; createdAt: IsoTime | null; updatedAt: IsoTime | null }

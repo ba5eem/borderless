@@ -12,6 +12,10 @@ import { RULES, DIM_KEYS, TRAIT_KEYS, analyze, checkQuotes, inputKey, inputOf } 
 import type { DiscResult, ProfileInput, Source } from './disc.ts';
 import type { Doc, IsoTime } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { disc: DiscData; }
+}
+
 export const LINKEDIN = 'linkedin';
 export type By = 'rules' | 'ai';
 export interface Scan {

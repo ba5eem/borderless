@@ -18,6 +18,10 @@ import type { Kid } from './dom.ts';
 import type { Tracker } from './tracker.ts';
 import type { CompanyDetail, CompanyFacts, Doc, Fit, IsoTime, Job, PostingDetail } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema { interviewPrep: Record<string, SavedPrep>; }
+}
+
 /** A prep as this browser keeps it. */
 export interface SavedPrep { at: IsoTime; resumeHash: string; resumeName: string; model: string; usd: number; prep: InterviewPrep }
 export interface InterviewOptions {

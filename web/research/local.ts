@@ -9,6 +9,10 @@ import { newId } from '../browser-safe.ts';
 import type { IsoTime } from '../types.ts';
 import type { ReviewedCompat, Validation } from './compat.ts';
 
+declare module '../store.ts' {
+  interface KvSchema { researchLocal: Partial<LocalResearch>; }
+}
+
 // What /api/research answers, to the owner from the server and to a visitor from this file.
 export interface ProviderTool { name: string; description?: string; readOnly: boolean; required?: string[] }
 /** One provider's last 14 days. */

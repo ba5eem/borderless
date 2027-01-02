@@ -13,6 +13,10 @@ import { keep } from '../keeper.ts';
 import { cleanData, cleanDetails, qKey } from './details.ts';
 import type { Details, HowTo, LogEntry, Prepared, QuickApplyData } from './types.ts';
 
+declare module '../store.ts' {
+  interface KvSchema { quickApply: QuickApplyData; }
+}
+
 /** The newest this many prepared applications are kept; the ones you sent longest ago go first. */
 export const MAX_PREPARED = 300;
 const MAX_LOG = 60;

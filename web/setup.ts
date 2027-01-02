@@ -14,7 +14,14 @@ import { LEVELS, URGENCY } from './seeker.ts';
 import { choice, languageList } from './prefs.ts';
 import type { Attrs, Kid } from './dom.ts';
 import type { PrefsOpen } from './prefs.ts';
-import type { AppState, Company, Level, Mine, Profile, SomeProfile, Urgency } from './types.ts';
+import type { AppState, Company, IsoTime, Level, Mine, Profile, SomeProfile, Urgency } from './types.ts';
+
+declare module './store.ts' {
+  interface KvSchema {
+    setup: { at: IsoTime; how?: string; steps?: string[] };
+    tourSeen: IsoTime;
+  }
+}
 
 export interface SetupContext {
   companies: () => Company[];

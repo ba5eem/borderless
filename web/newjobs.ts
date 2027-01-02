@@ -22,6 +22,14 @@ import type { RoleSource } from './dedupe.ts';
 import type { Tracker } from './tracker.ts';
 import type { Day, IsoTime, Job, JobFacts, NewPostings, Profile, SomeProfile, Workplace, WorldwideLabel } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema {
+    newJobsMark: number;
+    newJobsSeen: number;
+    newJobsRecent: NewRole[];
+  }
+}
+
 /**
  * A role in New jobs: one of Borderless's own (NewPosting), or one found on another job board,
  * which has a `source` and no id. Also as this browser kept it, maybe by an older version.

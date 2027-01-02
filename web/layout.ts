@@ -7,6 +7,13 @@
 import { h } from './dom.ts';
 import { createKeeper, merge3 } from './keeper.ts';
 
+declare module './store.ts' {
+  interface KvSchema {
+    layout: LayoutPrefs;
+    layoutViews: Record<string, LayoutPrefs>;
+  }
+}
+
 export type Group = 'top' | 'aside';
 /** An arrangement of the page: what is shown, in which order, and the sizes in px. */
 export interface LayoutPrefs { order: Record<Group, string[]>; hidden: Record<string, boolean>; chartH: number; asideW: number; compact: boolean }

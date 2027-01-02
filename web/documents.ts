@@ -20,6 +20,13 @@ import { newId } from './browser-safe.ts';
 import type { Tracker } from './tracker.ts';
 import type { Doc, DocKind, JobRecord } from './types.ts';
 
+declare module './store.ts' {
+  interface KvSchema {
+    documents: Record<string, Doc>;
+    [file: `docfile:${string}`]: { type: string; data: string };
+  }
+}
+
 export const MAX_FILE = 4 * 1024 * 1024;
 export const MAX_DOCS = 1000;
 const MAX_TEXT = 200_000;

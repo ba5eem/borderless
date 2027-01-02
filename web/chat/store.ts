@@ -7,6 +7,10 @@ import { cleanChats, emptyChats, pruned, MAX_MSGS } from './talks.ts';
 import type { Chats, Msg, Talk } from './talks.ts';
 import type { Job } from '../types.ts';
 
+declare module '../store.ts' {
+  interface KvSchema { chats: Chats; }
+}
+
 export type Talks = ReturnType<typeof createTalks>;
 export function createTalks() {
   let D: Chats = emptyChats(), loaded: Promise<unknown> | null = null, last: Promise<unknown> = Promise.resolve();

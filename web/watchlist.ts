@@ -22,6 +22,10 @@ import type { Company, CompanyDetail, Day, DetailPosting, JobRecord, PulseCompan
 import type { IntelContext } from './intel.ts';
 import type { Compare } from './compare.ts';
 
+declare module './store.ts' {
+  interface KvSchema { watchlist: Partial<WatchlistData>; }
+}
+
 export type ChangeKind = 'new' | 'reopened' | 'policy' | 'news' | 'coverage' | 'followup';
 /** One thing that changed at an employer. */
 export interface Change {

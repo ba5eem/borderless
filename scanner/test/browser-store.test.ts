@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, db as fakeDb } from './fake-idb.ts';
 import * as store from '../../web/store.ts';
+import { exportAll, importAll } from '../../web/backup-io.ts';
 import { createDocuments } from '../../web/documents.ts';
 import { createTracker } from '../../web/tracker.ts';
 import { limitOf } from '../../web/avoid.ts';
@@ -34,7 +35,7 @@ test('documents: two tabs adding at once keep both, and a file never stays witho
   assert.equal(kv().has(`docfile:${y.id}`), true);
   // One left over from before is in no backup, and goes.
   await store.put('kv', 'docfile:lost', { type: 't', data: 'd' });
-  const keys = Object.keys((await store.exportAll()).kv);
+  const keys = Object.keys((await exportAll()).kv);
   assert.ok(!keys.includes('docfile:lost') && keys.includes(`docfile:${y.id}`));
   await store.pruneFiles();
   assert.deepEqual([...kv().keys()].filter((k) => k.startsWith('docfile:')), [`docfile:${y.id}`]);
