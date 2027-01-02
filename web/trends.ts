@@ -98,8 +98,8 @@ export function consistencySentence(k: Consistency, catLabel = ''): string {
 export function monthStrip(hist: CompanyHistory, cat = 'all', { onPick, picked }: { onPick?: (month: string) => void; picked?: string | null } = {}) {
   // Months before tracking began are said once, not as a row of empty cells.
   const first = hist.monthly.findIndex((m) => m.state !== 'before');
-  const shown = first < 0 ? [] : hist.monthly.slice(first);
-  return h('div', { class: 'tstrip', role: 'group', 'aria-label': 'Openings by month' }, first > 0 ? h('div', { class: 'tm s-before' }, h('span', { class: 'tml' }, `${MON[+hist.monthly[0].month.slice(5, 7) - 1]}–${MON[+hist.monthly[first - 1].month.slice(5, 7) - 1]}`), h('span', { class: 'tmv m' }, 'not tracked')) : null,
+  const shown = first < 0 ? [] : hist.monthly.slice(first), from = hist.monthly[0], to = hist.monthly[first - 1];
+  return h('div', { class: 'tstrip', role: 'group', 'aria-label': 'Openings by month' }, from && to ? h('div', { class: 'tm s-before' }, h('span', { class: 'tml' }, `${MON[+from.month.slice(5, 7) - 1]}–${MON[+to.month.slice(5, 7) - 1]}`), h('span', { class: 'tmv m' }, 'not tracked')) : null,
     first < 0 ? h('div', { class: 'tm s-before' }, h('span', { class: 'tmv m' }, 'not read yet')) : null,
     shown.map((m) => {
     const x = monthFor(m, cat), n = x.opened + x.reopened;
@@ -155,8 +155,8 @@ export function consistencySection(c: Pick<Company, 'tracked'>, hist: CompanyHis
     k.inventory ? h('p', { class: 'mut note' }, `${plural(k.inventory, 'role')} already open at the first read (${k.start ? fmtDay(k.start) : 'first scan'}) count as inventory, not openings.`) : null,
     monthStrip(hist, cat, { onPick: pick, picked }),
     h('p', { class: 'mut note tleg' }, '+ opened · ↺ reopened · − closed · “partial”: some days not read · “no scan”: unknown, not zero · “first”: tracking began. Click a month for its roles.'),
-    rows ? [h('div', { class: 'lbl' }, `${monLabel(picked!)}: ${plural(rows.length, 'role')}`), roleList(rows, picked!)] : null,
-    h('p', { class: 'mut note' }, `Last 30 days: ${hist.last30!.opened} new (${hist.last30!.reopened} reopened), ${hist.last30!.closed} closed: the same count as Ranking and the matrix’s Open column notes.`),
+    picked && rows ? [h('div', { class: 'lbl' }, `${monLabel(picked)}: ${plural(rows.length, 'role')}`), roleList(rows, picked)] : null,
+    hist.last30 ? h('p', { class: 'mut note' }, `Last 30 days: ${hist.last30.opened} new (${hist.last30.reopened} reopened), ${hist.last30.closed} closed: the same count as Ranking and the matrix’s Open column notes.`) : null,
     h('p', { class: 'mut note' }, seasonNote(hist, k)),
     h('p', { class: 'mut note' }, LIMITS_NOTE));
 }
@@ -187,7 +187,7 @@ export function createTrends({ companies, watched, history, select, rerender, ca
     history.loadMany(boards.map((c) => c.id), 365);
     const hs = boards.map((c): [Company, CompanyHistory | null] => [c, history.get(c.id, 365)]);
     const ready = hs.filter(([, x]) => x) as [Company, CompanyHistory][];
-    const months = ready[0]?.[1].months ?? [];
+    const months = ready[0]?.[1].months ?? [], from = months[0], to = months.at(-1);
     const tot = ready.reduce((a, [, x]) => { const k = consistency(x, T.cat); a.o += k.opened; a.r += k.reopened; a.x += k.closed; a.obs += k.observed; return a; }, { o: 0, r: 0, x: 0, obs: 0 });
     const others = pool.length - boards.length;
     const seg = (key: 'scope', opts: [value: string, label: string, tip: string][]) => h('span', { class: 'segs' }, opts.map(([v, t, tip]) => h('button', { class: 'sg sm' + (T[key] === v ? ' on' : ''), type: 'button', 'aria-pressed': String(T[key] === v), title: tip, onclick: () => { T[key] = v; T.open = null; T.month = null; rerender(); } }, t)));
@@ -210,11 +210,11 @@ export function createTrends({ companies, watched, history, select, rerender, ca
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Company'), months.map((m) => h('th', { scope: 'col', class: 'm' }, MON[+m.slice(5, 7) - 1])), h('th', { scope: 'col', title: 'Months with an opening or reopening, of months with at least one day read' }, 'Active / observed'))),
         h('tbody', null, hs.map(([c, x]) => {
           if (!x) return h('tr', null, h('th', { scope: 'row' }, c.name), h('td', { colspan: String(months.length + 1), class: 'mut' }, history.state(c.id, 365) === 'failed' ? 'Could not load' : 'Loading…'));
-          const k = consistency(x, T.cat);
+          const k = consistency(x, T.cat), since = x.start ? x.monthly[lead(x)]?.month ?? x.months.at(-1) : undefined;
           return [h('tr', { class: T.open === c.id ? 'on' : '' },
             h('th', { scope: 'row' }, h('button', { class: 'lk', type: 'button', onclick: () => select(c.id), title: 'Open the company' }, c.name)),
             // The months before tracking began are one cell: unknown, said once.
-            lead(x) ? h('td', { class: 'tc s-before', colspan: String(lead(x)), title: `Before Borderless read this job board: unknown, not zero.` }, h('span', { class: 'm' }, x.start ? `not tracked before ${monLabel(x.monthly[lead(x)]?.month ?? x.months.at(-1)!)}` : 'not read yet')) : null,
+            lead(x) ? h('td', { class: 'tc s-before', colspan: String(lead(x)), title: `Before Borderless read this job board: unknown, not zero.` }, h('span', { class: 'm' }, since ? `not tracked before ${monLabel(since)}` : 'not read yet')) : null,
             x.monthly.slice(lead(x)).map((m) => h('td', { class: `tc s-${m.state}` + (T.open === c.id && T.month === m.month ? ' on' : ''), title: monthTip(m, T.cat) },
               m.state === 'before' || m.state === 'missing' ? h('span', { class: 'm' }, monthText(m, T.cat))
                 : h('button', { class: 'm', type: 'button', 'aria-label': monthTip(m, T.cat), onclick: () => { T.month = T.open === c.id && T.month === m.month ? null : m.month; T.open = c.id; rerender(); } }, monthText(m, T.cat)))),
@@ -222,7 +222,7 @@ export function createTrends({ companies, watched, history, select, rerender, ca
           T.open === c.id && T.month ? h('tr', { class: 'drill' }, h('td', { colspan: String(months.length + 2) },
             h('div', { class: 'lbl' }, `${c.name} · ${monLabel(T.month)}${T.cat === 'all' ? '' : ` · ${CAT_LABEL[T.cat]}`}`), roleList(supporting(x, T.month, T.cat), T.month))) : null];
         })))) : null,
-      boards.length ? h('p', { class: 'mut note' }, `Inputs: ${plural(ready.length, 'company', 'companies')} with a job board${others ? `, ${others} without one (or past the first ${LIMIT}) left out` : ''}; ${tot.o} openings, ${tot.r} reopenings and ${tot.x} closures over ${plural(tot.obs, 'observed company-month')}. Window: ${months.length ? `${monLabel(months[0])} to ${monLabel(months.at(-1)!)}` : '12 months'}.`) : null,
+      boards.length ? h('p', { class: 'mut note' }, `Inputs: ${plural(ready.length, 'company', 'companies')} with a job board${others ? `, ${others} without one (or past the first ${LIMIT}) left out` : ''}; ${tot.o} openings, ${tot.r} reopenings and ${tot.x} closures over ${plural(tot.obs, 'observed company-month')}. Window: ${from && to ? `${monLabel(from)} to ${monLabel(to)}` : '12 months'}.`) : null,
       h('p', { class: 'mut note tleg' }, '+ opened · ↺ reopened · − closed · “partial”: some days not read · “so far”: this month · “no scan”: unknown, not zero · “first”: the first read, whose roles are inventory · “not tracked”: before Borderless read the board.'),
       h('p', { class: 'mut note' }, 'The matrix counts roles by the date each posting gives; this counts what Borderless saw open, reopen and close, so the two can differ in months before tracking began.'),
       h('p', { class: 'mut note' }, catalogNote?.() ?? '', ' ', LIMITS_NOTE, ` Seasonality and forecasts need at least ${ready[0]?.[1].minSeasonalMonths ?? 24} months of history and are not shown.`));

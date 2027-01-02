@@ -52,19 +52,19 @@ export function createViews({ select, isWatched, selected, more, monthLabel, not
   const lim = { rank: 60, cards: 48 };
 
   function rank(list: Company[]) {
-    const rows = list.filter((c) => c.open !== null && c.open !== undefined).sort((a, b) => (b.open! - a.open!) || ((b.new30 ?? 0) - (a.new30 ?? 0)) || a.name.localeCompare(b.name));
-    const max = Math.max(1, ...rows.map((c) => c.open!));
+    const rows = list.flatMap((c) => (c.open === null || c.open === undefined ? [] : [{ c, open: c.open }])).sort((a, b) => (b.open - a.open) || ((b.c.new30 ?? 0) - (a.c.new30 ?? 0)) || a.c.name.localeCompare(b.c.name));
+    const max = Math.max(1, ...rows.map((x) => x.open));
     const unknown = list.length - rows.length;
     return [
       h('div', { class: 'vhead' }, h('strong', null, `${rows.length} companies by open roles`), h('span', { class: 'mut' }, ' · bar = open now; green part = new in the last 30 days'),
         unknown ? h('span', { class: 'mut' }, ` · ${unknown} without a readable board left out`) : null),
-      h('div', { class: 'rank', role: 'group', 'aria-label': 'Companies by open roles' }, rows.slice(0, lim.rank).map((c) => {
-        const nw = Math.min(c.open!, c.new30 ?? 0), none = nothing(c);
+      h('div', { class: 'rank', role: 'group', 'aria-label': 'Companies by open roles' }, rows.slice(0, lim.rank).map(({ c, open }) => {
+        const nw = Math.min(open, c.new30 ?? 0), none = nothing(c);
         return h('button', { class: 'rk' + (none ? ' none' : '') + (c.id === selected() ? ' sel' : '') + (isWatched(c.id) ? ' w' : ''), 'data-co': c.id, 'data-co-open': '', type: 'button', onclick: () => select(c.id),
-          title: `${c.name}: ${c.open} open now${c.new30 !== null && c.new30 !== undefined ? `, ${c.new30} new in 30 days` : ''}${c.tracked === 'page' ? ' (read off the careers page)' : ''}${none ? `. ${none}` : ''}` },
+          title: `${c.name}: ${open} open now${c.new30 !== null && c.new30 !== undefined ? `, ${c.new30} new in 30 days` : ''}${c.tracked === 'page' ? ' (read off the careers page)' : ''}${none ? `. ${none}` : ''}` },
         h('span', { class: 'nm', 'data-co-name': c.name }, isWatched(c.id) ? '★ ' : '', c.name, startupEl(c), flagEl(c.hq)),
-        h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: ((c.open! - nw) / max * 100) + '%' } }), h('span', { class: 'nw', style: { width: (nw / max * 100) + '%' } })),
-        h('span', { class: 'm n' }, c.open), h('span', { class: 'm n nwn' }, nw ? `+${nw}` : ''));
+        h('span', { class: 'bar' }, h('span', { class: 'old', style: { width: ((open - nw) / max * 100) + '%' } }), h('span', { class: 'nw', style: { width: (nw / max * 100) + '%' } })),
+        h('span', { class: 'm n' }, open), h('span', { class: 'm n nwn' }, nw ? `+${nw}` : ''));
       })),
       rows.length > lim.rank ? h('button', { class: 'sg more', type: 'button', onclick: () => { lim.rank += 60; more(); } }, `Show 60 more of ${rows.length - lim.rank}`) : null,
     ];

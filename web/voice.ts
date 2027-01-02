@@ -28,14 +28,14 @@ const SOUNDS: Record<string, number> = { won: 1, to: 2, too: 2, for: 4, ate: 8 }
 export function numberOf(text: string, { alone = false } = {}): number | null {
   const t = text.trim().toLowerCase();
   if (/^\d{1,3}$/.test(t)) return +t;
-  if (alone && Object.hasOwn(SOUNDS, t)) return SOUNDS[t];
+  if (alone && Object.hasOwn(SOUNDS, t)) return SOUNDS[t] ?? null;
   const words = t.split(/[\s-]+/).filter((w) => w !== 'and');
   if (!words.length || !words[0]) return null;
   let n = 0, last = Infinity; // what the next part must stay under: "twenty one", never "one twenty"
   for (const [i, w] of words.entries()) {
     if (w === 'hundred' && i === 1 && n > 0 && n < 10) { n *= 100; last = 100; continue; }
-    const v = Object.hasOwn(ONES, w) ? ONES[w] : Object.hasOwn(TENS, w) ? TENS[w] : null;
-    if (v === null || v >= last) return null;
+    const v = Object.hasOwn(ONES, w) ? ONES[w] : Object.hasOwn(TENS, w) ? TENS[w] : undefined;
+    if (v === undefined || v >= last) return null;
     n += v; last = v >= 20 ? 10 : 0;
   }
   return n;
@@ -79,13 +79,13 @@ const CHOOSE = /^(?:select|choose|pick|focus|click|press|tap|go(?: to)?|show|(?:
 const NUMBERED = { job: /^(.*?)\b(?:jobs?|roles?) (?:number )?(.+)$/, company: /^(.*?)\b(?:compan(?:y|ies)|employers?) (?:number )?(.+)$/ };
 /** "save job 3", "quick apply to job two", "mark job 3 as applied", "job 2", "open company two", or null. */
 function numbered(kind: 'job' | 'company', t: string): Command | null {
-  const m = NUMBERED[kind].exec(t);
-  if (!m) return null;
-  const said = m[2].split(' ');
+  const [, lead, tail] = NUMBERED[kind].exec(t) ?? [];
+  if (lead === undefined || tail === undefined) return null;
+  const said = tail.split(' ');
   for (let k = Math.min(said.length, 5); k > 0; k--) {
     const n = numberOf(said.slice(0, k).join(' '), { alone: said.length === 1 });
     if (!n) continue;
-    const before = m[1].trim().replace(/^please /, '').replace(/(?:^| )(?:(?:to|for|on|of|with|from) )?(?:the|this)?$/, '').replace(/ (?:to|for|on|of|with|from)$/, '');
+    const before = lead.trim().replace(/^please /, '').replace(/(?:^| )(?:(?:to|for|on|of|with|from) )?(?:the|this)?$/, '').replace(/ (?:to|for|on|of|with|from)$/, '');
     const words = `${before} ${said.slice(k).join(' ').replace(/^(?:as|to|please)\b/, '').trim()}`.trim();
     return { kind, n, words: CHOOSE.test(words) ? '' : words };
   }
@@ -97,18 +97,18 @@ function numbered(kind: 'job' | 'company', t: string): Command | null {
  * “I want to close” is an answer and not “close”.
  */
 export function parseCommand(said: string, { exact = false } = {}): Command | null {
-  const typed = /^\s*(?:type|write|enter)[\s,:]+(.+)$/is.exec(said);
-  if (typed) return { kind: 'type', text: typed[1].trim() };
+  const typed = /^\s*(?:type|write|enter)[\s,:]+(.+)$/is.exec(said)?.[1];
+  if (typed) return { kind: 'type', text: typed.trim() };
   const t = exact ? plain(said) : short(plain(said));
   if (!t) return null;
   if (exact) {
-    const other = REPLACE.exec(said);
-    if (other) return { kind: 'replace', text: other[1].trim() };
-    if (Object.hasOwn(IN_FIELD, t)) return IN_FIELD[t];
+    const other = REPLACE.exec(said)?.[1];
+    if (other) return { kind: 'replace', text: other.trim() };
+    if (Object.hasOwn(IN_FIELD, t)) return IN_FIELD[t] ?? null;
   }
-  if (Object.hasOwn(WORDS, t)) return WORDS[t];
+  if (Object.hasOwn(WORDS, t)) return WORDS[t] ?? null;
   const roll = /^(?:scroll |page |go )?(?:the )?(?:(list|panel|side|jobs) )?(down|up|top|bottom|to the top|to the bottom)(?: (?:in |on )?(?:the )?(list|panel|side|jobs))?$/.exec(t);
-  if (roll) { const w = roll[1] ?? roll[3]; return { kind: 'scroll', to: roll[2].replace('to the ', '') as 'down', where: !w ? null : w === 'list' ? 'list' : 'panel' }; }
+  if (roll?.[2]) { const w = roll[1] ?? roll[3]; return { kind: 'scroll', to: roll[2].replace('to the ', '') as 'down', where: !w ? null : w === 'list' ? 'list' : 'panel' }; }
   const one = numbered('job', t) ?? numbered('company', t);
   if (one) return one;
   const rest = t.replace(VERB, '').replace(/^(?:number|item) /, '');
@@ -173,7 +173,7 @@ export const needsYes = (name: string) => /\b(erase|delete|remove|clear|reset|fo
 // ---------- what the browser's own listening is told to expect ----------
 const SMALL = Object.keys(ONES).slice(0, 20), TEN = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 /** 21 as it is said: "twenty one". Up to 999. */
-export const numberWords = (n: number): string => (n < 20 ? SMALL[n] : n < 100 ? `${TEN[Math.floor(n / 10)]} ${n % 10 ? SMALL[n % 10] : ''}`.trim() : `${SMALL[Math.floor(n / 100)]} hundred ${n % 100 ? numberWords(n % 100) : ''}`.trim());
+export const numberWords = (n: number): string => (n < 20 ? SMALL[n] ?? String(n) : n < 100 ? `${TEN[Math.floor(n / 10)]} ${n % 10 ? SMALL[n % 10] : ''}`.trim() : `${SMALL[Math.floor(n / 100)]} hundred ${n % 100 ? numberWords(n % 100) : ''}`.trim());
 
 export interface Hint { phrase: string; boost: number }
 /** How much likelier a phrase is made, from 0 to 10: what does something more than a name that is only on the page. */

@@ -195,7 +195,8 @@ export function createSearches(ctx: SearchesContext) {
     name = name.trim().slice(0, 80);
     if (!name) { note = 'Give the search a name first.'; return draw(); }
     const known = () => list().find((s) => s.name.toLowerCase() === name.toLowerCase());
-    if (known() && !await confirmAction(`Replace the saved search “${known()!.name}”?`, { detail: 'It will keep the filters in use now.', yes: 'Replace' })) return;
+    const had = known();
+    if (had && !await confirmAction(`Replace the saved search “${had.name}”?`, { detail: 'It will keep the filters in use now.', yes: 'Replace' })) return;
     // Looked up again: another tab may have saved or deleted one while this was asked.
     const same = known(), now = new Date().toISOString();
     const id = same?.id ?? `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -217,7 +218,9 @@ export function createSearches(ctx: SearchesContext) {
     persist(id); syncMenu(); draw();
   }
   function setLayout(id: string, v: string) {
-    saved[id] = { ...saved[id], layout: v || null, updatedAt: new Date().toISOString() };
+    const s = saved[id];
+    if (!s) return; // deleted in another tab since this was drawn
+    saved[id] = { ...s, layout: v || null, updatedAt: new Date().toISOString() };
     persist(id); draw();
   }
   async function removeSearch(id: string) {

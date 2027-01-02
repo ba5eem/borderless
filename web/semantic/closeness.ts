@@ -42,7 +42,7 @@ export function createCloseness(ctx: ClosenessContext) {
     waiting.set(++seq, { ok, bad });
     const had = sent.find((x) => x.roles === roles), it = had ?? { roles, list: seq };
     sent = [...sent.filter((x) => x !== had), it];
-    const gone = sent.length > LISTS ? sent.shift()!.list : undefined;
+    const gone = sent.length > LISTS ? sent.shift()?.list : undefined;
     worker.postMessage({ id: seq, list: it.list, ...(had ? {} : { roles: pairs(roles) }), gone, ...msg } satisfies RankMessage);
   });
   const pairs = (roles: Roles) => roles.map((r): RolePair => [r.id, r.title]);
@@ -54,7 +54,7 @@ export function createCloseness(ctx: ClosenessContext) {
     if (!on || !roles?.length) return null;
     const { about, stack, categories } = ctx.profile(), resume = await ctx.resume().catch(() => ''), who = JSON.stringify([about, stack, categories, resume]);
     if (now.roles === roles && now.who === who) return now.map;
-    if (asked?.roles === roles && asked.who === who) return asked.p!;
+    if (asked?.p && asked.roles === roles && asked.who === who) return asked.p;
     const mine: Asked = asked = { roles, who };
     mine.p = (async () => {
       busy++;

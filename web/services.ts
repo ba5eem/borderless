@@ -211,7 +211,7 @@ export async function createServices(shell: Shell, { tour }: { tour?: Tour } = {
 export function sharedHiring(id: string, platform: string | null = null) {
   const c = companyOf(id);
   if (!c) return null;
-  const systems = platform ? [platform].filter((k) => k !== 'hiringcafe' && PLATFORM[k]).map((key) => ({ key, name: PLATFORM[key] })) : identify(c);
+  const name = platform && platform !== 'hiringcafe' && PLATFORM[platform], systems = platform ? (name ? [{ key: platform, name }] : []) : identify(c);
   return hiringNote(systems, sharedBefore(c, tracker.data.jobs, companyOf, platform), () => {
     document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close());
     shell?.show('platforms');

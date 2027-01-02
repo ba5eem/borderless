@@ -116,13 +116,13 @@ export const del = <S extends StoreName>(store: S, key: Key<S>) => write([store]
 /** Stores value unless a valid one is there already, in one transaction, so two tabs doing this
  *  at once agree on one. Returns what is stored. */
 export async function putIfAbsent<S extends StoreName, K extends Key<S>>(store: S, key: K, value: Value<S, K>, valid: (v: unknown) => boolean = (v) => v !== undefined): Promise<Value<S, K>> {
-  let out: Value<S, K>;
+  let out = value;
   await write([store], (tx) => {
     const os = tx.objectStore(store);
     const r = os.get(key as string);
-    r.onsuccess = () => { if (valid(r.result)) out = r.result; else os.put(out = value, key as string); };
+    r.onsuccess = () => { if (valid(r.result)) out = r.result; else os.put(value, key as string); };
   });
-  return out!;
+  return out;
 }
 
 /**

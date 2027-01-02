@@ -81,16 +81,17 @@ export const isSending = (job: Job) => sending.has(jobKey(job));
  */
 export function submitReport(job: Job, { reason, note }: { reason: string; note?: string | null }, { tracker, post = postReport }: { tracker: Pick<Tracker, 'setReported'>; post?: typeof postReport }): Promise<ReportResult> {
   const key = jobKey(job);
-  if (sending.has(key)) return sending.get(key)!.promise;
+  const already = sending.get(key);
+  if (already) return already.promise;
   const snap = { reason, note: String(note ?? '').trim() };
   const payload = tracked(job) ? { id: job.id, reason: snap.reason, note: snap.note }
     : { title: job.title, url: job.url, company: job.company ?? undefined, companyName: job.companyName, location: job.location, workplace: job.workplace, source: job.source, reason: snap.reason, note: snap.note };
   const promise = (async () => {
     try {
       const { status, data } = await post(payload);
-      const ok = (status === 200 || status === 201) && !!data?.issue;
-      if (ok) tracker.setReported(job, { reason: snap.reason, at: new Date().toISOString(), issue: safeUrl(data!.issue!.url), number: data!.issue!.number });
-      return { ok, status, data, ...snap };
+      const issue = status === 200 || status === 201 ? data?.issue : null;
+      if (issue) tracker.setReported(job, { reason: snap.reason, at: new Date().toISOString(), issue: safeUrl(issue.url), number: issue.number });
+      return { ok: !!issue, status, data, ...snap };
     } finally { sending.delete(key); }
   })();
   sending.set(key, { ...snap, promise });
@@ -106,7 +107,7 @@ const rerender = (key: string) => { if (shown?.key === key && dialog?.open) show
 /** Opens the dialog for one role. */
 export function openReport(job: Job, { tracker, onChange, reason: preset = null }: ReportContext) {
   if (!dialog) { dialog = h('dialog', { class: 'settings report', 'aria-label': 'Report a listing' }); mountDialog(dialog); }
-  const key = jobKey(job);
+  const box = dialog, key = jobKey(job);
   // A list without links (Matches, Opportunities) still drafts with the official link (#152).
   if (!safeUrl(job.url) && tracked(job)) resolveLink(job.id).then((u) => { if (u) { job = { ...job, url: u }; rerender(key); } });
   const inflight = sending.get(key);
@@ -132,7 +133,7 @@ export function openReport(job: Job, { tracker, onChange, reason: preset = null 
   }
   if (inflight) settle(inflight.promise);
 
-  const close = () => dialog!.close();
+  const close = () => box.close();
   const btn = (label: string, onclick: () => void, on = false, title: string | null = null) => h('button', { class: 'sg' + (on ? ' on' : ''), type: 'button', title, onclick }, label);
   const hideHere = () => btn('Just hide it here', () => { tracker.setHidden(job, true); done(); close(); }, false, 'Hide the role in this browser without reporting it');
 
@@ -163,7 +164,7 @@ export function openReport(job: Job, { tracker, onChange, reason: preset = null 
     const what = h('p', { class: 'rjob' }, h('strong', null, job.title ?? 'Untitled role'), job.companyName ? h('span', { class: 'mut' }, ` · ${job.companyName}`) : null);
     const again = btn('Show it again', () => { tracker.setHidden(job, false); done(); close(); }, false, 'Show the role again in this browser. A GitHub issue stays as it is.');
     if (rep) {
-      dialog!.replaceChildren(head, h('div', { class: 'rbody' }, what,
+      box.replaceChildren(head, h('div', { class: 'rbody' }, what,
         h('p', null, `Reported as “${LABEL[rep.reason] ?? rep.reason}”. `, safeUrl(rep.issue) ? h('a', { href: safeUrl(rep.issue), target: '_blank', rel: 'noopener noreferrer' }, `Issue #${rep.number} ↗`)
           : rep.manual ? 'You said you sent it through GitHub in your own name.' : 'A pre-filled GitHub issue was opened for it; it may not have been sent.'),
         h('p', { class: 'mut hint' }, 'It is hidden from your roles lists in this browser. Everyone else stops seeing it once the cause is fixed.'),
@@ -175,19 +176,19 @@ export function openReport(job: Job, { tracker, onChange, reason: preset = null 
       : st === 503 ? `This server could not file it (${F.fail.error ?? 'no GitHub token'}).`
         : st === 429 ? F.fail.error ?? 'Too many reports this hour.'
           : st === 400 || st === 404 ? F.fail.error ?? 'The server refused the report.' : 'The server could not be reached.';
-    dialog!.replaceChildren(head, h('form', { class: 'rbody', onsubmit: (e: SubmitEvent) => { e.preventDefault(); if (!sending.has(key)) send(); } },
+    box.replaceChildren(head, h('form', { class: 'rbody', onsubmit: (e: SubmitEvent) => { e.preventDefault(); if (!sending.has(key)) send(); } },
       what,
       r?.hiddenAt ? h('p', { class: 'mut hint' }, 'Hidden in this browser. ', h('button', { class: 'lk', type: 'button', onclick: () => { tracker.setHidden(job, false); done(); render(); } }, 'Show it again')) : null,
       // Disabled while sending, so what is sent is what you see.
       h('fieldset', { class: 'rwhy', disabled: busy }, h('legend', { class: 'h' }, 'What is wrong with it?'),
         REASONS.map(([k, label, hint]) => h('label', { class: 'ropt' + (F.reason === k ? ' on' : '') },
-          h('input', { type: 'radio', name: 'report-reason', value: k, checked: F.reason === k, onchange: () => { F.reason = k; F.error = null; F.drafted = false; render(); dialog!.querySelector<HTMLInputElement>('input:checked')?.focus(); } }),
+          h('input', { type: 'radio', name: 'report-reason', value: k, checked: F.reason === k, onchange: () => { F.reason = k; F.error = null; F.drafted = false; render(); box.querySelector<HTMLInputElement>('input:checked')?.focus(); } }),
           h('span', null, h('span', { class: 'rl' }, label), h('span', { class: 'mut rh' }, hint))))),
       h('label', { class: 'fld' }, h('span', { class: 'lbl h' }, F.reason === 'other' ? 'Note' : 'Note (optional)'),
         h('textarea', { class: 'inp rnote', rows: '2', maxlength: '500', disabled: busy, placeholder: 'e.g. “3 days a week in the Austin office”', value: F.note, oninput: (e: Event & { target: HTMLTextAreaElement }) => { F.note = e.target.value; F.drafted = false; } })),
       F.error ? h('p', { class: 'rmsg bad', role: 'alert' }, F.error) : null,
       why ? h('p', { class: 'rmsg bad', role: 'alert' }, why) : null,
-      F.fail && ![400, 404, 429].includes(st!) ? draftBlock() : null,
+      F.fail && ![400, 404, 429].includes(F.fail.status) ? draftBlock() : null,
       h('div', { class: 'row' },
         h('button', { class: 'sg on', type: 'submit', disabled: busy }, busy ? 'Sending…' : F.fail ? 'Try again' : 'Send report'),
         btn('Cancel', close),

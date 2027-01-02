@@ -13,7 +13,7 @@ import type { createResearch } from './research/research.ts';
 // visitor's stay in their browser, with the providers whose terms allow it (research/local.ts).
 export const ownerSlot = h('span', { class: 'owner-slot' });
 let research: ReturnType<typeof createResearch> | null = null;
-let researchLoading: Promise<unknown> | null = null, researchError = '';
+let researchLoading: Promise<void> | null = null, researchError = '';
 /** Opens Research, loading it first if it is not there yet (#254). */
 export async function openResearch() {
   await loadResearch();
@@ -43,7 +43,7 @@ async function loadResearch() {
   return researchLoading;
 }
 /** At start and when you sign in or out: loads Research for the owner, or for a visitor who set it to run by itself. */
-export async function ownerTools() {
+export async function ownerTools(): Promise<void> {
   if (owner?.signedIn) return loadResearch();
   if (research && !research.visitor) dropResearch();
   if ((await store.get('kv', 'research').catch(() => null))?.on) return loadResearch();

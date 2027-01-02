@@ -8,6 +8,7 @@
 // with the same month across every employer. Everything shown says so.
 
 import { h, ext, num } from './dom.ts';
+import { itemAt } from './sure.ts';
 import { startupEl } from './startup.ts';
 import { CAT_LABEL } from './constants.ts';
 import type { Company, Pulse } from './types.ts';
@@ -28,7 +29,8 @@ export interface AheadContext {
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export const monthName = (ym: string) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
+const monthOf = (ym: string) => MONTHS[+ym.slice(5, 7) - 1] ?? ym;
+export const monthName = (ym: string) => `${monthOf(ym)} ${ym.slice(0, 4)}`;
 const nextYear = (ym: string) => `${+ym.slice(0, 4) + 1}${ym.slice(4)}`;
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
@@ -42,9 +44,10 @@ export const monthsAhead = (months: string[]) => months.map((ym, i) => ({ i, ym:
 
 /** The usual share of a year's roles in each month, across employers with enough of them. */
 export function usualShares(companies: Months[]): number[] | null {
-  const use = companies.map((c) => c.monthTotals).filter((t) => t && sum(t) >= MIN_ROLES) as number[][];
-  if (!use.length) return null;
-  return use[0].map((_, i) => sum(use.map((t) => t[i] / sum(t))) / use.length);
+  const use = companies.map((c) => c.monthTotals).filter((t) => t != null).filter((t) => sum(t) >= MIN_ROLES), first = use[0];
+  if (!first) return null;
+  // Each month across the employers that have that month.
+  return first.map((_, i) => { const shares = use.flatMap((t) => { const n = t[i]; return n === undefined ? [] : [n / sum(t)]; }); return sum(shares) / shares.length; });
 }
 
 /** One employer's year: per month the roles posted and how that compares with the usual. Null when there is too little to say. */
@@ -53,7 +56,7 @@ export function yearOf(c: Months, usual: number[] | null): HiringYear | null {
   if (!t || !usual || sum(t) < MIN_ROLES) return null;
   const total = sum(t);
   const months = t.map((n, i) => {
-    const lift = usual[i] > 0 ? ((n + PRIOR * usual[i]) / (total + PRIOR)) / usual[i] : 0;
+    const u = usual[i] ?? 0, lift = u > 0 ? ((n + PRIOR * u) / (total + PRIOR)) / u : 0;
     return { i, n, share: n / total, lift, busy: n >= 2 && lift >= BUSY };
   });
   return { total, months, busy: months.filter((m) => m.busy).sort((a, b) => b.lift - a.lift) };
@@ -63,12 +66,12 @@ export function yearOf(c: Months, usual: number[] | null): HiringYear | null {
 export function aheadList(companies: Company[], usual: number[], i: number): AheadRow[] {
   const out: AheadRow[] = [];
   for (const c of companies) {
-    const y = yearOf(c, usual);
-    if (!y || !y.months[i].n) continue;
-    out.push({ c, ...y.months[i], total: y.total });
+    const y = yearOf(c, usual), m = y?.months[i];
+    if (!y || !m?.n) continue;
+    out.push({ c, ...m, total: y.total });
   }
   const score = (x: AheadRow) => x.lift * Math.log2(1 + x.n);
-  return out.sort((a, b) => ((b.busy as unknown as number) - (a.busy as unknown as number)) || score(b) - score(a) || a.c.name.localeCompare(b.c.name));
+  return out.sort((a, b) => (Number(b.busy) - Number(a.busy)) || score(b) - score(a) || a.c.name.localeCompare(b.c.name));
 }
 
 const why = (x: AheadRow, from: string) => `${x.n} of its ${x.total} roles in the last 12 months were posted in ${monthName(from)}${x.busy ? `, about ${x.lift.toFixed(1)} times what is usual for that month` : ''}.`;
@@ -80,16 +83,16 @@ const readLinks = (c: Company) => [ext(c.culture, 'About and culture'), ext(c.ca
 /** The bars of a year with the busy months marked. */
 function yearBars(y: HiringYear, months: string[], at = -1) {
   const max = Math.max(1, ...y.months.map((m) => m.n));
-  return h('div', { class: 'yb', role: 'img', 'aria-label': y.busy.length ? `Busiest: ${y.busy.map((m) => MONTHS[+months[m.i].slice(5, 7) - 1]).join(', ')}` : 'No month stands out' },
-    y.months.map((m) => h('span', { class: (m.busy ? 'b' : '') + (m.i === at ? ' at' : ''), title: `${monthName(months[m.i])}: ${m.n} role${m.n === 1 ? '' : 's'}` },
-      h('i', { style: { height: `${m.n ? Math.max(8, m.n / max * 100) : 2}%` } }), h('b', null, MONTHS[+months[m.i].slice(5, 7) - 1][0]))));
+  return h('div', { class: 'yb', role: 'img', 'aria-label': y.busy.length ? `Busiest: ${y.busy.map((m) => monthOf(itemAt(months, m.i))).join(', ')}` : 'No month stands out' },
+    y.months.map((m) => h('span', { class: (m.busy ? 'b' : '') + (m.i === at ? ' at' : ''), title: `${monthName(itemAt(months, m.i))}: ${m.n} role${m.n === 1 ? '' : 's'}` },
+      h('i', { style: { height: `${m.n ? Math.max(8, m.n / max * 100) : 2}%` } }), h('b', null, monthOf(itemAt(months, m.i)).slice(0, 1)))));
 }
 
 /** When they hire, in one line (#438). */
 export function hiringKey(c: Months, companies: Months[], pulse: Pick<Pulse, 'months'>): string {
   const y = yearOf(c, usualShares(companies));
   if (!y) return 'Too few dated roles to say when';
-  const names = y.busy.slice(0, 2).map((m) => MONTHS[+pulse.months[m.i].slice(5, 7) - 1]);
+  const names = y.busy.slice(0, 2).map((m) => monthOf(itemAt(pulse.months, m.i)));
   return names.length ? `Busiest in ${names.join(' and ')}` : 'No busier month than others';
 }
 
@@ -98,11 +101,11 @@ export function whenTheyHire(c: Months, companies: Months[], pulse: Pick<Pulse, 
   const y = yearOf(c, usualShares(companies));
   if (!y) return null;
   const next = [...y.busy].sort((a, b) => a.i - b.i)[0]; // index 0 is the calendar month that comes next
-  const name = (m: MonthShare) => MONTHS[+pulse.months[m.i].slice(5, 7) - 1];
+  const name = (m: MonthShare) => monthOf(itemAt(pulse.months, m.i));
   return h('div', { class: 'when' },
     yearBars(y, pulse.months),
-    h('p', null, y.busy.length
-      ? [`Posted more than usual in `, h('strong', null, y.busy.slice(0, 3).map(name).join(', ')), '. ', next.i <= 1 ? `${name(next)} is close: start preparing now.` : `Next is ${monthName(nextYear(pulse.months[next.i]))}: start preparing a month or two before.`]
+    h('p', null, next
+      ? [`Posted more than usual in `, h('strong', null, y.busy.slice(0, 3).map(name).join(', ')), '. ', next.i <= 1 ? `${name(next)} is close: start preparing now.` : `Next is ${monthName(nextYear(itemAt(pulse.months, next.i)))}: start preparing a month or two before.`]
       : 'No month stands out against what is usual for other employers, so there is no better time to wait for.'),
     h('p', { class: 'mut note' }, LIMITS));
 }
@@ -115,7 +118,7 @@ export function whenTheyHire(c: Months, companies: Months[], pulse: Pick<Pulse, 
 export function createAhead(ctx: AheadContext) {
   const A = { i: 0, lim: 30 };
   function view() {
-    const P = ctx.pulse(), months = monthsAhead(P.months), m = months[A.i] ?? months[0];
+    const P = ctx.pulse(), months = monthsAhead(P.months), m = months[A.i] ?? itemAt(months, 0);
     const usual = usualShares(ctx.companies());
     const rows = usual ? aheadList(ctx.pool(), usual, m.i) : [];
     const busy = rows.filter((x) => x.busy).length;
@@ -123,17 +126,17 @@ export function createAhead(ctx: AheadContext) {
       h('div', { class: 'vhead' }, h('strong', null, `Look ahead · ${monthName(m.ym)}`),
         h('span', { class: 'mut' }, ` · employers that posted the most in ${monthName(m.from)}, for them, so you can prepare in time`)),
       h('div', { class: 'segs amonths', role: 'group', 'aria-label': 'Month to look ahead to' }, months.map((x) => h('button', { class: 'sg sm' + (x.i === m.i ? ' on' : ''), type: 'button', 'aria-pressed': String(x.i === m.i), title: monthName(x.ym),
-        onclick: () => { A.i = x.i; A.lim = 30; ctx.rerender(); } }, `${MONTHS[+x.ym.slice(5, 7) - 1].slice(0, 3)} ${x.ym.slice(2, 4)}`))),
+        onclick: () => { A.i = x.i; A.lim = 30; ctx.rerender(); } }, `${monthOf(x.ym).slice(0, 3)} ${x.ym.slice(2, 4)}`))),
       h('p', { class: 'mut note' }, LIMITS),
       rows.length ? h('p', { class: 'tsum' }, busy ? `${num(busy)} employer${busy === 1 ? '' : 's'} posted clearly more than usual that month; ${num(rows.length - busy)} more posted at least one role.` : `No employer stands out for this month; ${num(rows.length)} posted at least one role.`) : null,
       h('ul', { class: 'alist-ahead' }, rows.slice(0, A.lim).map((x) => {
-        const c = x.c, cats = Object.entries(c.cats ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+        const c = x.c, year = yearOf(c, usual), cats = Object.entries(c.cats ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
         return h('li', { class: 'ac' + (x.busy ? ' busy' : ''), 'data-co': c.id },
           h('div', { class: 'ach' }, h('button', { class: 'lk nm', 'data-co-open': '', 'data-co-name': c.name, type: 'button', title: 'Open the company, with ideas for what to prepare', onclick: () => ctx.select(c.id) }, c.name), startupEl(c),
             x.busy ? h('span', { class: 'tag real' }, 'Busy month') : null,
             h('span', { class: 'm mut' }, c.open === null || c.open === undefined ? 'open now: unknown' : `${num(c.open)} open now`),
             h('button', { class: 'jb', type: 'button', 'aria-pressed': String(ctx.watched(c.id)), onclick: () => { ctx.toggleWatch(c.id); ctx.rerender(); } }, ctx.watched(c.id) ? '★ Watched' : '★ Watch')),
-          yearBars(yearOf(c, usual)!, P.months, x.i),
+          year ? yearBars(year, P.months, x.i) : null,
           h('p', null, why(x, m.from)),
           h('p', { class: 'mut' }, cats.length ? `Hires for now: ${cats.map(([k, n]) => `${CAT_LABEL[k] ?? k} (${n})`).join(', ')}. ` : null, 'Read up: ', readLinks(c)));
       })),

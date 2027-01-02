@@ -15,7 +15,7 @@ export const STARTUP_TIP = 'Only employers marked as startups: young, still-grow
 export function startupText(c: MaybeStartup): string {
   const s = c?.startup;
   if (!s) return '';
-  const team = s.team ? String(s.team).split(/[(;]/)[0].trim() : '';
+  const team = s.team ? String(s.team).replace(/[(;].*$/s, '').trim() : '';
   return ['Startup', s.founded ? `founded ${s.founded}` : null, s.stage, team ? `team of ${team}` : null].filter(Boolean).join(' · ');
 }
 

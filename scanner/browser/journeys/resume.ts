@@ -45,6 +45,22 @@ journey('résumé beside the posting: add a file, compare, save a version for th
   clean(problems);
 });
 
+journey('résumé beside the posting: the version is linked as the résumé, also when you turn to the letter while it is saved (#546)', async () => {
+  const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
+  const { page, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc } } });
+  await pick(page, 'Globex Anywhere');
+  await aside(page).locator('.job').first().getByRole('button', { name: 'Read', exact: true }).click();
+  await page.getByRole('button', { name: '✎ Work on it with your résumé' }).click();
+  const w = page.getByRole('dialog', { name: 'Work on an application' });
+  await w.getByRole('textbox', { name: 'Your résumé text' }).waitFor();
+  // Both in one go: the letter is open before the résumé is stored.
+  await w.evaluate((el) => { const press = (t: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === t)?.click(); press('Save for this role'); press('Cover letter'); });
+  const linked = async () => Object.values((await kvOf(page, 'tracker')).jobs as Record<string, { docs?: object }>).flatMap((r) => (r.docs ? [Object.keys(r.docs).join()] : []));
+  await until(async () => (await linked()).length > 0, 'the version linked to the role');
+  assert.deepEqual(await linked(), ['resume']);
+  clean(problems);
+});
+
 journey('Customize résumé: says what goes where first, then up to three scored rounds, as Word or PDF; nothing made up gets through (#288)', async () => {
   const doc = { id: 'd1', name: 'General', kind: 'resume', type: 'text/plain', size: 0, text: JORDAN_TEXT, textFrom: 'typed', addedAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' };
   const { page, context, problems } = await app({ kv: { ...RETURNING, documents: { d1: doc,

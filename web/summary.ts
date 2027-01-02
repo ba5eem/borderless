@@ -5,6 +5,7 @@
 import { h } from './dom.ts';
 import { fetched } from './ondemand.ts';
 import { redact } from './redact.ts';
+import { sure } from './sure.ts';
 
 /** What Claude says about an article. */
 export interface ArticleSummary { summary: string; points?: string[]; fetched?: boolean; usd: number }
@@ -42,7 +43,7 @@ export function summaryControl({ url, title, company }: { url: string | null | u
     let ai: typeof import('./claude.ts') | null = null;
     try {
       const { makeClient, summarizeArticle } = ai = await fetched(import('./claude.ts'));
-      const p = have ?? summarizeArticle(await makeClient(key!, 'anthropic'), { url, title, company })
+      const p = have ?? summarizeArticle(await makeClient(sure(key, 'your Claude key'), 'anthropic'), { url, title, company })
         .then((r) => { addSpend(r.usd); return r; }, (err: { usd?: number } | undefined) => { if (err?.usd) addSpend(err.usd); throw err; });
       cache.set(url, p);
       const r = await p;
