@@ -13,11 +13,12 @@ import pg from 'pg';
 import { createServer } from '../src/server.ts';
 import type { ServerOptions } from '../src/server.ts';
 import { buildWeb } from '../../scripts/build-web.ts';
+import { nobody, pool, until } from './make.ts';
 
 const scanner = path.join(import.meta.dirname, '..');
 
-async function serve(query: () => Promise<unknown>, opts: ServerOptions = {}) {
-  const server = createServer({ query } as any, { auth: { session: async () => null } as any, ...opts });
+async function serve(query: () => Promise<{ rows: unknown[] }>, opts: ServerOptions = {}) {
+  const server = createServer(pool(query), { auth: nobody(), ...opts });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const get = () => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/ready`);
   return { get, close: () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); } };
@@ -64,18 +65,16 @@ test('told to stop, the server says it is not ready, still answers, finishes wha
   const ended = new Promise<number | null>((ok) => child.on('exit', ok));
   const get = (p: string) => fetch(`http://127.0.0.1:${port}${p}`).then(async (r) => { await r.arrayBuffer(); return r.status; }, () => 0);
   try {
-    for (let i = 0; i < 100 && await get('/ready') !== 200; i++) await new Promise((r) => setTimeout(r, 100));
-    assert.equal(await get('/ready'), 200);
+    await until(async () => await get('/ready') === 200, 'the server starts', 30_000);
     // A request whose body is still on its way when the server is told to stop.
     const slow = new Promise<number>((ok, bad) => {
       const q = http.request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' } }, (r) => { r.resume(); ok(r.statusCode!); }).on('error', bad);
       q.write('{"jsonrpc":"2.0","id":1,');
       setTimeout(() => q.end('"method":"ping"}'), 2200);
     });
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 200)); // the server has the first half by now: it does not say so
     child.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 300));
-    assert.equal(await get('/ready'), 503);
+    await until(async () => await get('/ready') === 503, 'it says it is stopping');
     assert.equal(await get('/version.js'), 200);
     assert.equal(await slow, 200);
     assert.equal(await ended, 0);

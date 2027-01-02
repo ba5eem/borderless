@@ -7,6 +7,7 @@ import { fmtDay } from '../../web/dom.ts';
 import { limitState, limitText } from '../../web/avoid.ts';
 import { localDay } from '../../web/tracker.ts';
 import { changesFor } from '../../web/watchlist.ts';
+import { part } from './make.ts';
 
 // 7:30 in the morning of 11 December in Manila; still the 10th in UTC.
 const at = '2026-12-10T23:30:00.000Z';
@@ -17,7 +18,7 @@ test('a time is shown by your own day, and a day stays the day it is (#490)', ()
   const s = limitState({ max: 1, days: 30 }, [{ appliedAt: at }], Date.parse('2026-12-20T12:00:00Z'));
   assert.equal(s!.next, '2027-01-10');
   assert.match(limitText(s), /You can apply again from Jan 10\./);
-  const [f] = changesFor({ id: 'acme', status: null } as any, null, null, { asOf: '2026-12-31', now: Date.parse('2026-12-31T12:00:00Z'), applications: [{ key: 'a', title: 'Engineer', appliedAt: at } as any] });
+  const [f] = changesFor(part({ id: 'acme', status: null }), null, null, { asOf: '2026-12-31', now: Date.parse('2026-12-31T12:00:00Z'), applications: [part({ key: 'a', title: 'Engineer', appliedAt: at })] });
   assert.deepEqual([f.kind, f.day], ['followup', '2026-12-11']);
 });
 

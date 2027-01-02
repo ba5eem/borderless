@@ -7,6 +7,9 @@ import { createDocuments } from '../../web/documents.ts';
 import { mergeKv, summarize, validateBackup } from '../../web/backup.ts';
 import { BEHAVIOR_VERSION, behaviorCost, readBehavior } from '../../web/claude.ts';
 import { TRAIT_KEYS } from '../../web/disc.ts';
+import type { Scan } from '../../web/disc-store.ts';
+import { page } from './fake-dom.ts';
+import { part } from './make.ts';
 
 const RESUME = `Experience
 - Led a team of 8 engineers and hired 3 of them.
@@ -14,10 +17,7 @@ const RESUME = `Experience
 - Mentored two junior developers through their first year.
 - Tested every release and documented the API for the other teams.
 - Negotiated the hosting contract.`;
-globalThis.addEventListener ??= () => {};
-globalThis.Node ??= class {} as any;
-const element = () => ({ append() {}, setAttribute() {}, addEventListener() {}, classList: { add() {} }, style: {}, dataset: {} });
-globalThis.document ??= { visibilityState: 'hidden', hasFocus: () => false, addEventListener() {}, createElement: element, createTextNode: () => ({}) } as any;
+page({ visible: false });
 
 const doc = (text = RESUME, id = 'd1', kind: 'resume' | 'cover' = 'resume') => ({ id, name: 'General.docx', kind, text });
 const saved = () => data.get('kv')?.get('disc');
@@ -61,7 +61,7 @@ test('LinkedIn text goes with its readings, and leaves the résumé’s', async 
 });
 
 test('an AI’s evidence is checked, kept by version, and not asked for twice', async () => {
-  const d = createDisc(), t = d.textOf('d1', { get: () => doc() as any })!, n = t.x.statements.findIndex((s) => /^Led/.test(s.text)) + 1;
+  const d = createDisc(), t = d.textOf('d1', { get: () => part(doc()) })!, n = t.x.statements.findIndex((s) => /^Led/.test(s.text)) + 1;
   assert.equal(await d.known(t.x, 'v1'), null);
   const s = await d.keepAi('d1', t, 'v1', [{ n, trait: 'leadership', kind: 'shown', quote: 'Led a team of 8' }, { n, trait: 'influence', kind: 'shown', quote: 'charmed the board' }]);
   assert.deepEqual(s.result.evidence.map((e) => e.trait), ['leadership']);
@@ -74,14 +74,14 @@ test('an AI’s evidence is checked, kept by version, and not asked for twice', 
 test('what was saved damaged is left out, and the rest stays', async () => {
   const d = createDisc();
   await d.scanDoc(doc());
-  const good = Object.values(saved().scans)[0] as any;
+  const good = Object.values(saved().scans as Record<string, Scan>)[0];
   const c = cleanDisc({ scans: { a: good, b: { ref: 'x', input: 'y', result: {} }, c: null, d: { ...good, result: { ...good.result, traits: {} } } }, linkedin: { text: 5 } });
   assert.deepEqual([Object.keys(c.scans), c.linkedin], [['a'], undefined]);
   for (const x of [null, 'x', [], { scans: [] }]) assert.deepEqual(cleanDisc(x), { scans: {} });
 });
 
 test('a document with new text says so; one without text, or only renamed, does not', async () => {
-  const told: string[] = [], docs = createDocuments({ tracker: { data: { jobs: {} }, forgetDoc() {}, setDocs() {} } as any, onText: (d) => told.push(d.text!) });
+  const told: string[] = [], docs = createDocuments({ tracker: part({ data: { jobs: {} }, forgetDoc() {}, setDocs() {} }), onText: (d) => told.push(d.text!) });
   await docs.load();
   const a = await docs.addFile(new File([RESUME], 'a.txt', { type: 'text/plain' }));
   await docs.addFile(new File([new Uint8Array([1, 2, 3])], 'b.doc'));
@@ -99,7 +99,7 @@ test('a backup holds the readings and the LinkedIn text, and two are merged read
   assert.deepEqual(m.conflicts, {});
   const two = mergeKv({ disc: { scans: {}, linkedin: li('mine') } }, file, 'local');
   assert.deepEqual([two.kv.disc.linkedin.text, two.conflicts], ['mine', { linkedin: 1 }]);
-  const rows = Object.fromEntries(summarize({ kv: m.kv } as any).map(([k, , n]) => [k, n]));
+  const rows = Object.fromEntries(summarize(part({ kv: m.kv })).map(([k, , n]) => [k, n]));
   assert.deepEqual([rows.disc, rows.linkedin], [3, 1]);
   const check = validateBackup({ format: 'borderless-backup', version: 1, kv: { disc: 'x' } });
   assert.match(check.errors.join(' '), /“disc” in the file is damaged/);

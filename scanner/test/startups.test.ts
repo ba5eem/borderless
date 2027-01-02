@@ -14,6 +14,9 @@ import { careersPages } from '../src/discover.ts';
 import { startupText } from '../../web/startup.ts';
 import type { SeedCompany } from '../src/types.ts';
 
+/** The worldwide status a company had before the list of startups changed it. */
+const earlier = (c: SeedCompany) => (c.before_startups as Pick<SeedCompany, 'worldwide_hiring'> | undefined)?.worldwide_hiring;
+
 test('every startup on the list is in the seed once, with where it was read', () => {
   const seed = readSeed(), startups = seed.filter((c) => c.startup);
   assert.equal(new Set(seed.map((c) => c.id)).size, seed.length, 'ids are unique');
@@ -24,10 +27,10 @@ test('every startup on the list is in the seed once, with where it was read', ()
   for (const c of startups) assert.match(c.startup!.source_url!, /^https?:/, c.id);
   for (const c of added) assert.ok(c.worldwide_hiring!.evidence![0].url && c.worldwide_hiring!.evidence![0].region_text, `${c.id} quotes its hiring rule`);
   // A newer row decides the worldwide status, with its quote as the evidence.
-  const statuses = startups.filter((c) => (c.before_startups as any)?.worldwide_hiring);
+  const statuses = startups.filter((c) => earlier(c));
   assert.equal(statuses.length, 29);
   for (const c of statuses) {
-    assert.notEqual(c.worldwide_hiring!.status, (c.before_startups as any).worldwide_hiring.status, c.id);
+    assert.notEqual(c.worldwide_hiring!.status, earlier(c)!.status, c.id);
     assert.equal(c.worldwide_hiring!.evidence![0].source_name, 'Borderless startup research', c.id);
     assert.ok(c.worldwide_hiring!.evidence![0].region_text, c.id);
   }
@@ -55,13 +58,13 @@ s.ir.SEED = dir + "/c.json"
 s.main()
 `;
   try {
-    const before = readSeed(), changed = before.filter((c) => (c.before_startups as any)?.worldwide_hiring), added = before.filter((c) => c.added_via === 'startup_research');
+    const before = readSeed(), changed = before.filter((c) => earlier(c)), added = before.filter((c) => c.added_via === 'startup_research');
     const [a, b] = changed, [n, gone] = added, row = (c: SeedCompany) => (c.startup!.csv_line as number) - 2;
     execFileSync('python3', ['-I', '-B', '-c', py, root, dir, JSON.stringify([row(a), row(b)]), JSON.stringify([row(n), row(gone)])], { stdio: 'pipe', cwd: root });
     const after = new Map<string, any>(JSON.parse(fs.readFileSync(path.join(dir, 'c.json'), 'utf8')).companies.map((c: any) => [c.id, c]));
-    assert.deepEqual(after.get(a.id).worldwide_hiring, (a.before_startups as any).worldwide_hiring, 'not checked: the older status stays');
+    assert.deepEqual(after.get(a.id).worldwide_hiring, earlier(a), 'not checked: the older status stays');
     assert.ok(after.get(a.id).startup, 'and it is still a startup');
-    assert.deepEqual([after.get(b.id).worldwide_hiring, after.get(b.id).startup], [(b.before_startups as any).worldwide_hiring, undefined], 'not remote: left out');
+    assert.deepEqual([after.get(b.id).worldwide_hiring, after.get(b.id).startup], [earlier(b), undefined], 'not remote: left out');
     assert.deepEqual([after.get(n.id).worldwide_hiring.status, after.get(n.id).worldwide_hiring.evidence], ['requires_verification', []], 'nothing settled, nothing claimed');
     assert.equal(after.has(gone.id), false, 'a rejected row adds no company');
   } finally { fs.rmSync(dir, { recursive: true }); }

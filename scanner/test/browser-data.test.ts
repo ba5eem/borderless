@@ -5,13 +5,13 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { data, settled } from './fake-idb.ts';
+import { page, storage } from './fake-dom.ts';
+import { part, wrong } from './make.ts';
 
-const memStorage = (): Storage => { const m = new Map(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: unknown) => m.set(k, String(v)), removeItem: (k: string) => m.delete(k), clear: () => m.clear() } as any; };
-globalThis.sessionStorage = memStorage();
-globalThis.localStorage = memStorage();
+globalThis.sessionStorage = storage();
+globalThis.localStorage = storage();
 // Enough of a page for the tracker's activity clock.
-globalThis.addEventListener ??= () => {};
-globalThis.document ??= { visibilityState: 'hidden', hasFocus: () => false, addEventListener: () => {} } as any;
+page({ visible: false });
 
 let tabs = 0;
 /** A fresh copy of a web module, as a newly opened tab would load it. */
@@ -22,7 +22,7 @@ beforeEach(async () => {
   await settled();
   // Everything but the database generation, which the copies already loaded are working in.
   for (const n of data.keys()) data.set(n, new Map(n === 'kv' && kv().has('dbGeneration') ? [['dbGeneration', kv().get('dbGeneration')]] : []));
-  globalThis.sessionStorage = memStorage();
+  globalThis.sessionStorage = storage();
 });
 
 // ---------- #118 ----------
@@ -118,7 +118,7 @@ test('applications with no date sort last and do not count as the latest', async
   assert.equal(co.last, recent);
   const tr = createTracker();
   Object.assign(tr.data.jobs, T.jobs);
-  assert.deepEqual(tr.forCompany(9 as any).map((r) => r.key), ['2', '1']);
+  assert.deepEqual(tr.forCompany(wrong<string>(9)).map((r) => r.key), ['2', '1']);
 });
 
 // ---------- #133 ----------
@@ -192,7 +192,7 @@ test('removed marks are reviewed one by one; opening a link is not applying, and
   assert.equal(tr.get(job)!.appliedAt, at);
   const today = Object.values(T.jobs).filter((r) => r.appliedAt && r.appliedAt !== 'unknown' && Date.now() - Date.parse(r.appliedAt) < 60_000);
   assert.equal(today.length, 1);
-  await new Promise((r) => setTimeout(r, 450)); // let the tracker's delayed save finish
+  await tr.flush(); // its delayed save would come in the middle of the next test
 });
 
 // ---------- #119 ----------
@@ -253,7 +253,7 @@ test('an AI run ends: it returns its state, saves lastRun, and counts what batch
   globalThis.fetch = async () => { await new Promise((r) => setTimeout(r, ++n * 5)); throw new TooLong('cut off'); };
   try {
     const plan: any = { needLabel: [], candidates: [], needPage: [{ company: 'a', hash: '1' }, { company: 'b', hash: '2' }] };
-    const end = await run(plan, { client: {} as any, profile: {} as any, profHash: 'p', labels: new Map(), fits: new Map(), pages: new Map(), companyName: (id: string) => id });
+    const end = await run(plan, { client: part({}), profile: part({}), profHash: 'p', labels: new Map(), fits: new Map(), pages: new Map(), companyName: (id: string) => id });
     assert.equal(end.stopped, null);
     assert.equal(end.skipped, 2);
     assert.equal(kv().get('lastRun').skipped, 2);

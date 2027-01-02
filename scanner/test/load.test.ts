@@ -14,11 +14,13 @@ import { dataWatch, newPostings, openCache, pulseCache } from '../src/api.ts';
 import { answerCache, companyAnswers } from '../src/answers.ts';
 import { companyHistory } from '../src/intel.ts';
 import { turns } from '../src/turns.ts';
+import type { QueryResult } from 'pg';
 import type { BoardPosting, Pool, Queryable } from '../src/types.ts';
+import { part } from './make.ts';
 
 /** A database that answers the watch's question with what `now` says, and counts. */
 function fake(now: { key: string; labels?: string; latest?: number }) {
-  const db = { asked: 0, hold: null as Promise<void> | null, async query() { db.asked++; const row = { key: now.key, labels: now.labels ?? '0', latest: String(now.latest ?? 0) }; await db.hold; return { rows: [row], rowCount: 1 } as any; } };
+  const db = { asked: 0, hold: null as Promise<void> | null, async query(): Promise<QueryResult<any>> { db.asked++; const row = { key: now.key, labels: now.labels ?? '0', latest: String(now.latest ?? 0) }; await db.hold; return part({ rows: [row], rowCount: 1 }); } };
   return db;
 }
 
@@ -36,7 +38,7 @@ test('a thousand visitors ask the database once; the owner and a write made here
   assert.equal(db.asked, 3);
   const short = dataWatch(5);
   await short(db); now.key = 'd';
-  await new Promise((ok) => setTimeout(ok, 15));
+  await new Promise((ok) => setTimeout(ok, 15)); // the 5 ms an answer is kept: time itself is what is tested
   assert.equal((await short(db)).scan, 'd', 'the time is up');
 });
 

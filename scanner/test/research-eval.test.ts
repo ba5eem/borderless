@@ -8,6 +8,7 @@ import { combine, report, rank } from '../../web/research/evaluate.ts';
 import { estimate, budget, mayDispatch, plan, spentToday, redact, nextRun } from '../../web/research/budget.ts';
 import { compatState } from '../../web/research/compat.ts';
 import { HAIKU, OPUS } from '../../web/claude.ts';
+import { part } from './make.ts';
 
 test('links: tracking parameters and spelling differences go; meaningful identifiers stay (#166)', () => {
   assert.equal(canonicalLink('https://www.Boards.Greenhouse.io/acme/jobs/123/?utm_source=x&gh_src=y#apply'), 'https://boards.greenhouse.io/acme/jobs/123');
@@ -72,7 +73,7 @@ test('a restriction from any source wins over another source’s looser data', (
 test('each source expires on its own; the role stays while one may keep it', () => {
   const a = { source: 'research:a', url: 'https://jobicy.com/jobs/1', expiresAt: '2026-12-20T00:00:00.000Z' };
   const b = { source: 'research:b', url: 'https://boards.greenhouse.io/acme/jobs/1', expiresAt: '2027-01-20T00:00:00.000Z' };
-  const item = withSources({ title: 'Engineer' } as any, [a, b]);
+  const item = withSources({ title: 'Engineer' } as { title: string; platform?: string }, [a, b]);
   assert.equal(item.expiresAt, b.expiresAt);
   const later = pruneSources(item, Date.parse('2026-12-25T00:00:00Z'));
   assert.deepEqual(later!.sources.map((s: any) => s.source), ['research:b']);
@@ -106,9 +107,9 @@ test('groups are the same whatever order rows arrive in', () => {
 
 test('provider reports: denominators, no ranking on tiny samples, skips are not errors (#167)', () => {
   assert.equal(report(null).state, 'none');
-  assert.equal(report({ runs: 0, skipped: 4 } as any).state, 'none');
-  assert.equal(report({ runs: 2, finished: 2, evaluated: 2, eligible: 0, results: 5 } as any).state, 'empty');
-  const thin = report({ runs: 2, finished: 2, errors: 1, evaluated: 2, eligible: 40, unique_new: 30, dupes: 10, usd_evaluated: 0.3 } as any);
+  assert.equal(report(part({ runs: 0, skipped: 4 })).state, 'none');
+  assert.equal(report(part({ runs: 2, finished: 2, evaluated: 2, eligible: 0, results: 5 })).state, 'empty');
+  const thin = report(part({ runs: 2, finished: 2, errors: 1, evaluated: 2, eligible: 40, unique_new: 30, dupes: 10, usd_evaluated: 0.3 }));
   assert.equal(thin.state, 'thin');
   assert.equal(thin.failureRate, 0.5);
   const big = (o?: any): any => ({ runs: 6, finished: 6, errors: 0, skipped: 9, evaluated: 6, results: 100, eligible: 50, unique_new: 20, dupes: 30, unresolved: 5, stale: 4, usd_evaluated: 0.4, ...o });
@@ -137,7 +138,7 @@ test('budget: automation stops at the limit; a manual run that could pass it nee
   assert.equal(budget(0.25, 0.21).level, 'warn');
   assert.equal(budget(0.25, 0.3).remaining, 0);
   // The server's record from every device counts when it is higher than this browser's.
-  assert.ok(Math.abs(spentToday(0.05, [{ stats: { usd_today: 0.07 } as any }, { stats: { usd_today: 0.02 } as any }]) - 0.09) < 1e-9);
+  assert.ok(Math.abs(spentToday(0.05, [{ stats: part({ usd_today: 0.07 }) }, { stats: part({ usd_today: 0.02 }) }]) - 0.09) < 1e-9);
   assert.equal(spentToday(0.2, [{ stats: null }]), 0.2);
 });
 
@@ -151,7 +152,7 @@ test('the cost preview sends nothing and explains every skipped provider', () =>
   const hist = estimate(P({ stats: { priced: 4, usd_min: 0.001, usd_med: 0.002, usd_max: 0.003, model: HAIKU } }), HAIKU);
   assert.equal(hist.basis, 'history');
   assert.equal(estimate(P({ stats: { priced: 4, usd_min: 0.001, usd_med: 0.002, usd_max: 0.003, model: HAIKU } }), OPUS).basis, 'typical', 'history from another model is not used');
-  assert.equal(nextRun({ on: false } as any, 3600e3), null);
+  assert.equal(nextRun(part({ on: false }), 3600e3), null);
   assert.equal(nextRun({ on: true, last: '2026-12-17T00:00:00Z' }, 3600e3, Date.parse('2026-12-17T00:10:00Z')), Date.parse('2026-12-17T01:00:00Z'));
 });
 

@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { buildWeb, importsTs } from '../../scripts/build-web.ts';
 import { createServer } from '../src/server.ts';
+import { nobody, pool } from './make.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-build-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -130,9 +131,9 @@ test('a new build takes the place of the last one between two renames, and a fai
 
 test('the server serves the build, not its sources, and says how to make one', async () => {
   await built;
-  const db = { query: async () => ({ rows: [] }) };
-  assert.throws(() => createServer(db as any, { webDir: '/nonexistent', requireWeb: true }), /npm run build:web/);
-  const server = createServer(db as any, { webDir: real, requireWeb: true, auth: { session: async () => null } as any });
+  const db = pool();
+  assert.throws(() => createServer(db, { webDir: '/nonexistent', requireWeb: true }), /npm run build:web/);
+  const server = createServer(db, { webDir: real, requireWeb: true, auth: nobody() });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
     const get = (p: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${p}`);

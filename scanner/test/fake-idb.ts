@@ -1,4 +1,5 @@
 // ---------- an in-memory IndexedDB: transactions run one at a time, writes land on commit ----------
+import { part } from './make.ts';
 export const data: Map<string, Map<any, any>> = new Map();
 let turn = Promise.resolve();
 const clone = (v: any) => { try { return structuredClone(v); } catch { return v; } };
@@ -40,12 +41,12 @@ function transaction(names: string | string[], mode = 'readonly') {
 }
 
 export const db = { objectStoreNames: { contains: (n: string) => data.has(n) }, createObjectStore: (n: string) => data.set(n, new Map()), transaction };
-globalThis.indexedDB = {
+globalThis.indexedDB = part({
   open() {
     const req: any = { result: db, onupgradeneeded: null, onsuccess: null, onerror: null };
     later(() => { req.onupgradeneeded?.(); req.onsuccess?.(); });
     return req;
   },
-} as any;
+});
 /** Once every transaction begun so far is over. */
 export const settled = () => turn;

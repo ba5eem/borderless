@@ -10,17 +10,18 @@ import { createTracker } from '../../web/tracker.ts';
 import { limitOf } from '../../web/avoid.ts';
 import { mergeKv } from '../../web/backup.ts';
 import { createKeeper, keep, onTrouble, retryNow, trouble } from '../../web/keeper.ts';
+import { page } from './fake-dom.ts';
+import { part, until, wrong } from './make.ts';
+import type { Tracker } from '../../web/tracker.ts';
+import type { JobRecord } from '../../web/types.ts';
 
 const kv = () => data.get('kv') ?? new Map();
 // Enough of a page for the dialog and the tracker's activity clock.
-globalThis.addEventListener ??= () => {};
-globalThis.Node ??= class {} as any;
-const element = () => ({ append() {}, setAttribute() {}, addEventListener() {}, classList: { add() {} }, style: {}, dataset: {} });
-globalThis.document ??= { visibilityState: 'hidden', hasFocus: () => false, addEventListener() {}, createElement: element, createTextNode: () => ({}) } as any;
+page({ visible: false });
 
 // ---------- #381 ----------
 test('documents: two tabs adding at once keep both, and a file never stays without its entry (#381)', async () => {
-  const tracker = { data: { jobs: {} }, forgetDoc() {}, setDocs() {} } as any;
+  const tracker = part<Tracker>({ data: { jobs: {} }, forgetDoc() {}, setDocs() {} });
   const a = createDocuments({ tracker }), b = createDocuments({ tracker }), txt = (name: string) => new File([`words of ${name}`], name, { type: 'text/plain' });
   await Promise.all([a.load(), b.load()]);
   const [x, y] = await Promise.all([a.addFile(txt('a.txt')), b.addFile(txt('b.txt'))]);
@@ -56,7 +57,6 @@ test('what you do before a slow store answers is kept with what it held, not wri
 });
 
 // ---------- #459, #460 ----------
-const until = async (fn: () => unknown) => { for (let i = 0; i < 400; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); } assert.fail('never happened'); };
 /** The next `n` transactions of this kind end in an error. */
 function breakStore(mode: 'readonly' | 'readwrite', n: number) {
   const real = fakeDb.transaction;
@@ -68,8 +68,8 @@ function breakStore(mode: 'readonly' | 'readwrite', n: number) {
 }
 
 test('a failed read is no empty history: nothing goes over it, and it is there once a read works (#460)', async () => {
-  const jobs = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`j${i}`, { key: `j${i}`, title: `Role ${i}`, appliedAt: '2026-12-01T12:00:00Z', prepMs: 5, events: [{ type: 'submitted', at: '2026-12-01T12:00:00Z' }] }]));
-  await store.put('kv', 'tracker', { jobs, opens: [], browse: { '2026-12-01': 50 }, rev: 9, applyFix: { at: 'x', keys: [], done: true, ordered: true } } as any);
+  const jobs = Object.fromEntries(Array.from({ length: 40 }, (_, i): [string, JobRecord] => [`j${i}`, { key: `j${i}`, title: `Role ${i}`, appliedAt: '2026-12-01T12:00:00Z', prepMs: 5, events: [{ type: 'submitted', at: '2026-12-01T12:00:00Z' }] }]));
+  await store.put('kv', 'tracker', part({ jobs, opens: [], browse: { '2026-12-01': 50 }, rev: 9, applyFix: { at: 'x', keys: [], done: true, ordered: true } }));
   const mend = breakStore('readonly', Infinity), t = createTracker();
   await t.load();
   assert.equal(t.ready(), false);
@@ -118,27 +118,27 @@ test('a failed write is told, kept and tried again until it worked (#459)', asyn
 test('what has no keeper of its own is told and tried again too, in order, and each change counts once (#459)', async () => {
   const mend = breakStore('readwrite', Infinity);
   const list: string[] = [];
-  const add = (x: string) => keep('notes', () => store.update('kv', 'notes' as 'focus', ((was: string[] | undefined) => [...(was ?? []), x]) as any));
-  await Promise.all([add('a'), add('b'), keep('focus', () => store.put('kv', 'focus', { n: 1 } as any), { whole: true }), keep('focus', () => store.put('kv', 'focus', { n: 2 } as any), { whole: true })]);
+  const add = (x: string) => keep('notes', () => store.update('kv', 'hiringcafeSeen', (was) => [...(was ?? []), x]));
+  await Promise.all([add('a'), add('b'), keep('focus', () => store.put('kv', 'focus', part({ work: 1 })), { whole: true }), keep('focus', () => store.put('kv', 'focus', part({ work: 2 })), { whole: true })]);
   assert.equal(trouble(), 'write');
   mend();
   await add('c');
   await retryNow();
-  assert.deepEqual(kv().get('notes'), ['a', 'b', 'c']);
-  assert.deepEqual(kv().get('focus'), { n: 2 });
+  assert.deepEqual(kv().get('hiringcafeSeen'), ['a', 'b', 'c']);
+  assert.deepEqual(kv().get('focus'), { work: 2 });
   assert.equal(trouble(), null);
   // A change that is itself wrong is dropped: it must not hold up the next ones.
   const log = console.error; console.error = (e) => { list.push(String((e as Error).name)); };
   try { await keep('notes', () => store.update('kv', 'notes' as 'focus', () => { throw new Error('wrong'); })); await add('d'); } finally { console.error = log; }
   assert.deepEqual(list, ['ChangeError']);
-  assert.deepEqual(kv().get('notes'), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(kv().get('hiringcafeSeen'), ['a', 'b', 'c', 'd']);
   assert.equal(trouble(), null);
 });
 
 test('no store at all: the page goes on, and is told only when something would be kept (#459)', async () => {
   const idb = globalThis.indexedDB;
   try {
-    (globalThis as any).indexedDB = undefined;
+    globalThis.indexedDB = wrong(undefined);
     let took = 0;
     const k = createKeeper('mine', { take: () => { took++; }, value: () => ({}) });
     await k.load();

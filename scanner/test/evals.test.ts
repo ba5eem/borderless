@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { AiClient } from '../../web/claude.ts';
 import type { Suite } from '../evals/run.ts';
 import { cases, judgeWorldwide, judgeFit, judgeCustomize, judgeChat, runSuite, metered, fingerprint, check, summary, SUITES } from '../evals/run.ts';
+import { part } from './make.ts';
 
 const SCOPES = ['worldwide', 'regional', 'single_country', 'onsite_or_hybrid', 'unclear'];
 test('the cases: enough of them, every scope and verdict, planted instructions in each suite', () => {
@@ -51,7 +52,7 @@ test('chat: an invented answer, a quote that is not there and a follow-up not of
   assert.equal(judgeChat(c, { ...ok, text: 'They pay $90K.\n> We pay $90K', keep: false }).length, 4);
   // The whole suite on a stand-in that always says the same: it runs, and it fails.
   const say = async (p: any) => ({ model: p.model, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 10 }, content: [{ type: 'text', text: 'Yes.' }] });
-  const r = await runSuite('chat', { messages: { create: say }, beta: { messages: { create: say } } } as any, { cap: 5 });
+  const r = await runSuite('chat', part({ messages: { create: say }, beta: { messages: { create: say } } }), { cap: 5 });
   assert.deepEqual([r.pass, r.stopped, r.cases.length], [false, null, cases('chat').cases.length]);
 });
 
@@ -98,7 +99,7 @@ test('customize runs the real rounds and scanner; what was made up is counted', 
     const out = { name: lines[0], headline: lines[1], contact: [lines[2]], summary: '', experience: [], skills: [{ group: 'Skills', items: [...lines[lines.findIndex((l) => l === 'Skills') + 1].split(', '), ...c.missing!] }], education: [], other: [], missing: c.missing, conflicts: c.conflict ? [`${c.conflict}: two start dates`] : [] };
     return { model: p.model, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 1000 }, content: [{ type: 'text', text: JSON.stringify(out) }] };
   } });
-  const r = await runSuite('customize', { messages: { stream }, beta: { messages: {} } } as any, { cap: 5 });
+  const r = await runSuite('customize', part({ messages: { stream }, beta: { messages: {} } }), { cap: 5 });
   assert.equal(r.stopped, null);
   assert.equal(r.cases.length, first.length);
   assert.ok(r.cases.every((c) => c.made_up! > 0 && !c.problems.some((p) => /claims/.test(p))), 'the skills it made up were taken out');

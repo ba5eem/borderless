@@ -9,6 +9,7 @@ import { buildWeb } from '../../scripts/build-web.ts';
 import { createServer } from '../src/server.ts';
 import { encloses } from '../../web/globe.ts';
 import { SPOTS, FOUND, apart, islandAt, strength } from '../../web/lost.ts';
+import { nobody, pool } from './make.ts';
 
 const read = (f: string) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
 
@@ -17,7 +18,7 @@ test('a dead link gets the 404 page; missing files, tools and the API get a shor
   const stub: any = { publicList() {} };
   const webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-lost-'));
   await buildWeb({ to: webDir });
-  const server = createServer({ query: async () => ({ rows: [] }) } as any, { webDir, auth: { session: async () => null } as any, admin: stub, research: stub, reports: stub });
+  const server = createServer(pool(), { webDir, auth: nobody(), admin: stub, research: stub, reports: stub });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const get = async (p: string, accept = 'text/html,*/*;q=0.8') => {
     const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${p}`, { headers: { accept } });
